@@ -1,0 +1,23 @@
+{
+  "name": "reactor-lens",
+  "version": "0.0.0",
+  "description": "See why a reactor holds its power, why it stops, and why it still needs cooling. A pressurized water reactor simulator you can step forward and back, written in TypeScript.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "oxlint": "^1.97.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
