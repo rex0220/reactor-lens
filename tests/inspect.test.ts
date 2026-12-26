@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { advance, initialState, inspect, type State } from '../src/engine';
+import { toCelsius } from '../src/engine/units';
+import { changed, isDeepFrozen, plantOf, put, standard } from './helpers';
+
+const after10 = (set: object) => plantOf(changed(put('schedule', [{ at: 10, set }])));
+/** `seconds` 秒の状態 */
+function stateAt(plant: ReturnType<typeof plantOf>, seconds: number): State {
+  let state = initialState(plant);
+  while (state.tick < seconds * 200) {
+    const result = advance(plant, state, 0.1);
+    if (result.kind !== 'advanced') throw new Error(result.reason);
+    ({ state } = result);
+  }
+  return state;
+}
+
+describe('読み出す値（設計書 3.7）', () => {
+  it('定格の値（ENG-06）', () => {
+    const plant = plantOf(standard());
+    const values = inspect(plant, initialState(plant));
+    expect(isDeepFrozen(values)).toBe(true);
+    for (const heat of [values.power, values.fuelToWater, values.waterToSteam, values.turbine]) expect(heat / 1e6).toBeCloseTo(3000, 6);
+    expect(values.electric / 1e6).toBeCloseTo(1000, 6);
+    expect(values.decayPower / 1e6).toBeCloseTo(203.13, 6); // 3,000 MW の 6.771%
+    expect([values.fuel, values.water, values.steamSide, values.inlet, values.outlet].map((value) => Number(toCelsius(value).toFixed(6)))).toEqual([650, 308, 275, 290, 326]);
+    expect(toCelsius(values.boilingPoint)).toBeCloseTo(344.786, 3);
+    expect(values.boilingMargin).toBeCloseTo(18.786, 3);
+    expect(values).toMatchObject({ neutron: 1, dump: 0, pressure: 15.5e6, pressurizerWater: 24.6, flow: 1, end: null });
+    for (const part of Object.values(values.reactivity)) expect(Math.abs(part)).toBe(0);
+  });
+
+  it('熱は、区間の収支を時間で割った値と合う（PHY-07）', () => {
+    const plant = after10({ pump: false });
+    const from = stateAt(plant, 11);
+    const result = advance(plant, from, 0.1);
+    if (result.kind !== 'advanced') throw new Error(result.reason);
+    const [a, b] = [inspect(plant, from), inspect(plant, result.state)];
+    const { energy } = result;
+    for (const [total, before, after] of [[energy.fission + energy.decay, a.power, b.power], [energy.decay, a.decayPower, b.decayPower], [energy.turbine, a.turbine, b.turbine]] as const) {
+      expect(total / 0.1 / ((before + after) / 2)).toBeCloseTo(1, 3);
+    }
+  });
+
+  it('合計は、内訳の足し算。余裕は、沸点と出口の温度の差（PHY-01・PHY-11）', () => {
+    const plant = after10({ load: 50 });
+    const values = inspect(plant, stateAt(plant, 40));
+    const { rods, doppler, moderator, total } = values.reactivity;
+    expect(total).toBe(rods + doppler + moderator);
+    expect(doppler).toBeGreaterThan(0);
+    expect(moderator).toBeLessThan(0);
+    expect(values.boilingMargin).toBeCloseTo(values.boilingPoint - values.outlet, 9);
+    expect(values.outlet - values.inlet).toBeCloseTo((36 * (values.fuelToWater / 3e9)) / values.flow, 9);
+    expect(values.water).toBeCloseTo((values.outlet + values.inlet) / 2, 9);
+    expect(values.pressurizerWater).toBeCloseTo(24.6 + 0.936 * (toCelsius(values.water) - 308), 9);
+  });
+
+  it('「制御棒を少し抜く」の 17 秒と 20 秒では、反応度の合計が正なのに、熱出力が下がっている（P13）', () => {
+    const plant = after10({ rod: 17 });
+    for (const [seconds, pcm] of [[17, 19], [20, 7]] as const) {
+      const now = inspect(plant, stateAt(plant, seconds));
+      expect(now.reactivity.total * 1e5).toBeCloseTo(pcm, 0);
+      expect(inspect(plant, stateAt(plant, seconds + 0.1)).power).toBeLessThan(now.power);
+    }
+  });
+
+  it('範囲の端に届いた理由を、進める計算と同じように返す（AD-17）', () => {
+    const plant = plantOf(changed((json) => {
+      put('start.power', 10)(json);
+      put('schedule', [{ at: 10, set: { load: 100 } }])(json);
+    }));
+    let state = initialState(plant);
+    for (;;) {
+      const result = advance(plant, state, 1);
+      if (result.kind !== 'advanced') {
+        expect(result).toEqual({ kind: 'at-end', reason: 'empty' });
+        break;
+      }
+      expect(inspect(plant, state).end).toBeNull();
+      ({ state } = result);
+    }
+    expect(inspect(plant, state).end).toBe('empty');
+    expect(inspect(plant, state).pressurizerWater).toBeLessThanOrEqual(1);
+  });
+});
