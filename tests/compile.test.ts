@@ -26,12 +26,15 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
     expect(definition.name).toBe('制御棒を少し抜く');
     expect(values).toEqual({
       ticksPerSecond: 200,
+      tickSeconds: 0.005,
       rated: { power: 3e9, electric: 1e9, fuel: 923.15, water: 581.15, steamSide: 548.15, rise: 36, pressure: 15.5e6 },
       kinetics: {
         delayedFraction: 0.0065,
         generationTime: 2e-5,
         source: 1e-6,
         sourceBalance: expect.closeTo(-2e-11, 20) as number,
+        whole: expect.objectContaining({ gain: expect.closeTo(250, 10) as number, supply: 5e-9 }) as Plant['kinetics']['whole'],
+        half: expect.objectContaining({ gain: expect.closeTo(125, 10) as number, supply: 2.5e-9 }) as Plant['kinetics']['half'],
         decayGroups: expect.objectContaining({ length: 9 }) as Plant['kinetics']['decayGroups'],
         promptShare: expect.closeTo(0.93229, 12) as number,
       },
@@ -51,7 +54,7 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
       secondary: { loadRate: 0.2, dumpFrom: 565.15, dumpSlope: 375e6, dumpMax: 3.6e9 },
       trips: { power: 1.18, highPressure: 16.55e6, lowPressure: 12.96e6, flow: 0.9 },
       fuelLimit: 1773.15,
-      start: { power: 1, rod: 0.2, autoScram: true },
+      start: { power: 1, rod: 0.2, autoScram: true, fuel: expect.closeTo(923.15, 9) as number, water: 581.15, steamSide: expect.closeTo(548.15, 9) as number, flow: 1 },
       schedule: [{ tick: 2000, change: { rod: 0.17 } }],
     });
   });
@@ -91,10 +94,29 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
     }
   });
 
-  it('刻みを変えても、変わるのは刻みの数だけ。10 の倍数でなければ断る（ENG-05）', () => {
+  it('刻みを変えても、変わるのは刻みの長さと数、中性子と崩壊熱の係数だけ。10 の倍数でなければ断る（ENG-05）', () => {
     const fine = compilePlant(plant.definition, 1600);
-    expect(fine).toEqual({ ...plant, ticksPerSecond: 1600, schedule: [{ tick: 16_000, change: { rod: 0.17 } }] });
+    const { whole, half, decayGroups } = fine.kinetics;
+    expect(fine).toEqual({ ...plant, ticksPerSecond: 1600, tickSeconds: 1 / 1600, kinetics: { ...plant.kinetics, whole, half, decayGroups }, schedule: [{ tick: 16_000, change: { rod: 0.17 } }] });
+    expect(half).toEqual(compilePlant(plant.definition, 3200).kinetics.whole);
     expect(isDeepFrozen(fine)).toBe(true);
     for (const wrong of [0, -200, 205, 0.5, Number.NaN]) expect(() => compilePlant(plant.definition, wrong), String(wrong)).toThrow(RangeError);
+  });
+});
+
+describe('釣り合った初めの状態（DEF-04、設計書 3.3 の「始め方」）', () => {
+  // 出力（%）、流量、1 次系・燃料・2 次側の温度（℃）。3.3 の式から、別に計算した（Python）
+  it.each([
+    [75, 0.9986297213, 303.925, 560.4390764198, 279.1682087448],
+    [50, 0.997253802, 299.85, 470.8688305395, 283.3409150906],
+    [25, 0.9958721798, 295.775, 381.2891697936, 287.5181636961],
+    [10, 0.9950404427, 293.33, 327.536815099, 290.0267120135],
+  ])('出力 %d%', (power, flow, water, fuel, steamSide) => {
+    const { start } = plantOf(changed(put('start.power', power)));
+    expect(start.power).toBe(power / 100);
+    expect(start.flow).toBeCloseTo(flow, 9);
+    expect(toCelsius(start.water)).toBeCloseTo(water, 9);
+    expect(toCelsius(start.fuel)).toBeCloseTo(fuel, 8);
+    expect(toCelsius(start.steamSide)).toBeCloseTo(steamSide, 8);
   });
 });

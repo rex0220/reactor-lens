@@ -1,0 +1,75 @@
+// 反応度の内訳、中性子と遅発中性子、崩壊熱（PHY-01〜PHY-03・PHY-06。設計書 3.3、AD-02・AD-03）
+import { rodShare, scramShare } from './constants';
+import type { ImplicitStep, Kinetics, Plant } from './definition/compile';
+
+/** 反応度の 3 つの内訳。始めの釣り合いを 0 とする（AD-06） */
+export interface ReactivityParts {
+  readonly rods: number;
+  readonly doppler: number;
+  readonly moderator: number;
+}
+
+/**
+ * 制御棒の位置と 2 つの温度（K）から、反応度の内訳を求める。
+ * `dropping` は、スクラムで棒が落ち始めてからの秒数。スクラムしていなければ `null`。`rod` は、そのとき止まった位置。
+ */
+export function reactivityParts({ reactivity, start }: Plant, rod: number, dropping: number | null, fuel: number, water: number): ReactivityParts {
+  const moved = reactivity.rodWorth * (rodShare(start.rod) - rodShare(rod));
+  return {
+    rods: dropping === null ? moved : moved + scramShare(dropping) * (-reactivity.scramWorth - moved),
+    doppler: reactivity.doppler * (fuel - start.fuel),
+    moderator: reactivity.moderator * (water - start.water),
+  };
+}
+
+export const totalReactivity = ({ rods, doppler, moderator }: ReactivityParts): number => rods + doppler + moderator;
+
+interface Neutrons {
+  /** 核分裂の出力。定格を 1 とする */
+  readonly neutron: number;
+  /** 遅発中性子のもと。6 群とも、定格を 1 とする */
+  readonly precursors: readonly number[];
+}
+
+/** 陰的オイラー法を 1 回。`reactivity` は、幅の終わりの値。解けなければ `null` */
+function implicitEuler(step: ImplicitStep, delayedFraction: number, from: Neutrons, reactivity: number): Neutrons | null {
+  let delayed = 0;
+  for (let i = 0; i < step.groups.length; i += 1) delayed += (step.groups[i] as ImplicitStep['groups'][number]).emission * (from.precursors[i] as number);
+  const divisor = 1 - step.gain * (reactivity - delayedFraction + step.returned);
+  if (!(divisor > 0)) return null;
+  const neutron = (from.neutron + step.gain * delayed + step.supply) / divisor;
+  return { neutron, precursors: step.groups.map(({ gain, keep }, i) => ((from.precursors[i] as number) + gain * neutron) * keep) };
+}
+
+export interface NeutronStep extends Neutrons {
+  /** 刻みの間の、平均の出力 */
+  readonly mean: number;
+}
+
+/**
+ * 中性子と遅発中性子を 1 刻み進める。反応度は、刻みの半分と終わりの合計（内訳の和）を渡す。
+ * 1 回で進めた答えと、半分ずつ 2 回で進めた答えの差で、誤差を打ち消す（AD-02）。
+ * 解けなければ `null`。切り上げて続けることはしない（AD-03）。
+ */
+export function advanceNeutrons({ delayedFraction, sourceBalance, whole, half }: Kinetics, from: Neutrons, halfway: number, end: number): NeutronStep | null {
+  const once = implicitEuler(whole, delayedFraction, from, end + sourceBalance);
+  const middle = implicitEuler(half, delayedFraction, from, halfway + sourceBalance);
+  const twice = middle && implicitEuler(half, delayedFraction, middle, end + sourceBalance);
+  if (!once || !middle || !twice) return null;
+  const neutron = 2 * twice.neutron - once.neutron;
+  if (!(neutron > 0 && Number.isFinite(neutron))) return null;
+  return {
+    neutron,
+    precursors: twice.precursors.map((value, i) => 2 * value - (once.precursors[i] as number)),
+    mean: (from.neutron + 4 * middle.neutron + neutron) / 6,
+  };
+}
+
+/** 崩壊熱の、定格の熱出力に対する割合。`decay` は、9 つの群の量（定格を 1 とする） */
+export const decayHeat = ({ decayGroups }: Kinetics, decay: readonly number[]): number => decayGroups.reduce((sum, { share }, i) => sum + share * (decay[i] as number), 0);
+
+/** その瞬間の熱出力。定格を 1 とする。核分裂の出力とは別の値（P12） */
+export const thermalPower = (kinetics: Kinetics, neutron: number, decay: readonly number[]): number => kinetics.promptShare * neutron + decayHeat(kinetics, decay);
+
+/** 崩壊熱の群を 1 刻み進める。`mean` は、刻みの間の平均の出力。式で解くので、長い時間でも誤差がたまらない（AD-04） */
+export const advanceDecay = ({ decayGroups }: Kinetics, decay: readonly number[], mean: number): number[] => decayGroups.map(({ keep }, i) => mean + ((decay[i] as number) - mean) * keep);

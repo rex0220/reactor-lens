@@ -1,4 +1,5 @@
-import { DECAY_GROUPS, type DecayGroup, NEUTRON_SOURCE, TICKS_PER_SECOND } from '../constants';
+import { DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, TICKS_PER_SECOND } from '../constants';
+import { resistanceFactor, type Thermal } from '../thermal';
 import { fromMicroseconds, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
 import type { ControlChange, PlantDefinition } from './types';
 
@@ -17,6 +18,18 @@ export interface Rated {
   readonly pressure: number;
 }
 
+/** 中性子の式を、陰的オイラー法で 1 回進めるための係数（AD-02）。幅ごとに作る */
+export interface ImplicitStep {
+  /** 幅を、中性子の世代の時間で割った値 */
+  readonly gain: number;
+  /** 源から、この幅の間に入る中性子 */
+  readonly supply: number;
+  /** この幅の間にできた遅発中性子のもとが、すぐ返す分。反応度に足す */
+  readonly returned: number;
+  /** 遅発中性子の群ごとの、もとに入る割合、幅の後に残る割合、もとから出る中性子の割合 */
+  readonly groups: readonly { readonly gain: number; readonly keep: number; readonly emission: number }[];
+}
+
 /** 中性子の計算（PHY-02・PHY-03）。中性子の量と出力は、定格を 1 とする */
 export interface Kinetics {
   readonly delayedFraction: number;
@@ -25,8 +38,11 @@ export interface Kinetics {
   /** 弱い中性子の源（1/s）と、始めの出力でそれを釣り合わせる反応度（設計書 3.3 の `ρ'` − `ρ`） */
   readonly source: number;
   readonly sourceBalance: number;
-  /** 崩壊熱の群。崩壊熱を無しにすると空 */
-  readonly decayGroups: readonly DecayGroup[];
+  /** 1 刻みと、その半分 */
+  readonly whole: ImplicitStep;
+  readonly half: ImplicitStep;
+  /** 崩壊熱の群と、1 刻みの後に残る割合。崩壊熱を無しにすると空 */
+  readonly decayGroups: readonly (DecayGroup & { readonly keep: number })[];
   /** 核分裂の熱のうち、すぐに出る分の割合。残りが崩壊熱になる */
   readonly promptShare: number;
 }
@@ -105,8 +121,9 @@ export interface Scheduled {
 /** 検査を通った原子炉。中まで凍結してあり、動かしている間は変わらない（DEF-05）。値は SI 単位（ENG-06）。 */
 export interface Plant {
   readonly definition: PlantDefinition;
-  /** 1 秒の刻みの数 */
+  /** 1 秒の刻みの数と、1 刻みの長さ（s） */
   readonly ticksPerSecond: number;
+  readonly tickSeconds: number;
   readonly rated: Rated;
   readonly kinetics: Kinetics;
   readonly reactivity: Reactivity;
@@ -117,7 +134,8 @@ export interface Plant {
   readonly trips: Trips;
   /** 計算の範囲の端にする、燃料の温度（K） */
   readonly fuelLimit: number;
-  readonly start: {
+  /** 釣り合った初めの状態（DEF-04）。3 つの温度と流量は、`power` に合わせて求める */
+  readonly start: Thermal & {
     /** 初めの出力（定格を 1 とする）と、制御棒の挿入率（0〜1） */
     readonly power: number;
     readonly rod: number;
@@ -146,8 +164,31 @@ function compileChange(change: ControlChange): Change {
   };
 }
 
+function implicitStep(seconds: number, delayedFraction: number, generationTime: number): ImplicitStep {
+  const groups = DELAYED_GROUPS.map(({ share, decay }) => {
+    const gain = decay * seconds;
+    const keep = 1 / (1 + gain);
+    return { gain, keep, emission: share * delayedFraction * keep };
+  });
+  return { gain: seconds / generationTime, supply: seconds * NEUTRON_SOURCE, returned: groups.reduce((sum, { gain, emission }) => sum + gain * emission, 0), groups };
+}
+
+/** 出力 `power`（定格を 1 とする）で釣り合う、流量と 3 つの温度（設計書 3.3 の「始め方」） */
+function balance(power: number, rated: Rated, heat: Heat, { buoyancy }: Flow): Thermal {
+  // 浮く力は出力と流量で決まるので、流量は繰り返して求める。1 回ごとに、ずれは 100 分の 1 より小さくなる
+  let flow = 1;
+  for (let i = 0; i < 10; i += 1) flow = Math.sqrt(1 - buoyancy + (buoyancy * power) / flow);
+  const water = NO_LOAD_TEMPERATURE + (rated.water - NO_LOAD_TEMPERATURE) * power;
+  return {
+    fuel: water + power * rated.power * heat.fuelResistance * resistanceFactor(heat.filmShare, flow),
+    water,
+    steamSide: water - power * rated.power * heat.steamResistance * resistanceFactor(heat.tubeShare, flow),
+    flow,
+  };
+}
+
 /**
- * 検査を通った定義を、SI 単位に直し、伝熱の係数を定格の釣り合いから求める（DEF-04）。
+ * 検査を通った定義を、SI 単位に直し、伝熱の係数を定格の釣り合いから、初めの状態を始めの出力の釣り合いから求める（DEF-04）。
  * `ticksPerSecond` は 10 の倍数。変えるのは、刻みの誤差を確かめるテストだけ（ENG-05）。
  */
 export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS_PER_SECOND): Plant {
@@ -159,17 +200,33 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
   const steamSide = toKelvin(secondary.temperature);
   const startPower = fromPercent(start.power);
   const generationTime = fromMicroseconds(core.generationTime);
+  const delayedFraction = fromPcm(core.delayedFraction);
   const decayGroups = core.decayHeat ? DECAY_GROUPS : [];
+  const tickSeconds = 1 / ticksPerSecond;
+  const rated: Rated = { power, electric: secondary.electric * MEGA, fuel, water, steamSide, rise: primary.outlet - primary.inlet, pressure: pressurizer.pressure * MPA };
+  const heat: Heat = {
+    fuelCapacity: core.fuelHeatCapacity * MEGA,
+    waterCapacity: primary.heatCapacity * MEGA,
+    steamSideCapacity: secondary.heatCapacity * MEGA,
+    fuelResistance: (fuel - water) / power,
+    steamResistance: (water - steamSide) / power,
+    filmShare: core.filmShare,
+    tubeShare: secondary.tubeShare,
+  };
+  const flow: Flow = { coastdown: primary.coastdown, buoyancy: primary.buoyancy };
   return deepFreeze({
     definition,
     ticksPerSecond,
-    rated: { power, electric: secondary.electric * MEGA, fuel, water, steamSide, rise: primary.outlet - primary.inlet, pressure: pressurizer.pressure * MPA },
+    tickSeconds,
+    rated,
     kinetics: {
-      delayedFraction: fromPcm(core.delayedFraction),
+      delayedFraction,
       generationTime,
       source: NEUTRON_SOURCE,
       sourceBalance: (-NEUTRON_SOURCE * generationTime) / startPower,
-      decayGroups: decayGroups.map((group) => ({ ...group })),
+      whole: implicitStep(tickSeconds, delayedFraction, generationTime),
+      half: implicitStep(tickSeconds / 2, delayedFraction, generationTime),
+      decayGroups: decayGroups.map((group) => ({ ...group, keep: Math.exp(-tickSeconds / group.timeConstant) })),
       promptShare: 1 - decayGroups.reduce((sum, { share }) => sum + share, 0),
     },
     reactivity: {
@@ -179,16 +236,8 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
       scramWorth: fromPcm(rods.scramWorth),
       rodRate: 1 / rods.strokeTime,
     },
-    heat: {
-      fuelCapacity: core.fuelHeatCapacity * MEGA,
-      waterCapacity: primary.heatCapacity * MEGA,
-      steamSideCapacity: secondary.heatCapacity * MEGA,
-      fuelResistance: (fuel - water) / power,
-      steamResistance: (water - steamSide) / power,
-      filmShare: core.filmShare,
-      tubeShare: secondary.tubeShare,
-    },
-    flow: { coastdown: primary.coastdown, buoyancy: primary.buoyancy },
+    heat,
+    flow,
     pressurizer: {
       water: pressurizer.water,
       steam: pressurizer.steam,
@@ -207,7 +256,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     },
     trips: { power: fromPercent(trips.power), highPressure: trips.highPressure * MPA, lowPressure: trips.lowPressure * MPA, flow: fromPercent(trips.flow) },
     fuelLimit: toKelvin(core.fuelLimit),
-    start: { power: startPower, rod: fromPercent(start.rod), autoScram: start.autoScram },
+    start: { ...balance(startPower, rated, heat, flow), power: startPower, rod: fromPercent(start.rod), autoScram: start.autoScram },
     schedule: definition.schedule.map(({ at, set }) => ({ tick: Math.round(at * TENTHS) * (ticksPerSecond / TENTHS), change: compileChange(set) })),
   } satisfies Plant);
 }
