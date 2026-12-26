@@ -62,8 +62,12 @@ const SCRAM_CURVE: readonly (readonly [seconds: number, share: number])[] = [
   [2.3, 1],
 ];
 
+/** 全部の棒が入り終わる時間（s） */
+const SCRAM_END = 2.3;
+
 /** 棒が落ち始めてから `seconds` 秒後に、スクラムの反応度の何割が入っているか。0〜1 */
 export function scramShare(seconds: number): number {
+  if (seconds >= SCRAM_END) return 1; // スクラムの後は、ほとんどの刻みがここで終わる
   let [fromTime, fromShare] = [0, 0];
   if (seconds <= fromTime) return fromShare;
   for (const [time, share] of SCRAM_CURVE) {

@@ -1,0 +1,103 @@
+// 1 刻みの計算（設計書 3.4）
+import { TURBINE_TRIP_RATE } from './constants';
+import type { Change, Plant } from './definition/compile';
+import { advanceDecay, advanceNeutrons, decayHeat, reactivityParts, thermalPower, totalReactivity } from './kinetics';
+import { advancePressure } from './pressurizer';
+import { firstTrip, type RangeEnd, rangeEnd, type ScramReason, type State } from './state';
+import { heatFlows, moveThermal, pumpHead, type Thermal, thermalRates } from './thermal';
+
+/** できごと（STP-09）。`tick` は、起きた時刻。始めからの刻みの数で、端数がある */
+export type PlantEvent =
+  /** 予定の操作。`skipped` は、スクラムの後なので入れなかった項目 */
+  | { readonly kind: 'scheduled'; readonly tick: number; readonly change: Change; readonly skipped: readonly ('rod' | 'scram')[] }
+  | { readonly kind: 'rod-arrived'; readonly tick: number }
+  | { readonly kind: 'relief-open'; readonly tick: number }
+  | { readonly kind: 'relief-close'; readonly tick: number }
+  | { readonly kind: 'scram'; readonly tick: number; readonly reason: ScramReason }
+  | { readonly kind: 'range-end'; readonly tick: number; readonly reason: RangeEnd };
+
+/** 計算できない理由（ENG-07）。中性子の式が解けないか、温度・流量・圧力が有限の値でない */
+export type Failure = 'neutron' | 'not-finite';
+
+/** 刻みの間に出入りした熱（J） */
+export interface Heats {
+  readonly fission: number;
+  readonly decay: number;
+  readonly turbine: number;
+  readonly dump: number;
+}
+
+export interface TickResult {
+  readonly state: State;
+  readonly events: readonly PlantEvent[];
+  readonly heats: Heats;
+}
+
+/** `value` を `target` へ、`reach` まで近づける */
+const toward = (value: number, target: number, reach: number): number => (value < target ? Math.min(target, value + reach) : Math.max(target, value - reach));
+
+const NO_EVENTS: readonly PlantEvent[] = [];
+
+/** 1 刻み進める。計算できなければ、理由を返す。渡した状態は書き換えない。 */
+export function advanceTick(plant: Plant, state: State): TickResult | Failure {
+  const { kinetics, rated, tickSeconds } = plant;
+  const { controls, scram } = state;
+
+  // 制御棒と負荷。スクラムの後は、棒は止まった位置から表の割合で効き、タービンの弁は閉じる（AD-11）。`share` は、刻みの中の時刻
+  const rodReach = plant.reactivity.rodRate * tickSeconds;
+  const rodAt = (share: number): number => (scram ? state.rod : toward(state.rod, controls.rod, rodReach * share));
+  const dropped = scram && (state.tick - scram.tick) * tickSeconds;
+  const loadGoal = scram ? 0 : controls.load;
+  const loadReach = (scram ? TURBINE_TRIP_RATE : plant.secondary.loadRate) * tickSeconds;
+  const reactivityAt = (share: number, { fuel, water }: Thermal): number =>
+    totalReactivity(reactivityParts(plant, rodAt(share), dropped === null ? null : dropped + share * tickSeconds, fuel, water));
+
+  // いまの傾きで、半分先と終わりの温度を見積もり、中性子を解く
+  const head = pumpHead(plant, controls.pump, controls.pumpSpeed);
+  const rates = thermalRates(plant, state, heatFlows(plant, state, state.load), rated.power * thermalPower(kinetics, state.neutron, state.decay), head);
+  const middle = moveThermal(state, rates, tickSeconds / 2);
+  const neutrons = advanceNeutrons(kinetics, state, reactivityAt(0.5, middle), reactivityAt(1, moveThermal(state, rates, tickSeconds)));
+  if (!neutrons) return 'neutron';
+  const decay = advanceDecay(kinetics, state.decay, neutrons.mean);
+
+  // 半分先の値で熱を求め直し、温度・流量・圧力を進める
+  const fissionPower = rated.power * kinetics.promptShare * neutrons.mean;
+  const decayPower = (rated.power * (decayHeat(kinetics, state.decay) + decayHeat(kinetics, decay))) / 2;
+  const flows = heatFlows(plant, middle, toward(state.load, loadGoal, loadReach / 2));
+  const { fuel, water, steamSide, flow } = moveThermal(state, thermalRates(plant, middle, flows, fissionPower + decayPower, head), tickSeconds);
+  const { pressure, boilingPressure, reliefOpen, switchedAt } = advancePressure(plant, state, state.water, water, controls.pump);
+  if (!Number.isFinite(fuel + water + steamSide + flow + pressure)) return 'not-finite';
+
+  // スクラムの条件。越えた時刻に、動いていた棒を止め、そこから全部の棒が落ち始める
+  const trip = controls.autoScram && !scram ? firstTrip(plant, state, { neutron: neutrons.neutron, pressure, flow }) : null;
+  const next: State = {
+    tick: state.tick + 1,
+    neutron: neutrons.neutron,
+    precursors: neutrons.precursors,
+    decay,
+    fuel,
+    water,
+    steamSide,
+    flow,
+    pressure,
+    boilingPressure,
+    reliefOpen,
+    rod: rodAt(trip ? trip.at : 1),
+    load: toward(state.load, loadGoal, loadReach),
+    scram: trip ? { reason: trip.reason, tick: state.tick + trip.at } : scram,
+    applied: state.applied,
+    controls,
+  };
+  const heats = { fission: fissionPower * tickSeconds, decay: decayPower * tickSeconds, turbine: flows.turbine * tickSeconds, dump: flows.dump * tickSeconds };
+
+  // できごと。同じ時刻なら、下の順に並べる
+  const arrived = !scram && state.rod !== controls.rod && next.rod === controls.rod;
+  const end = rangeEnd(plant, next);
+  if (!arrived && switchedAt === null && !trip && !end) return { state: next, events: NO_EVENTS, heats };
+  const events: PlantEvent[] = [];
+  if (arrived) events.push({ kind: 'rod-arrived', tick: state.tick + Math.min(1, Math.abs(controls.rod - state.rod) / rodReach) });
+  if (switchedAt !== null) events.push({ kind: reliefOpen ? 'relief-open' : 'relief-close', tick: state.tick + switchedAt });
+  if (trip) events.push({ kind: 'scram', tick: state.tick + trip.at, reason: trip.reason });
+  if (end) events.push({ kind: 'range-end', tick: next.tick, reason: end });
+  return { state: next, events: events.sort((a, b) => a.tick - b.tick), heats };
+}

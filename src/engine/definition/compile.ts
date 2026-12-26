@@ -1,4 +1,5 @@
 import { DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, TICKS_PER_SECOND } from '../constants';
+import { firstTrip, initialState, rangeEnd } from '../state';
 import { resistanceFactor, type Thermal } from '../thermal';
 import { fromMicroseconds, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
 import type { ControlChange, PlantDefinition } from './types';
@@ -214,7 +215,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     tubeShare: secondary.tubeShare,
   };
   const flow: Flow = { coastdown: primary.coastdown, buoyancy: primary.buoyancy };
-  return deepFreeze({
+  const plant = deepFreeze({
     definition,
     ticksPerSecond,
     tickSeconds,
@@ -259,4 +260,9 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     start: { ...balance(startPower, rated, heat, flow), power: startPower, rod: fromPercent(start.rod), autoScram: start.autoScram },
     schedule: definition.schedule.map(({ at, set }) => ({ tick: Math.round(at * TENTHS) * (ticksPerSecond / TENTHS), change: compileChange(set) })),
   } satisfies Plant);
+  // 検査した範囲の定義では、起きない（設計書 3.2）。起きたら、範囲か式の誤り
+  const initial = initialState(plant);
+  const problem = rangeEnd(plant, initial) ?? firstTrip(plant, initial, initial)?.reason;
+  if (problem) throw new Error(`初めの状態が、範囲の端かスクラムの条件に当たる: ${problem}`);
+  return plant;
 }

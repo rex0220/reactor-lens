@@ -24,6 +24,9 @@ export function reactivityParts({ reactivity, start }: Plant, rod: number, dropp
 
 export const totalReactivity = ({ rods, doppler, moderator }: ReactivityParts): number => rods + doppler + moderator;
 
+type Group = ImplicitStep['groups'][number];
+type DecayStep = Kinetics['decayGroups'][number];
+
 interface Neutrons {
   /** 核分裂の出力。定格を 1 とする */
   readonly neutron: number;
@@ -31,14 +34,21 @@ interface Neutrons {
   readonly precursors: readonly number[];
 }
 
+// ここから下は 1 刻みに何度も通るので、配列は `map` や `reduce` ではなく、写しを作ってループで書き換える（付録 C.3）
+
 /** 陰的オイラー法を 1 回。`reactivity` は、幅の終わりの値。解けなければ `null` */
-function implicitEuler(step: ImplicitStep, delayedFraction: number, from: Neutrons, reactivity: number): Neutrons | null {
-  let delayed = 0;
-  for (let i = 0; i < step.groups.length; i += 1) delayed += (step.groups[i] as ImplicitStep['groups'][number]).emission * (from.precursors[i] as number);
-  const divisor = 1 - step.gain * (reactivity - delayedFraction + step.returned);
+function implicitEuler({ gain, supply, returned, groups }: ImplicitStep, delayedFraction: number, from: Neutrons, reactivity: number): Neutrons | null {
+  const divisor = 1 - gain * (reactivity - delayedFraction + returned);
   if (!(divisor > 0)) return null;
-  const neutron = (from.neutron + step.gain * delayed + step.supply) / divisor;
-  return { neutron, precursors: step.groups.map(({ gain, keep }, i) => ((from.precursors[i] as number) + gain * neutron) * keep) };
+  let delayed = 0;
+  for (let i = 0; i < groups.length; i += 1) delayed += (groups[i] as Group).emission * (from.precursors[i] as number);
+  const neutron = (from.neutron + gain * delayed + supply) / divisor;
+  const precursors = from.precursors.slice();
+  for (let i = 0; i < groups.length; i += 1) {
+    const group = groups[i] as Group;
+    precursors[i] = ((precursors[i] as number) + group.gain * neutron) * group.keep;
+  }
+  return { neutron, precursors };
 }
 
 export interface NeutronStep extends Neutrons {
@@ -58,18 +68,28 @@ export function advanceNeutrons({ delayedFraction, sourceBalance, whole, half }:
   if (!once || !middle || !twice) return null;
   const neutron = 2 * twice.neutron - once.neutron;
   if (!(neutron > 0 && Number.isFinite(neutron))) return null;
+  const precursors = twice.precursors.slice();
+  for (let i = 0; i < precursors.length; i += 1) precursors[i] = 2 * (precursors[i] as number) - (once.precursors[i] as number);
   return {
     neutron,
-    precursors: twice.precursors.map((value, i) => 2 * value - (once.precursors[i] as number)),
+    precursors,
     mean: (from.neutron + 4 * middle.neutron + neutron) / 6,
   };
 }
 
 /** 崩壊熱の、定格の熱出力に対する割合。`decay` は、9 つの群の量（定格を 1 とする） */
-export const decayHeat = ({ decayGroups }: Kinetics, decay: readonly number[]): number => decayGroups.reduce((sum, { share }, i) => sum + share * (decay[i] as number), 0);
+export function decayHeat({ decayGroups }: Kinetics, decay: readonly number[]): number {
+  let heat = 0;
+  for (let i = 0; i < decayGroups.length; i += 1) heat += (decayGroups[i] as DecayStep).share * (decay[i] as number);
+  return heat;
+}
 
 /** その瞬間の熱出力。定格を 1 とする。核分裂の出力とは別の値（P12） */
 export const thermalPower = (kinetics: Kinetics, neutron: number, decay: readonly number[]): number => kinetics.promptShare * neutron + decayHeat(kinetics, decay);
 
 /** 崩壊熱の群を 1 刻み進める。`mean` は、刻みの間の平均の出力。式で解くので、長い時間でも誤差がたまらない（AD-04） */
-export const advanceDecay = ({ decayGroups }: Kinetics, decay: readonly number[], mean: number): number[] => decayGroups.map(({ keep }, i) => mean + ((decay[i] as number) - mean) * keep);
+export function advanceDecay({ decayGroups }: Kinetics, decay: readonly number[], mean: number): number[] {
+  const next = decay.slice();
+  for (let i = 0; i < next.length; i += 1) next[i] = mean + ((next[i] as number) - mean) * (decayGroups[i] as DecayStep).keep;
+  return next;
+}
