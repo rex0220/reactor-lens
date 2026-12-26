@@ -15,7 +15,7 @@ const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 let [longest, count, sum] = ['', 0, 0];
 for (const id of SAMPLE_IDS) {
   for (let run = 0; run < 40; run += 1) {
-    const set = run % 2 ? '&set=doppler:-1.2345678,moderator:-12.345678,decay:0,auto:0' : '';
+    const set = run % 2 ? `&set=doppler:-1.2345678,moderator:-12.345678,${run % 4 === 1 ? '' : 'decay:0,'}auto:0` : '';
     const plant = plantOf(id, (j) => set && (Object.assign(j.core, { doppler: -1.2345678, moderator: -12.345678, decayHeat: run % 4 === 1 }), (j.start.autoScram = false)));
     let state = initialState(plant);
     for (let i = 0; i < 60; i += 1) {
@@ -37,7 +37,9 @@ for (const id of SAMPLE_IDS) {
   }
 }
 console.log(`${count} 件: 平均 ${(sum / count).toFixed(0)} 文字、最大 ${longest.length} 文字`);
-// どの数もいちばん長い書き方（22 文字）だったとき
-const wide = 1.2345678901234567e-10;
-const extreme = { ...initialState(plantOf('steady-1')), tick: 999999999, neutron: wide, precursors: Array(6).fill(wide), decay: Array(9).fill(wide), fuel: 1234.5678901234567, water: 581.1234567890123, steamSide: 548.1234567890123, flow: 0.12345678901234567, pressure: 15500000.123456789, boilingPressure: 15500000.123456789, rod: 0.12345678901234567, load: 0.12345678901234567, scram: { reason: 'high-pressure', tick: 123456789.12345678 } };
-console.log(`いちばん長い書き方: ${url('load-drop-1', '&set=doppler:-1.23456789012,moderator:-12.3456789012,decay:0,auto:0', extreme, extreme).length} 文字`);
+// 上限。検査（restore.mjs）を通る数は、正の数が最長 23 文字（指数が 3 桁）、時刻は 13 文字、スクラムの時刻は 17 文字まで。係数は負なので 24 文字
+const wide = 1.2345678901234567e-100;
+if (String(wide).length !== 23 || String(-wide).length !== 24 || String(1e12).length !== 13 || String(1e12 - 0.0001).length > 17) throw new Error('文字の数の前提が違う');
+const base = initialState(plantOf('steady-1'));
+const extreme = { ...base, tick: 1e12, neutron: wide, precursors: Array(6).fill(wide), decay: Array(9).fill(wide), fuel: wide, water: wide, steamSide: wide, flow: wide, pressure: wide, boilingPressure: wide, rod: wide, load: wide, scram: { reason: 'high-pressure', tick: 1e12 - 0.0001 }, controls: { rod: wide, pump: true, pumpSpeed: wide, load: wide, autoScram: true } };
+console.log(`どの数も最長とした上限: ${url('load-drop-1', `&set=doppler:${-wide},moderator:${-wide},decay:0,auto:0`, extreme, extreme).length} 文字`);

@@ -20,9 +20,9 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .75rem}h1{font-
 #mt{color:var(--here);font:600 .94rem ui-monospace,Menlo,'Hiragino Sans',monospace}
 h2{font-size:.8125rem;margin:0;color:var(--muted);white-space:nowrap}
 .hd{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .6rem;margin-bottom:.2rem}.hd h2{margin-right:auto}
-.ops{display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:center}.row{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
-.sl{display:flex;align-items:center;gap:.35rem;font-size:.8125rem;color:var(--muted);white-space:nowrap}.sl input[type=range]{width:4.5rem;accent-color:var(--accent)}.sl b{color:var(--ink);font:600 .8125rem ui-monospace,Menlo,monospace;min-width:2.6rem}
-.hist{flex:1 1 12rem}.hist b{text-align:right}.hist input[type=range]{flex:1;min-width:3.75rem}
+.ops{display:flex;flex-wrap:wrap;gap:.3rem .5rem;align-items:center}.row{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+.sl{display:flex;align-items:center;gap:.35rem;font-size:.8125rem;color:var(--muted);white-space:nowrap}.sl input[type=range]{width:4rem;accent-color:var(--accent)}.sl b{color:var(--ink);font:600 .8125rem ui-monospace,Menlo,monospace;min-width:2.6rem}
+.hist{flex:1 1 9rem}.hist b{text-align:right}.hist input[type=range]{flex:1;min-width:3.75rem}
 .opt{display:contents}
 .changes{display:flex;flex-wrap:wrap;gap:.2rem .5rem;font-size:.78rem;align-items:center;color:var(--changed);overflow:auto}.changes .b{font-size:.75rem;padding:0 .4rem;color:var(--ink)}
 main{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr);flex:1;min-height:0}
@@ -41,6 +41,9 @@ main{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr);flex:1;min-heigh
  body{padding:.375rem .5rem}.more,.narrow{display:inline-block}.wide{display:none!important}header{gap:.3rem .4rem}h1{font-size:1rem}header select{width:9.6rem}header .b{padding:.15rem .4rem}.closed .opt{display:none}
  .lead{display:flex;flex-direction:column;gap:.5rem;max-height:max(100svh,34rem)}.lead .fig{height:96vw;min-height:17rem;flex:0 1 auto}.story{max-height:14rem;flex-shrink:0}.minis{display:none}.meters dd{font-size:.84rem}
  .hd .seg{flex-wrap:wrap}}
+@media(min-width:30rem) and (max-width:47.99rem) and (max-height:33.99rem){
+ .lead{flex-direction:row-reverse;height:calc(100svh - .75rem);min-height:17rem;max-height:none}.lead .fig{flex:3 1 0;height:auto;min-height:0}.lead .story{flex:2 1 0;max-height:none}
+ .lead .hd{gap:.15rem .35rem}.lead .hd .b{padding:0 .3rem;font-size:.75rem}.lead .note{font-size:.69rem;line-height:1.3}}
 @media(min-width:48rem){
  body{height:100svh;min-height:42.5rem}.lead{display:contents}
  main{grid-template-columns:minmax(0,1fr) min(50%,34rem);grid-template-rows:max-content auto minmax(5.75rem,1fr) max-content minmax(3.75rem,1.25fr)}
@@ -63,7 +66,7 @@ main{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr);flex:1;min-heigh
  <span class="sl"><span data-t="speed"></span><span class="seg fine" id="speeds"></span></span>
  <label class="sl"><input type="checkbox" checked><span data-t="halt"></span></label>
  <span class="sl"><span data-t="before"></span><span class="seg fine" id="marks"></span></span>
- <label class="sl hist"><span data-t="history"></span><input type="range" value="100"><b id="count"></b></label>
+ <label class="sl hist"><span><span data-t="history"></span> <span id="oldest"></span></span><input type="range" value="100"><b id="count"></b></label>
  <label class="sl"><span data-t="rod"></span><input type="range" id="rod"><b id="vrod"></b></label>
  <label class="sl"><span data-t="load"></span><input type="range" max="110" id="load"><b id="vload"></b></label>
  <span class="sl"><label class="sl"><input type="checkbox" id="pump"><span data-t="pump"></span></label><input type="range" min="50" max="110" value="100"><b>100%</b></span>
@@ -97,6 +100,7 @@ const t=()=>TX[L],$=(i)=>document.getElementById(i),J=()=>L==='ja',D=()=>DATA[S]
 const n=(v,f=0,sign=false)=>{let s=Math.abs(v).toLocaleString('en',{minimumFractionDigits:f,maximumFractionDigits:f});const zero=!/[1-9]/.test(s);return (zero?(sign?'±':''):v<0?'−':sign?'+':'')+s};
 const C=(k)=>k-273.15,pcm=(r)=>r*1e5,rem=()=>parseFloat(getComputedStyle(document.documentElement).fontSize)/16;
 const clock=(s)=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;const f=Number.isInteger(+x.toFixed(3))?0:Number.isInteger(+(x*10).toFixed(3))?1:2;return J()?`${h?h+' 時間 ':''}${h||m?m+' 分 ':''}${n(x,f)} 秒`:`${h?h+' h ':''}${h||m?m+' min ':''}${n(x,f)} s`};
+const short=(s)=>[Math.floor(s/3600),Math.floor(s%3600/60),Math.floor(s%60)].map((x,i)=>i?String(x).padStart(2,'0'):x).join(':').replace(/^0:/,'');
 const heat=(c,lo=275,hi=345)=>{const x=Math.max(0,Math.min(1,(c-lo)/(hi-lo))),a=[47,120,184],b=[224,96,74];return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*x)).join()})`};
 const size=(e)=>[Math.max(30,e.clientWidth),Math.max(30,e.clientHeight)];
 function plant(e,small){const d=D(),[w,h]=size(e),shape=[[802,392],[518,672]],fit=([a,b])=>Math.min(w/a,h/b),tall=!small&&fit(shape[1])>fit(shape[0]),[W,H]=shape[+tall],k=fit([W,H]),fs=Math.max(11.5*rem()/k,12),k1=t(),short=k<.6;
@@ -153,13 +157,13 @@ function wave(e,small){const d=D(),[w,h]=size(e),k=t(),fs=11.5*rem(),end=Math.ma
  e.innerHTML=`<svg viewBox="0 0 ${w} ${h}" font-size="${fs}" fill="var(--muted)" role="img" aria-label="${k.wave}">${g}<path d="M${X(d.seconds)} ${top}V${h-b}" stroke="var(--here)" stroke-width="1.5"/></svg>`}
 const story=()=>{const d=D(),top=['rods','doppler','moderator'].reduce((a,b)=>Math.abs(d.reactivity[b]-d.before.reactivity[b])>Math.abs(d.reactivity[a]-d.before.reactivity[a])?b:a),p=d.before,a=clock(p.seconds),b=clock(d.seconds),R=d.reactivity,Q=p.reactivity,v=(x)=>n(pcm(R[x]),1,true),dv=(x)=>n(pcm(R[x]-Q[x]),1,true),P=(x)=>n(x/3e7,1);
  const ja={steady:[`${a} → ${b}`,`反応度は 0 のまま、どの値も変わっていません。核分裂で出た熱と、2 次側へ渡る熱が、どちらも 3,000 MW で釣り合っています。`,`そのうち 1,000 MW が電気に、残りの 2,000 MW は復水器から海などへ捨てる熱になります。`],
- rod:[`${a} → ${b}`,`反応度はまだ正（${v('total')} pcm）ですが、${dv('total')} pcm と減っている途中なので、熱出力は ${P(p.power)}% から ${P(d.power)}% に下がりました。`,`いちばん効いたのは${t().parts[top]}（${dv(top)} pcm）です。燃料が ${n(C(p.fuel),1)} ℃ から ${n(C(d.fuel),1)} ℃ に熱くなり、中性子を多く吸うようになりました。`,`出る熱が、タービンの使う熱より ${n((d.power-d.turbine)/1e6)} MW 多いので、水はまだ温まり続けます。`],
+ rod:[`${a} → ${b}`,`反応度はまだ正（${v('total')} pcm）ですが、${dv('total')} pcm と減っている途中なので、熱出力は ${P(p.power)}% から ${P(d.power)}% に下がりました。`,`反応度を減らしたのは、主に${t().parts[top]}（${dv(top)} pcm）です。燃料が ${n(C(p.fuel),1)} ℃ から ${n(C(d.fuel),1)} ℃ に熱くなり、中性子を多く吸うようになりました。`,`出る熱が、タービンの使う熱より ${n((d.power-d.turbine)/1e6)} MW 多いので、水はまだ温まり続けます。`],
  rodEnd:[`${a} → ${b}`,`反応度は 0 に戻り、熱出力は ${P(d.power)}% で落ち着いています。負荷を変えていないので、出力は元に戻ります。`,`抜いた制御棒の ${v('rods')} pcm を、ドップラーの ${v('doppler')} と減速材の ${v('moderator')} が打ち消しています。変わったのは温度で、1 次系の平均は ${n(C(d.water),1)} ℃ です。`],
  load:[`${a} → ${b}`,`熱出力は ${P(d.power)}% まで下がりました。制御棒は動かしていません。`,`タービンが使う熱が減って、1 次系の水が ${n(C(d.water),1)} ℃ まで温まり、減速材の効果が ${v('moderator')} pcm になりました。出力が下がって燃料が冷えたぶん、ドップラーが ${v('doppler')} pcm 戻し、釣り合いに近づいています。`],
  scram:[`スクラム: 流量が低すぎる（${a} → ${b}）`,`ポンプを止めて 1.13 秒後、流量が 90% を下回り、自動スクラムが働きました。全部の制御棒が落ち始めたところです。`,`この区間の熱出力は ${P(d.power)}% で、まだほとんど変わっていません。次の Step から、制御棒の反応度が −4,526 pcm へ向かって下がります。`],
  hour:[`${a} → ${b}`,`核分裂はほぼ止まっていますが、崩壊熱が ${n(d.decayPower/1e6)} MW（定格の ${P(d.decayPower)}%）出続けています。`,`ポンプは止まったままです。温まった水が浮く力だけで、流量の ${n(d.flow*100,1)}% が回り、この熱を蒸気発生器へ運んでいます。`]};
  const en={steady:[`${a} → ${b}`,`Reactivity stays at 0 and nothing changes. The heat from fission and the heat passed to the secondary side balance at 3,000 MW.`,`Of that, 1,000 MW becomes electricity. The other 2,000 MW is waste heat, removed by the condenser.`],
- rod:[`${a} → ${b}`,`Reactivity is still positive (${v('total')} pcm), but it is falling (${dv('total')} pcm), so thermal power went down from ${P(p.power)}% to ${P(d.power)}%.`,`${t().parts[top]} changed it most (${dv(top)} pcm). The fuel heated from ${n(C(p.fuel),1)} to ${n(C(d.fuel),1)} ℃ and now absorbs more neutrons.`,`The core makes ${n((d.power-d.turbine)/1e6)} MW more heat than the turbine uses, so the water keeps warming.`],
+ rod:[`${a} → ${b}`,`Reactivity is still positive (${v('total')} pcm), but it is falling (${dv('total')} pcm), so thermal power went down from ${P(p.power)}% to ${P(d.power)}%.`,`What lowered reactivity was mainly ${t().parts[top]} (${dv(top)} pcm). The fuel heated from ${n(C(p.fuel),1)} to ${n(C(d.fuel),1)} ℃ and now absorbs more neutrons.`,`The core makes ${n((d.power-d.turbine)/1e6)} MW more heat than the turbine uses, so the water keeps warming.`],
  rodEnd:[`${a} → ${b}`,`Reactivity is back to 0 and thermal power has settled at ${P(d.power)}%. The load has not changed, so the power returns to where it was.`,`Doppler (${v('doppler')}) and the moderator (${v('moderator')}) cancel the ${v('rods')} pcm from the rods. What changed is the temperature: the primary mean is now ${n(C(d.water),1)} ℃.`],
  load:[`${a} → ${b}`,`Thermal power has fallen to ${P(d.power)}%. The control rods have not moved.`,`The turbine uses less heat, so the primary water warmed to ${n(C(d.water),1)} ℃ and the moderator effect became ${v('moderator')} pcm. The cooler fuel gave back ${v('doppler')} pcm through Doppler, and the two are close to balance.`],
  scram:[`Scram: flow too low (${a} → ${b})`,`The flow dropped below 90% 1.13 s after the pump stopped, and the automatic scram acted. All the control rods have just started to fall.`,`Thermal power is ${P(d.power)}% and has hardly changed yet. From the next Step, the rods take reactivity down toward −4,526 pcm.`],
@@ -169,7 +173,7 @@ function draw(){const d=D(),k=t();document.documentElement.lang=L;document.query
  $('ja').setAttribute('aria-pressed',J());$('en').setAttribute('aria-pressed',!J());$('scene').innerHTML=Object.entries(k.scenes).map(([x,y])=>`<option value="${x}" ${x===S?'selected':''}>${y}</option>`).join('');
  const seg=(id,list,on)=>($(id).innerHTML=list.map((x,i)=>`<button class="b" aria-pressed="${i===on}">${x}</button>`).join(''));
  seg('lengths',k.lengths,d.records>3000||S==='hour'||S==='rodEnd'?2:1);seg('speeds',k.speeds,1);seg('marks',k.marks,-1);$('marks').querySelectorAll('button').forEach((b,i)=>(b.disabled=!(i===0&&d.scram)));
- $('count').textContent=`${n(d.records)} / ${n(d.records)}`;$('rod').value=d.controls.rod*100;$('rod').disabled=!!d.scram;$('scramb').disabled=!!d.scram;$('vrod').textContent=n(d.controls.rod*100,1)+'%';$('load').value=d.controls.load*100;$('vload').textContent=n(d.controls.load*100)+'%';$('pump').checked=d.controls.pump;
+ $('oldest').textContent=short(q.get('many')?5200:0)+(J()?'〜':'–');$('count').textContent=`${n(d.records)} / ${n(d.records)}`;$('rod').value=d.controls.rod*100;$('rod').disabled=!!d.scram;$('scramb').disabled=!!d.scram;$('vrod').textContent=n(d.controls.rod*100,1)+'%';$('load').value=d.controls.load*100;$('vload').textContent=n(d.controls.load*100)+'%';$('pump').checked=d.controls.pump;
  const st=story();$('story').innerHTML=`<h3>${st[0]}</h3>`+st.slice(1).map((x)=>`<p>${x}</p>`).join('');
  const ch=[];if(d.controls.rod!==.2)ch.push([k.rod,n(d.controls.rod*100,1)+'%','20%']);if(d.controls.load!==1)ch.push([k.load,n(d.controls.load*100)+'%','100%']);if(!d.controls.pump)ch.push([k.pump,J()?'切':'off',J()?'入':'on']);
  if(q.get('many'))ch.push([k.parts.doppler,'0 pcm/K','−2.5'],[k.parts.moderator,'0 pcm/K','−20'],[k.of,J()?'無し':'off',J()?'有り':'on'],[k.auto,J()?'切':'off',J()?'入':'on']);
