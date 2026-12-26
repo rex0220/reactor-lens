@@ -80,6 +80,8 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
   // slots の head 番目からが、残っている記録。1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
   let slots: (HistoryRecord | undefined)[] = [start()];
   let [head, oldest, position] = [0, 0, 0];
+  /** 履歴が動いた回数。「次のできごとまで」の途中で、ほかの操作が履歴を動かしたかを見分ける */
+  let moves = 0;
 
   const latest = (): number => oldest + slots.length - head - 1;
   const record = (at: number): HistoryRecord => {
@@ -90,6 +92,7 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
   const append = (added: Omit<HistoryRecord, 'position'>): void => {
     slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
     position += 1;
+    moves += 1;
     slots.push(Object.freeze({ position, ...added }));
     if (slots.length - head <= limit) return;
     slots[head] = undefined;
@@ -112,6 +115,7 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
   const step = (length: SectionLength): Halt | null => {
     if (position < latest()) {
       position += 1;
+      moves += 1;
       return null;
     }
     const result = compute(length);
@@ -120,8 +124,8 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
 
   const startNextEvent = (): EventSearch => {
     const hour = SEARCH_MARK * plant.ticksPerSecond;
-    let here = record(position);
-    const mark = (Math.floor(here.state.tick / hour) + 1) * hour;
+    const mark = (Math.floor(record(position).state.tick / hour) + 1) * hour;
+    let seen = moves;
     let stop: Stop | null = null;
 
     /** 記録が止まる所なら、その種類。重なれば、上のものを返す */
@@ -146,11 +150,11 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
     };
     return {
       next() {
-        // ほかの操作で履歴が動いていたら、続きの意味が変わるので、止めたとみなす
-        if (!stop && record(position) !== here) stop = { kind: 'interrupted' };
+        // ほかの操作で履歴が動いていたら、続きの意味が変わるので、止めたとみなす。同じ記録に戻っていても同じ
+        if (!stop && moves !== seen) stop = { kind: 'interrupted' };
         if (stop) return stop;
         stop = search();
-        here = record(position);
+        seen = moves;
         return stop;
       },
       interrupt() {
@@ -183,10 +187,13 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
     stepBack() {
       if (position === oldest) return false;
       position -= 1;
+      moves += 1;
       return true;
     },
     seek(at) {
-      position = record(at).position;
+      if (record(at).position === position) return;
+      position = at;
+      moves += 1;
     },
     control(change) {
       const result = withControls(record(position).state, change);
@@ -200,6 +207,7 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
     reset() {
       slots = [start()];
       [head, oldest, position] = [0, 0, 0];
+      moves += 1;
     },
   };
 }

@@ -305,6 +305,27 @@ describe('次のできごとまで（STP-03、AD-16）', () => {
     expect([both.nextEvent().kind, both.current.state.tick === meeting.schedule[1]?.tick, both.current.state.applied]).toEqual(['event', true, 1]);
   });
 
+  it('目盛り・予定の操作・スクラム・範囲の端が、同じ刻みに重なる（3.9）', () => {
+    // 自動スクラムを切ってポンプを止めると、沸騰して終わる。その時刻を調べ、終わりがちょうど 1 時間になるように、ポンプを止める
+    const off = { pump: false, autoScram: false };
+    const trial = createSession(quick([{ at: 10, set: off }]));
+    while (trial.current.events.at(-1)?.kind !== 'range-end') expect(trial.nextEvent().kind).not.toBe('at-end');
+    const hour = 3600 * 20;
+    const stopAt = hour - (trial.current.state.tick - 200);
+    // 1 刻み前に自動スクラムを入れ直すと、その刻みの初めにスクラムし、終わりに範囲の端に届く。終わりの時刻に、もう 1 つ予定を置く
+    const plain = quick([]);
+    const plant: Plant = { ...plain, schedule: [{ tick: stopAt, change: off }, { tick: hour - 1, change: { autoScram: true } }, { tick: hour, change: { load: 0.5 } }] };
+    const session = createSession(plant);
+    while (session.current.state.tick < hour - 1) session.nextEvent();
+    expect(session.nextEvent()).toEqual({ kind: 'event' });
+    expect(session.current.state).toMatchObject({ tick: hour, applied: 2, scram: { reason: 'low-flow', tick: hour - 1 } });
+    expect(session.current.events.map((event) => [event.kind, event.tick])).toEqual([['scheduled', hour - 1], ['scram', hour - 1], ['range-end', hour]]);
+    // 端にいるので、その時刻の予定は入らず、先へも進まない
+    const before = snapshot(session);
+    for (const attempt of [() => session.step(0.1), () => session.nextEvent()]) expect(attempt()).toEqual({ kind: 'at-end', reason: 'boiling' });
+    expect(snapshot(session)).toBe(before);
+  });
+
   it.each([1, 2, 3])('上限 %d 件でも、いま起きたことを見落とさない', (limit) => {
     const session = createSession(quick([{ at: 10, set: { pump: false } }]), limit);
     expect([1, 2, 3].map(() => session.nextEvent().kind)).toEqual(['scheduled', 'event', 'mark']);
@@ -322,6 +343,17 @@ describe('次のできごとまで（STP-03、AD-16）', () => {
 });
 
 describe('途中で止める（ENG-08）', () => {
+  it.each([1, 2, 3])('上限 %d 件でも、止めた後は、新しい区間を始めず、済んだ区間は残る', (limit) => {
+    const session = createSession(quick([]), limit);
+    const search = session.startNextEvent();
+    expect([search.next(), search.next()]).toEqual([null, null]);
+    search.interrupt();
+    const before = snapshot(session);
+    expect(search.next()).toEqual({ kind: 'interrupted' });
+    expect(snapshot(session)).toBe(before);
+    expect(range(session)).toEqual([Math.max(0, 3 - limit), 2, 2]);
+  });
+
   it('1 回分ずつ進め、止めた後は、新しい区間を始めない。済んだ区間は残る', () => {
     const session = createSession(quick([]));
     const search = session.startNextEvent();
@@ -364,5 +396,30 @@ describe('途中で止める（ENG-08）', () => {
       expect(search.next()).toEqual({ kind: 'interrupted' });
       expect(snapshot(session)).toBe(before);
     }
+  });
+
+  it.each([
+    ['戻ってから進む', (session: Session) => [session.stepBack(), session.step(1)]],
+    ['seek で離れてから戻る', (session: Session) => [session.seek(0), session.seek(1)]],
+    ['操作してから戻る', (session: Session) => [session.control({ pump: false }), session.stepBack()]],
+  ])('途中で %s と、同じ記録にいても、続きを計算しない（付録 B.3 の 0D-01）', (_, act) => {
+    const session = createSession(quick([]));
+    const search = session.startNextEvent();
+    search.next();
+    const { current } = session;
+    act(session);
+    expect(session.current).toBe(current);
+    const before = [snapshot(session), session.latest];
+    expect([search.next(), search.next()]).toEqual([{ kind: 'interrupted' }, { kind: 'interrupted' }]);
+    expect([snapshot(session), session.latest]).toEqual(before);
+  });
+
+  it('何も動かさなかった操作は、中断とみなさない', () => {
+    const session = createSession(quick([]));
+    const search = session.startNextEvent();
+    expect([session.stepBack(), session.control({ pump: true }).kind]).toEqual([false, 'unchanged']);
+    session.seek(0);
+    expect(search.next()).toBeNull();
+    expect(at(session)).toBe(600);
   });
 });

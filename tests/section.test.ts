@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Advance, Plant, PlantEvent, SectionLength, State } from '../src/engine';
-import { advance, initialState, isMajor, SECTION_LENGTHS } from '../src/engine';
+import { advance, initialState, inspect, isMajor, SECTION_LENGTHS } from '../src/engine';
 import { currentReactivity } from '../src/engine/state';
 import { changed, isDeepFrozen, type Json, plantOf, put } from './helpers';
 
@@ -116,16 +116,18 @@ describe('進め方によらない（ENG-02〜ENG-04）', () => {
     ['10% から負荷 100%（範囲の端）', after10({ load: 100 }, put('start.power', 10)), 60],
   ];
 
-  it.each(cases)('%s: 0.1 秒・1 秒・1 分と、混ぜた進め方で、状態がビットまで同じ、できごとが同じ', (_, plant, seconds) => {
+  it.each(cases)('%s: 0.1 秒・1 秒・1 分と、混ぜた進め方で、状態と読み出す値がビットまで同じ、できごとが同じ', (_, plant, seconds) => {
     const base = run(plant, seconds, [0.1]);
+    const made = base.sections.reduce((sum, { energy }) => sum + energy.fission + energy.decay, 0);
     for (const lengths of [[1], [60], [0.1, 60, 1, 1, 0.1]] as const) {
       const other = run(plant, seconds, lengths);
       expect(other.state).toStrictEqual(base.state);
+      expect(inspect(plant, other.state)).toStrictEqual(inspect(plant, base.state));
       expect(other.events).toStrictEqual(base.events);
-      // 収支は、足す順が違うので、ビットまでは同じにならない。上限は PHY-07
+      // 収支は、足す順が違うので、ビットまでは同じにならない。上限は PHY-07 と同じで、実際に出た熱から決める
       for (const key of ['fission', 'decay', 'turbine', 'dump', 'fuel', 'water', 'steamSide'] as const) {
         const [a, b] = [base, other].map(({ sections }) => sections.reduce((sum, { energy }) => sum + energy[key], 0)) as [number, number];
-        expect(Math.abs(a - b), key).toBeLessThan(Math.max(100, seconds * 3e9 * 1e-6));
+        expect(Math.abs(a - b), key).toBeLessThan(Math.max(100, made * 1e-6));
       }
     }
   });

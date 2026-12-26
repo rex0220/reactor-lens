@@ -33,8 +33,13 @@ export interface TickResult {
   readonly heats: Heats;
 }
 
-/** `value` を `target` へ、`reach` まで近づける */
-const toward = (value: number, target: number, reach: number): number => (value < target ? Math.min(target, value + reach) : Math.max(target, value - reach));
+/** 残りが、動ける量よりこの割合だけ大きくても、丸め誤差とみなして、着いたとする */
+const ROUNDING = 1e-6;
+/** `value` を `target` へ、`reach` まで近づける。丸め誤差で、着く刻みが 1 つ遅れないようにする（付録 B.3 の 0C-01） */
+function toward(value: number, target: number, reach: number): number {
+  if (Math.abs(target - value) <= reach * (1 + ROUNDING)) return target;
+  return value < target ? value + reach : value - reach;
+}
 
 const NO_EVENTS: readonly PlantEvent[] = [];
 
@@ -95,7 +100,7 @@ export function advanceTick(plant: Plant, state: State): TickResult | Failure {
   const end = rangeEnd(plant, next);
   if (!arrived && switchedAt === null && !trip && !end) return { state: next, events: NO_EVENTS, heats };
   const events: PlantEvent[] = [];
-  if (arrived) events.push({ kind: 'rod-arrived', tick: state.tick + Math.min(1, Math.abs(controls.rod - state.rod) / rodReach) });
+  if (arrived) events.push({ kind: 'rod-arrived', tick: state.tick + Math.min(trip ? trip.at : 1, Math.abs(controls.rod - state.rod) / rodReach) });
   if (switchedAt !== null) events.push({ kind: reliefOpen ? 'relief-open' : 'relief-close', tick: state.tick + switchedAt });
   if (trip) events.push({ kind: 'scram', tick: state.tick + trip.at, reason: trip.reason });
   if (end) events.push({ kind: 'range-end', tick: next.tick, reason: end });

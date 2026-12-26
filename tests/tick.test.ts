@@ -36,6 +36,29 @@ describe('制御棒と負荷（PHY-06・PHY-08）', () => {
     expect(seen[0]?.tick).toBeCloseTo(380, 6);
   });
 
+  it('着くはずの時刻ちょうどに次の操作を入れても、着いた記録が残る（STP-09、付録 B.3 の 0C-01）', () => {
+    for (const target of [0, 5, 10, 15, 17, 19, 21, 25, 30, 40]) {
+      const ticks = Math.abs(target - 20) * 1.9 * 200;
+      let state = control(start, { rod: target / 100, autoScram: false });
+      const seen: PlantEvent[] = [];
+      const move = (count: number): void => {
+        for (let i = 0; i < count; i += 1) {
+          const next = tick(state);
+          seen.push(...next.events.filter(({ kind }) => kind === 'rod-arrived'));
+          state = next.state;
+        }
+      };
+      move(Math.round(ticks) - 1);
+      expect([seen.length, state.rod === target / 100], `${target}% の 1 刻み前`).toEqual([0, false]);
+      move(1);
+      expect([seen.length, state.rod], `${target}%`).toEqual([1, target / 100]);
+      expect(Math.abs((seen[0]?.tick as number) - ticks)).toBeLessThan(1e-6);
+      state = control(state, { rod: 0.2 });
+      move(Math.round(ticks));
+      expect([seen.length, state.rod], `${target}% から戻る`).toEqual([2, 0.2]);
+    }
+  });
+
   it('負荷は、毎秒 20% で要求を追いかける', () => {
     let state = control(start, { load: 0.9 });
     for (let i = 0; i < 40; i += 1) state = tick(state).state;
@@ -130,6 +153,12 @@ describe('自動スクラム（PHY-10、AD-05・AD-20）', () => {
     const early = tick(near(at / 2));
     expect(names(early.events)).toEqual(['rod-arrived', 'scram low-flow']);
     expect(early.state.rod).toBe(0.17);
+
+    // 残りが丸め誤差の分だけ多くても、着いたとする。時刻は、スクラムより後にしない（付録 B.3 の 0C-01）
+    const close = tick(near(at * (1 + 5e-7)));
+    expect(names(close.events)).toEqual(['rod-arrived', 'scram low-flow']);
+    expect(close.events[0]?.tick).toBe(close.events[1]?.tick);
+    expect(close.state.rod).toBe(0.17);
   });
 });
 

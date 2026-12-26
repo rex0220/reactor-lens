@@ -42,6 +42,26 @@ describe('読み出す値（設計書 3.7）', () => {
     }
   });
 
+  it('発電は、熱出力ではなく、タービンが使う熱の 3 分の 1（PHY-08・UI-07、付録 B.3 の 0C-02）', () => {
+    const plant = plantOf(standard());
+    // 負荷だけを変えた瞬間は、熱出力は定格のまま
+    for (const load of [0, 0.5, 1]) {
+      const values = inspect(plant, { ...initialState(plant), load });
+      expect(values.power / 1e6).toBeCloseTo(3000, 6);
+      expect(values.electric / 1e6).toBeCloseTo(1000 * load, 6);
+    }
+    // 部分負荷へ移る途中
+    const moving = after10({ load: 50 });
+    const partial = inspect(moving, stateAt(moving, 20));
+    expect(partial.electric / partial.turbine).toBeCloseTo(1 / 3, 9);
+    expect(partial.electric / partial.power).toBeLessThan(0.3);
+    // スクラムの 1 分後。崩壊熱は残っているが、タービンの弁は閉じている
+    const stopped = after10({ scram: true });
+    const after = inspect(stopped, stateAt(stopped, 70));
+    expect(after.power / 1e6).toBeGreaterThan(100);
+    expect(after.electric).toBe(0);
+  });
+
   it('合計は、内訳の足し算。余裕は、沸点と出口の温度の差（PHY-01・PHY-11）', () => {
     const plant = after10({ load: 50 });
     const values = inspect(plant, stateAt(plant, 40));
