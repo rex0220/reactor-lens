@@ -1,0 +1,93 @@
+// でたらめな定義と操作（ENG-07・TST-02・PHY-07）。区間ごとに `advance()` で進め、同じ区間を 1 刻みずつもう一度進めて、途中も調べる
+import { advance, initialState, SECTION_LENGTHS, type State, withControls } from '../../src/engine';
+import { PRESSURE_LIMIT, VOLUME_LIMIT } from '../../src/engine/constants';
+import type { Change, Plant } from '../../src/engine/definition/compile';
+import { totalReactivity } from '../../src/engine/kinetics';
+import { steamVolume, waterVolume } from '../../src/engine/pressurizer';
+import { boilingMargin, currentReactivity, type RangeEnd, rangeEnd } from '../../src/engine/state';
+import { plantOf, put, randomNumbers, standard, TWELVE } from '../helpers';
+import { endOf, isBroken, stepper } from '../run';
+import { type Report, Tally } from './report';
+
+/** 範囲の端を超えた量。端ごとの、名前と単位 */
+export const OVERSHOOT: Record<RangeEnd, readonly [name: string, amount: (plant: Plant, state: State) => number]> = {
+  prompt: ['行き過ぎ（反応度）pcm', (plant, state) => (totalReactivity(currentReactivity(plant, state)) - plant.kinetics.delayedFraction) * 1e5],
+  boiling: ['行き過ぎ（沸騰）K', (plant, state) => -boilingMargin(plant, state)],
+  fuel: ['行き過ぎ（燃料）K', (plant, state) => state.fuel - plant.fuelLimit],
+  pressure: ['行き過ぎ（圧力）MPa', (_, state) => (state.pressure - PRESSURE_LIMIT) / 1e6],
+  full: ['行き過ぎ（加圧器）m³', (plant, state) => VOLUME_LIMIT - steamVolume(plant, state.water)],
+  empty: ['行き過ぎ（加圧器）m³', (plant, state) => VOLUME_LIMIT - waterVolume(plant, state.water)],
+};
+
+/** 1 つの種で、`runs` 件の原子炉を、それぞれ 20 区間まで動かす */
+export function checkRandom(seed: number, runs: number): Report {
+  const tally = new Tally();
+  const random = randomNumbers(seed);
+  const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)] as T;
+  for (let run = 0; run < runs; run += 1) {
+    const json = standard();
+    json.schedule = [];
+    json.start = { power: pick([10, 50, 100]), rod: 20, autoScram: random() < 0.5 };
+    json.core.decayHeat = random() < 0.5;
+    // 半分は端の値
+    for (const [path, low, high] of TWELVE) put(path, random() < 0.5 ? pick([low, high]) : low + (high - low) * random())(json);
+    put('core.doppler', pick([0, -2.5, -5]))(json);
+    put('core.moderator', pick([0, -20, -40]))(json);
+    const plant = plantOf(json);
+    const next = stepper(plant);
+    let state = initialState(plant);
+    let end: string | undefined;
+    const fail = (what: string): void => void tally.failures.push(`種 ${seed}・${run} 件目・${state.tick} 刻み: ${what}`);
+
+    for (let section = 0; section < 20 && !end; section += 1) {
+      for (let i = 0; i < 2; i += 1) {
+        const change: Change = pick([
+          () => ({ rod: pick([0, 0.1, 0.2, 0.5, 1, random()]) }),
+          () => ({ pump: random() < 0.6 }),
+          () => ({ pumpSpeed: pick([0.5, 1, 1.1]) }),
+          () => ({ load: pick([0, 0.1, 1, 1.1, random()]) }),
+          () => ({ autoScram: random() < 0.5 }),
+          () => (random() < 0.1 ? { scram: true as const } : {}),
+        ])();
+        const result = withControls(state, change);
+        if (result.kind === 'changed') ({ state } = result);
+      }
+      const result = advance(plant, state, pick(SECTION_LENGTHS));
+      if (result.kind !== 'advanced') {
+        fail(`${result.kind} ${result.reason}`);
+        break;
+      }
+      // 同じ区間を、1 刻みずつ
+      let [now, before] = [state, state];
+      let [moved, neutron, reactivity] = [0, 0, -Infinity];
+      while (now.tick < result.state.tick) {
+        before = now;
+        ({ state: now } = next(now));
+        if (isBroken(now)) fail(`${now.tick} 刻みの値がおかしい`);
+        moved = Math.max(moved, Math.abs(now.pressure - before.pressure));
+        neutron = Math.max(neutron, now.neutron);
+        if (now.tick % 20 === 0) reactivity = Math.max(reactivity, totalReactivity(currentReactivity(plant, now)));
+      }
+      tally.width('1 刻みで動く圧力 MPa', moved / 1e6);
+      tally.width('核分裂の出力の最大 %', neutron * 100);
+      if (reactivity > -Infinity) tally.width('反応度の最大 pcm', reactivity * 1e5);
+      if (JSON.stringify(now) !== JSON.stringify(result.state)) fail('1 刻みずつ進めた状態と違う');
+
+      const { fission, decay, residual } = result.energy;
+      if (!(Math.abs(residual) <= Math.max(100, (fission + decay) * 1e-6))) fail(`収支の残り ${residual} J`);
+      tally.count('区間');
+      tally.width('収支の残り J', Math.abs(residual));
+      end = endOf(result.events);
+      if ((rangeEnd(plant, result.state) ?? undefined) !== end) fail('範囲の端の知らせが合わない');
+      if (end) {
+        if (rangeEnd(plant, before)) fail('1 刻みより多く超えた');
+        const [name, amount] = OVERSHOOT[end as RangeEnd];
+        tally.width(name, amount(plant, result.state));
+      }
+      ({ state } = result);
+    }
+    tally.checked += 1;
+    tally.count(end ?? '最後まで');
+  }
+  return tally;
+}

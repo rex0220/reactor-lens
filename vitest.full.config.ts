@@ -1,0 +1,33 @@
+import { defineConfig } from 'vitest/config';
+import type { CheckName } from './tests/full/all.full';
+
+/** 長いテスト（設計書 3.9）の、試験ごとの組の数と、全部の組で調べる件数。組は、別々のプロセスで並列に動く */
+const CHECKS: Record<CheckName, readonly [parts: number, total: number]> = {
+  'TST-03 ポンプが止まる': [20, 4096],
+  'ENG-07 でたらめな定義と操作': [20, 2500],
+  'TST-03 制御棒を少し抜く': [6, 4096],
+  'TST-03 負荷を急に減らす': [6, 4096],
+  'TST-02 即発臨界を探す': [6, 1376],
+  'TST-03 定格運転': [4, 4096],
+  'TST-02 操作の端の組み合わせ': [1, 864],
+  'DEF-04 始めの釣り合い': [1, 40_960],
+};
+
+export default defineConfig({
+  test: {
+    // ほかの作業ができるように、CPU の 4 分の 1 は空けておく
+    maxWorkers: '75%',
+    reporters: ['default', './tests/full/summary.ts'],
+    projects: Object.entries(CHECKS).flatMap(([check, [parts, total]]) =>
+      Array.from({ length: parts }, (_, part) => ({
+        test: {
+          name: `${check} ${part + 1}`,
+          environment: 'node' as const,
+          include: ['tests/full/*.full.ts'],
+          provide: { run: { check: check as CheckName, part, parts, total } },
+          testTimeout: 7_200_000,
+        },
+      })),
+    ),
+  },
+});

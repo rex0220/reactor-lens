@@ -30,7 +30,7 @@ export function changed(change: (json: Json) => void): Json {
   return json;
 }
 
-const keysIn = (path: string): string[] => path.split(/[.[\]]+/).filter((key) => key !== '');
+export const keysIn = (path: string): string[] => path.split(/[.[\]]+/).filter((key) => key !== '');
 /** "a.b[0].c" の場所の値を書き換える。`undefined` なら、項目を消す。 */
 export const put = (path: string, value: unknown) => (json: Json): void => {
   const keys = keysIn(path);
@@ -57,3 +57,34 @@ export function problems(json: unknown): string[] {
 /** 中の配列とオブジェクトまで、凍結してあるか。 */
 export const isDeepFrozen = (value: unknown): boolean =>
   typeof value !== 'object' || value === null || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
+
+/** 仮の値の 12 個（TST-03）。項目と、十進で書いた標準の 0.8 倍と 1.2 倍。温度は、水（308 ℃）との差で数える */
+export const TWELVE: readonly (readonly [path: string, low: number, high: number])[] = [
+  ['core.fuelHeatCapacity', 28.8, 43.2],
+  ['primary.heatCapacity', 1000, 1500],
+  ['secondary.heatCapacity', 720, 1080],
+  ['core.fuelTemperature', 581.6, 718.4],
+  ['secondary.temperature', 281.6, 268.4],
+  ['core.doppler', -2, -3],
+  ['core.moderator', -16, -24],
+  ['primary.expansion', 0.7488, 1.1232],
+  ['pressurizer.reliefFlow', 0.392, 0.588],
+  ['pressurizer.spray', 0.16, 0.24],
+  ['primary.coastdown', 8, 12],
+  ['secondary.dumpSlope', 300, 450],
+];
+
+/** 12 個の値の、低いほうと高いほうの組み合わせの数 */
+export const COMBINATIONS = 2 ** TWELVE.length;
+/** 定義の写しを作り、12 個の値を差し替える。`index` を二進数で見て、桁が 0 なら 0.8 倍、1 なら 1.2 倍にする */
+export function variant(json: Json, index: number): Json {
+  const copy = structuredClone(json);
+  TWELVE.forEach(([path, low, high], bit) => put(path, (index >> bit) & 1 ? high : low)(copy));
+  return copy;
+}
+
+/** 種から、0 以上 1 未満の数の列を作る（ENG-02: テストも、いつも同じ結果にする） */
+export function randomNumbers(seed: number): () => number {
+  let value = (seed * 7919 + 13) % 2_147_483_647;
+  return () => (value = (value * 48_271) % 2_147_483_647) / 2_147_483_647;
+}

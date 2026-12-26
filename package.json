@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "lint": "oxlint",
     "test": "vitest run",
+    "test:full": "vitest run --config vitest.full.config.ts",
     "test:watch": "vitest"
   },
   "devDependencies": {

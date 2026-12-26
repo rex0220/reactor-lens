@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parsePlant } from '../src/engine';
-import { changed, isDeepFrozen, type Json, plantOf, problems, put, standard } from './helpers';
+import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, standard, TWELVE } from './helpers';
 
 const broken = (...changes: ((json: Json) => void)[]): string[] => problems(changed((json) => changes.forEach((change) => change(json))));
 
@@ -125,14 +125,15 @@ describe('値の範囲（DEF-07、P9）', () => {
   });
 
   it('標準の 0.8 倍と 1.2 倍が、範囲に入る（TST-03 の 12 個）', () => {
-    // 十進で書いた 0.8 倍と 1.2 倍。温度は、水（308 ℃）との差で数える
-    const twelve: [string, number, number][] = [
-      ['core.fuelHeatCapacity', 28.8, 43.2], ['primary.heatCapacity', 1000, 1500], ['secondary.heatCapacity', 720, 1080],
-      ['core.fuelTemperature', 581.6, 718.4], ['secondary.temperature', 281.6, 268.4], ['core.doppler', -2, -3], ['core.moderator', -16, -24],
-      ['primary.expansion', 0.7488, 1.1232], ['pressurizer.reliefFlow', 0.392, 0.588], ['pressurizer.spray', 0.16, 0.24],
-      ['primary.coastdown', 8, 12], ['secondary.dumpSlope', 300, 450],
-    ];
-    for (const side of [1, 2] as const) expect(broken(...twelve.map((row) => put(row[0], row[side])))).toEqual([]);
+    expect(TWELVE).toHaveLength(12);
+    for (const [path, low, high] of TWELVE) {
+      const value = keysIn(path).reduce((inner, key) => inner[key], standard());
+      // 温度は、水（308 ℃）との差で数える
+      const from = path.endsWith('emperature') ? 308 : 0;
+      expect((low - from) / (value - from), path).toBeCloseTo(0.8, 12);
+      expect((high - from) / (value - from), path).toBeCloseTo(1.2, 12);
+    }
+    for (const side of [1, 2] as const) expect(broken(...TWELVE.map((row) => put(row[0], row[side])))).toEqual([]);
   });
 
   it('ほかの数は、標準の値だけ', () => {

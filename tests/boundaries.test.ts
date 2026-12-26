@@ -43,7 +43,7 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
 
   it('DOM と Node.js の型を外して、型を検査する', () => {
     const { compilerOptions, include } = JSON.parse(readFileSync(join(ENGINE, '../../tsconfig.json'), 'utf8')) as { compilerOptions: { lib: string[]; types: string[] }; include: string[] };
-    expect([compilerOptions.lib, compilerOptions.types, include]).toEqual([['ES2022'], [], ['src/engine']]);
+    expect([compilerOptions.lib, compilerOptions.types, include]).toEqual([['ES2022'], [], ['src/engine', 'src/samples']]);
   });
 
   it('違反を見つけられる', () => {

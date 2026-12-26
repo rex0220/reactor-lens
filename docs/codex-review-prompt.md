@@ -8,11 +8,13 @@ codex exec -s read-only --skip-git-repo-check -o /tmp/reactor-lens-0A.md "docs/c
 codex exec -s read-only --skip-git-repo-check -o /tmp/reactor-lens-0B.md "docs/codex-review-prompt.md の「共通の指示」と「Phase 0 の設計レビュー B」に従って、レビューしてください。"
 codex exec -s read-only --skip-git-repo-check -o /tmp/reactor-lens-0RA.md "docs/codex-review-prompt.md の「共通の指示」と「Phase 0 の設計の再レビュー A」に従って、レビューしてください。"
 codex exec -s read-only --skip-git-repo-check -o /tmp/reactor-lens-0RB.md "docs/codex-review-prompt.md の「共通の指示」と「Phase 0 の設計の再レビュー B」に従って、レビューしてください。"
+codex exec -s read-only -o /tmp/reactor-lens-0C.md "docs/codex-review-prompt.md の「共通の指示」と「Phase 0 の実装レビュー C」に従って、レビューしてください。"
+codex exec -s read-only -o /tmp/reactor-lens-0D.md "docs/codex-review-prompt.md の「共通の指示」と「Phase 0 の実装レビュー D」に従って、レビューしてください。"
 ```
 
-0A と 0B は 2026-12-26 に済み、裁定は設計書の付録 B.1 にある。下の K1〜K3 も、設計書 0.3 で直した。0RA と 0RB は、その直した所だけの再レビューで、同じ日に済んだ。裁定は付録 B.2 にある。
+0A と 0B は 2026-12-26 に済み、裁定は設計書の付録 B.1 にある。下の K1〜K3 も、設計書 0.3 で直した。0RA と 0RB は、その直した所だけの再レビューで、同じ日に済んだ。裁定は付録 B.2 にある。0C と 0D は、実装のレビュー。
 
-A と B は見る範囲が違い、どちらを先にしても、同時に動かしてもよい。`--skip-git-repo-check` は、まだ git のリポジトリが無いために付けている。
+A と B は見る範囲が違い、どちらを先にしても、同時に動かしてもよい。C と D も同じ。設計のレビューの `--skip-git-repo-check` は、そのとき git のリポジトリが無かったために付けた。
 
 ## 共通の指示
 
@@ -35,11 +37,11 @@ Reactor Lens は、原子炉（加圧水型）を決めた時間ずつ進めて�
 | `docs/reactor-lens-proposal.md`・`docs/reactor-lens-spec.md` | 企画書と実装仕様書。出発点の文書で、書き換えない |
 | `prototypes/` | 使い捨ての試作 |
 
-食い違いは、要件 → 設計書 → 企画書・仕様書の順に優先する。製品のコード（`src/`）と `CLAUDE.md` は、まだ無い。
+食い違いは、要件 → 設計書 → 企画書・仕様書の順に優先する。設計のレビューのときは、製品のコード（`src/`）と `CLAUDE.md` は、まだ無かった。
 
 ### 必ず見る 4 点
 
-設計のレビューでは、書いてある決まりがこれを守れるかを見る。
+設計のレビューでは、書いてある決まりがこれを守れるかを、実装のレビューでは、コードが守っているかを見る。
 
 1. エネルギーの保存と単位。MW と W、MPa と Pa、℃ と K、pcm と比、% と比の換算。
 2. 0 での割り算と発散。流量、出力、加圧器の水か蒸気の体積が 0 に近づくとき。中性子の式の分母が 0 に近づくとき。
@@ -177,3 +179,59 @@ Reactor Lens は、原子炉（加圧水型）を決めた時間ずつ進めて�
 9. **文書**: 要件 0.5 と設計書 0.4 の間の食い違い、参照と数値の誤り、合意した内容（P9〜P14）と本文の違い。直す前の書き方が残っている所。
 
 最後に、Phase 0 の実装に進んでよいかを判定する。
+
+## Phase 0 の実装レビュー C（計算）
+
+指摘の ID は `0C-01` からとする。設計（設計書 2 章・3 章）は、オーナーが合意し、設計レビューも済んでいる。見るのは、コードとテストが設計どおりか、誤りが残っていないかで、設計のやり直しの提案は要らない。設計そのものの誤りを見つけたときは、指摘する。
+
+対象は、`src/engine/` の `units.ts`・`constants.ts`・`definition/compile.ts`・`kinetics.ts`・`thermal.ts`・`pressurizer.ts`・`state.ts`・`tick.ts`・`section.ts`・`inspect.ts` と、`tests/` の `constants`・`compile`・`kinetics`（`point-kinetics.ts` を含む）・`thermal`・`pressurizer`・`tick`・`section`・`inspect`・`steps`・`samples`、`tests/run.ts`・`tests/checks/`・`tests/outcomes/`・`tests/sweeps/`・`tests/full/`、`vitest.full.config.ts`。
+
+読み出し専用でも、次のコマンドは動く。
+
+```sh
+npx tsc --noEmit && npx tsc --noEmit -p tests && npx oxlint
+npx vitest run --configLoader native
+node --input-type=module -e '
+import { registerHooks } from "node:module";
+registerHooks({ resolve(s, c, n) { try { return n(s, c); } catch (e) { if (s.startsWith(".")) return n(s + ".ts", c); throw e; } } });
+const { readFileSync } = await import("node:fs");
+const { parsePlant, createSession, inspect } = await import("./src/engine/index.ts");
+const { plant } = parsePlant(JSON.parse(readFileSync("src/samples/pump-stop-1.json", "utf8")));
+const session = createSession(plant); session.nextEvent(); session.nextEvent();
+console.log(session.current.events, inspect(plant, session.current.state));'
+```
+
+テストの全体は 30 秒ほどかかる。長いテスト（`npm run test:full`）は、CPU を長く使うので、動かさない。結果は設計書の付録 C.5 にある。同じ試験の一部は、`tests/checks/` の関数に、番号を渡して動かせる。
+
+確かめてほしいこと:
+
+1. **設計どおりか**: 3.2 の単位の換算、3.3 の式と「始め方」、3.4 の 1 刻みの順、3.5 の 1 区間が、そのとおりに書かれているか。違うところは、どちらが正しいかも書く。
+2. **試作と製品に共通の誤り**: 製品の答えは、試作と丸め誤差の範囲で一致する（付録 C.3）。ただし、同じ人が同じ式から書いたので、式の読み違えは、比べても見つからない。試作もコードも写さない自分の計算で、少なくとも次の 2 つを確かめる。(a) 出力 50% で始めて、負荷を 100% にする。(b) ポンプを止めた後に落ち着く、自然循環の流量と、炉心の出口の温度。
+3. **重なる刻み**: 弁が開く・閉じる、水が沸き始める、スクラム、棒の到着、範囲の端のうち、2 つか 3 つが同じ刻みに入る状態を自分で作り、圧力・時刻・できごとの順が 3.4 のとおりかを見る。
+4. **境目の値**: 負荷 0、流量がほとんど無いとき、棒が目標にちょうど着いたとき、圧力がちょうど 15.5 MPa か弁の境目のとき、`-0`、条件をちょうど満たすとき（「超えたら」と「以上」の違い）。
+5. **状態**: `State` に、書き換えられるところや、続きの計算に効くのに入っていない値が無いか。1 区間の長さで結果が変わる道が無いか（ENG-04）。
+6. **収支と読み出し**: 残りが、両端の状態から独立に求まっているか（PHY-07）。`inspect` の値の意味と符号が、3.7 と要件 UI-05・UI-07 に合うか。
+7. **テストの強さ**: 計算を 1 か所ずつ壊して、テストが通ってしまうものを探す（写しは作れないので、`node` の中で式を差し替えるか、読んで考える）。許す誤差が大きすぎて、誤りを隠しているテストは無いか。`tests/checks/` の合否は、3.8 の表と同じか。長いテストの組分けに、抜けや重なりは無いか。
+8. **数値**: 付録 C.1〜C.5 と 3.8 に書いた数値と結論が、手元の実行と合うか。付録 A・C の中と、本文どうしの食い違いも見る。
+
+最後に、Phase 0 を完了としてよいかを判定する。
+
+## Phase 0 の実装レビュー D（定義・履歴・API・テスト・文書）
+
+指摘の ID は `0D-01` からとする。見方の前提と動かし方は、レビュー C と同じ。
+
+対象は、`src/engine/` の `definition/types.ts`・`definition/parse.ts`・`section.ts`（予定の操作）・`controls.ts`・`session.ts`・`index.ts`、`src/samples/`、`package.json`・`tsconfig.json`・`tests/tsconfig.json`・`.oxlintrc.json`・`vitest.config.ts`・`vitest.full.config.ts`、`tests/` の `parse`・`controls`・`session`・`section`・`boundaries`・`samples`・`helpers.ts`、`CLAUDE.md`。設計は、設計書 3.1・3.2・3.5〜3.10、要件は GEN・DEF・STP・ENG・TST。
+
+確かめてほしいこと:
+
+1. **定義の検査**（3.2）: 型の表・範囲の表・知らせの表と一致するか。誤って通す値、誤って断る値、知らせの漏れ、1 つの誤りから 2 つ出る知らせ、「エラー」と「未対応」の取り違えを、自分で作った JSON で探す。`__proto__`・`constructor` のような項目名、とても大きい配列、まれな文字、`-0`、範囲の両端の値も見る。知らせの文だけを読んで、直し方が分かるか。
+2. **履歴**（3.6）: 表のとおりか。上限の前後と上限 1、過去位置での `step`・`nextEvent()`・操作、値の変わらない操作、範囲の端と「計算できない」の後、`startNextEvent()` を途中で止めたとき。返した記録から、中の状態を書き換えられないか。終わらない `nextEvent()` や、何も進まない `step` は無いか。
+3. **予定の操作と、スクラムの後**（3.5・3.6、STP-08、AD-15・AD-21）: 予定の時刻に手の操作を挟む、続けて来る予定、スクラムの後の予定の `rod`、予定の手動スクラム。2 回入る操作や、抜ける操作は無いか。
+4. **手の操作**: `withControls` が受け付ける値と、JSON の検査の範囲が同じか。例外になったとき、何も変わらないか。
+5. **公開 API**（3.7）: 書いてあるとおりか。Phase 1 の画面・波形・共有 URL（SHR-01〜04）を作るのに、足りないものや、公開の後に形を変えることになるものは無いか。Phase 0 に要らないものを、先回りして作っていないか。
+6. **4 つの実験**（`src/samples/`、3.8）: 定義の中身、ID、名前が、要件 7.1 と合うか。
+7. **要件とテスト**: Phase 0 の要件ごとに、確かめるテストがあるか。3.9 の表にあってテストに無いもの。要件の ID の付け間違い。ふだんのテストと長いテストの分け方で、見逃すものは無いか。機械の速さや、動かす順で、合否が変わるテストは無いか。
+8. **境界**: `src/engine/` が、外の部品・ブラウザーの API・時計・乱数を使っていないか。`boundaries.test.ts` がすり抜けさせる書き方は無いか。
+9. **文書**: 設計書・要件・`CLAUDE.md` と、コードの食い違い。ID と節の参照の誤り。コードのコメントが、いまの動きと合っているか。
+
+最後に、Phase 0 を完了としてよいかを判定する。
