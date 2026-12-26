@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reactor Lens 配置の見本（使い捨て）</title>
+<!-- 使い捨ての見本。Phase 1 の画面の並びを、窓の大きさごとに確かめるためのもの（architecture.md 5.6・付録 D.2）。
+図と計測の値は、write-layout.mjs が src/engine の計算から書き出したもの。解説と表の文は、大きさを見るための仮のもの。
+動くのは、実験の場面・言語・図・波形の組・欄を選ぶところだけ。製品には使わない。 -->
+<style>
+:root{--canvas:#21222c;--panel:#282a36;--raised:#343746;--line:#44475a;--ink:#f8f8f2;--muted:#a4afd6;--faint:#8b96c6;--ok:#50fa7b;--changed:#ffb86c;--here:#f1fa8c;--accent:#bd93f9;--error:#ff5555;
+--rods:#8f6fe0;--doppler:#d08a30;--moderator:#2f9fb8;--thermal:#e0604a;--electric:#4a90e2;--fission:#c3c8dc;--metal:#5b607a}
+*{box-sizing:border-box}html{color-scheme:dark;background:var(--canvas);color:var(--ink)}
+body{margin:0;min-height:100svh;font:0.875rem/1.5 system-ui,-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;display:flex;flex-direction:column;padding:.5rem .75rem;gap:.5rem}
+button,select,input{font:inherit;color:inherit}
+.b{background:none;border:1px solid var(--line);border-radius:4px;padding:.15rem .5rem;font-weight:600;white-space:nowrap;cursor:pointer}.b:hover{background:var(--raised)}
+.b:disabled{opacity:.45}.run{background:var(--ok);color:#14151c;border-color:var(--ok);min-width:5rem}.trip{border-color:var(--error);color:var(--error)}
+.b[aria-pressed=true]{background:var(--accent);color:#14151c;border-color:var(--accent)}
+.seg{display:inline-flex}.seg .b{border-radius:0;margin-left:-1px}.seg .b:first-child{border-radius:4px 0 0 4px}.seg .b:last-child{border-radius:0 4px 4px 0}
+.fine .b{font-size:.8125rem;padding:0 .4rem}
+select{background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:.15rem .3rem;max-width:100%}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .75rem}h1{font-size:1.125rem;margin:0}.sp{flex:1}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.35rem .6rem;min-width:0;min-height:0}
+#mt{color:var(--here);font:600 .94rem ui-monospace,Menlo,'Hiragino Sans',monospace}
+h2{font-size:.8125rem;margin:0;color:var(--muted);white-space:nowrap}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .6rem;margin-bottom:.2rem}.hd h2{margin-right:auto}
+.ops{display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:center}.row{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+.sl{display:flex;align-items:center;gap:.35rem;font-size:.8125rem;color:var(--muted);white-space:nowrap}.sl input[type=range]{width:4.5rem;accent-color:var(--accent)}.sl b{color:var(--ink);font:600 .8125rem ui-monospace,Menlo,monospace;min-width:2.6rem}
+.hist{flex:1 1 12rem}.hist b{text-align:right}.hist input[type=range]{flex:1;min-width:3.75rem}
+.opt{display:contents}
+.changes{display:flex;flex-wrap:wrap;gap:.2rem .5rem;font-size:.78rem;align-items:center;color:var(--changed);overflow:auto}.changes .b{font-size:.75rem;padding:0 .4rem;color:var(--ink)}
+main{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr);flex:1;min-height:0}
+.story{overflow:auto}.story h3{margin:0 0 .1rem;font-size:.94rem;color:var(--here)}.story p{margin:0 0 .2rem;font-size:.84rem}
+.fig{display:flex;flex-direction:column}.box{position:relative;flex:1;min-height:0}.box svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.note{font-size:.72rem;color:var(--muted);margin:.15rem 0 0}
+.minis{display:grid;gap:.5rem;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.minis .p{overflow:hidden}
+.meters{display:grid;gap:.25rem .6rem;grid-template-columns:repeat(auto-fit,minmax(max(6.6rem,30%),1fr));margin:0}.meters div{min-width:0}
+.meters dt{font-size:.72rem;line-height:1rem;color:var(--muted);white-space:nowrap}.meters dd{margin:0;font:600 .9375rem/1.4rem ui-monospace,Menlo,monospace;white-space:nowrap}.meters i{font-style:normal;font-size:.8em;color:var(--muted)}.meters small{display:block;font:400 .69rem/1rem system-ui,'Hiragino Sans',sans-serif;color:var(--muted)}
+.values{overflow:auto}table{border-collapse:collapse;font-size:.78rem;width:100%}th{color:var(--muted);font-weight:400;text-align:left}td{font-family:ui-monospace,Menlo,monospace;text-align:right;white-space:nowrap;vertical-align:bottom}tr:first-child td{white-space:normal}th,td{padding:.08rem .3rem;border-bottom:1px solid var(--raised)}
+.list{display:grid;gap:0 1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(12.5rem,100%),1fr));font-size:.78rem;margin:.2rem 0 0}.list div{display:flex;justify-content:space-between;gap:.5rem;border-bottom:1px solid var(--raised)}.list dt{color:var(--muted)}.list dd{margin:0;font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
+.field{display:flex;flex-wrap:wrap;gap:.2rem .5rem;align-items:center;font-size:.8rem;border-bottom:1px solid var(--raised);padding:.1rem 0}.field span:first-child{flex:1 1 10rem;color:var(--muted)}.field input{width:5rem;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 .3rem;text-align:right}
+.more,.narrow{display:none}
+.key{display:inline-block;margin-right:.7rem;white-space:nowrap}.key i{display:inline-block;width:.9rem;height:3px;margin-right:.25rem;vertical-align:middle}
+@media(max-width:47.99rem){
+ body{padding:.375rem .5rem}.more,.narrow{display:inline-block}.wide{display:none!important}header{gap:.3rem .4rem}h1{font-size:1rem}header select{width:9.6rem}header .b{padding:.15rem .4rem}.closed .opt{display:none}
+ .lead{display:flex;flex-direction:column;gap:.5rem;max-height:max(100svh,34rem)}.lead .fig{height:96vw;min-height:17rem;flex:0 1 auto}.story{max-height:14rem;flex-shrink:0}.minis{display:none}.meters dd{font-size:.84rem}
+ .hd .seg{flex-wrap:wrap}}
+@media(min-width:48rem){
+ body{height:100svh;min-height:42.5rem}.lead{display:contents}
+ main{grid-template-columns:minmax(0,1fr) min(50%,34rem);grid-template-rows:max-content auto minmax(5.75rem,1fr) max-content minmax(3.75rem,1.25fr)}
+ .changes{grid-area:1/1/2/3;min-height:1.5rem;max-height:3.125rem}.lead .fig{grid-area:2/1/6/2;min-height:17rem}.story{grid-area:2/2;height:clamp(7.1rem,calc(27svh - 4.4rem),13.2rem)}.minis{grid-area:3/2}.metersp{grid-area:4/2}.values{grid-area:5/2}}
+@media(min-width:48rem) and (max-width:74.99rem) and (max-height:47.99rem){.meters div:nth-child(n+4) small{display:none}}
+@media(min-width:75rem) and (orientation:landscape){
+ body{min-height:37.5rem}
+ main{grid-template-columns:minmax(0,1fr) min(50%,44rem);grid-template-rows:max-content auto minmax(5.6rem,1fr) minmax(5.6rem,1.1fr) max-content}
+ .story{height:clamp(6.6rem,calc(27svh - 3.4rem),9.4rem)}.meters{grid-template-columns:repeat(6,auto)}.lead .fig{grid-area:2/1/5/2;min-height:15rem}.values{grid-area:4/2}.metersp{grid-area:5/1/6/3}}
+@media(min-width:48rem) and (max-width:74.99rem) and (max-height:42.49rem),(min-width:75rem) and (max-height:37.49rem){.lead .fig{position:sticky;top:.5rem;max-height:max(17rem,calc(100svh - 1rem))}}
+@media(min-width:48rem) and (max-width:74.99rem) and (max-height:42.49rem){body{min-height:46.5rem}}
+</style></head><body>
+<header><h1>Reactor Lens</h1><label class="sl"><span data-t="experiment" class="wide"></span><select id="scene"></select></label><span class="sp"></span><button class="b" aria-label="copy"><span class="wide" data-t="copy"></span><span class="narrow">🔗</span></button><span class="seg"><button class="b" id="ja">JA</button><button class="b" id="en">EN</button></span><button class="b">?</button></header>
+<section class="p ops closed" id="ops">
+ <span class="row"><button class="b run">▶ Run</button><button class="b">◀ Step Back</button><button class="b">Step ▶</button><button class="b" data-t="next"></button></span>
+ <button class="b more" id="more" data-t="more"></button>
+ <span class="opt">
+ <button class="b">Reset</button>
+ <span class="sl"><span data-t="section"></span><span class="seg fine" id="lengths"></span></span>
+ <span class="sl"><span data-t="speed"></span><span class="seg fine" id="speeds"></span></span>
+ <label class="sl"><input type="checkbox" checked><span data-t="halt"></span></label>
+ <span class="sl"><span data-t="before"></span><span class="seg fine" id="marks"></span></span>
+ <label class="sl hist"><span data-t="history"></span><input type="range" value="100"><b id="count"></b></label>
+ <label class="sl"><span data-t="rod"></span><input type="range" id="rod"><b id="vrod"></b></label>
+ <label class="sl"><span data-t="load"></span><input type="range" max="110" id="load"><b id="vload"></b></label>
+ <span class="sl"><label class="sl"><input type="checkbox" id="pump"><span data-t="pump"></span></label><input type="range" min="50" max="110" value="100"><b>100%</b></span>
+ <label class="sl"><input type="checkbox" checked><span data-t="auto"></span></label>
+ <button class="b trip" data-t="scram" id="scramb"></button></span>
+</section>
+<main><div class="lead"><section class="p story" id="story"></section>
+<section class="p fig" id="main"><div class="hd"><h2 id="mt"></h2><span class="seg fine" id="figs"></span><span class="seg fine" id="groups"></span><span class="seg fine" id="spans"></span></div><div class="box" id="big"></div><p class="note" id="cap"></p></section></div>
+<div class="changes" id="changes"></div>
+<div class="minis"><section class="p fig"><div class="hd"><h2 id="t1"></h2></div><div class="box" id="m1"></div></section><section class="p fig"><div class="hd"><h2 id="t2"></h2></div><div class="box" id="m2"></div></section></div>
+<section class="p metersp"><dl class="meters" id="meters"></dl></section>
+<section class="p values"><div class="hd"><h2></h2><span class="seg fine" id="tabs"></span></div><div id="vb"></div></section></main>
+<script src="layout-data.js"></script>
+<script>
+const q=new URLSearchParams(location.search);let L=q.get('lang')||'ja',S=q.get('scene')||'rod',F=q.get('fig')||'plant',G=q.get('wave')||'power',T=q.get('tab')||'values';
+const TX={ja:{experiment:'実験',copy:'URL をコピー',next:'次のできごとまで',more:'ほかの操作',section:'1 区間',speed:'速さ',halt:'できごとで止める',before:'直前へ',history:'履歴',rod:'制御棒',load:'負荷',pump:'ポンプ',auto:'自動スクラム',scram:'スクラム',
+ lengths:['0.1 秒','1 秒','1 分','10 分'],speeds:['1 倍','10','100','1000'],marks:['スクラム','逃がし弁','範囲の端'],plant:'系統図',reactivity:'反応度',wave:'波形',groups:{power:'出力と反応度',heat:'温度と圧力'},spans:['1 分','10 分','1 時間','1 日'],
+ scenes:{steady:'定格運転',rod:'制御棒を少し抜く',rodEnd:'制御棒を少し抜く（10 分後）',load:'負荷を急に減らす',scram:'ポンプが止まる（スクラムの瞬間）',hour:'ポンプが止まる（1 時間後）'},
+ parts:{rods:'制御棒',doppler:'ドップラー',moderator:'減速材',total:'合計'},from:'始めの釣り合いからの変化（pcm）',prompt:'即発臨界 650',
+ fuel:'燃料',out:'出口',inn:'入口',pressurizer:'加圧器',relief:'逃がし弁',open:'開',shut:'閉',flow:'流量',sg:'蒸気発生器',turbine:'タービン',gen:'発電機',cond:'復水器',waste:'排熱',dump:'2 次系の弁',ins:'挿入',core:'核分裂',
+ thermal:'熱出力',fission:'核分裂の出力',electric:'発電',rho:'反応度の合計',tf:'燃料の温度',tw:'1 次系の平均の温度',pr:'1 次系の圧力',
+ meters:['熱出力','発電','反応度','燃料の平均の温度','1 次系の圧力','沸騰までの余裕'],diff:'標準と違う値',none:'なし',back:'戻す',tabs:{values:'値',rebuild:'組み替え',compare:'前と後',log:'履歴'},of:'崩壊熱',ratio:'650 pcm の',avg:'1 次系',std:'標準'},
+en:{experiment:'Experiment',copy:'Copy URL',next:'Next event',more:'More controls',section:'Section',speed:'Speed',halt:'Stop at events',before:'Just before',history:'History',rod:'Rods',load:'Load',pump:'Pump',auto:'Auto scram',scram:'Scram',
+ lengths:['0.1 s','1 s','1 min','10 min'],speeds:['1×','10','100','1000'],marks:['Scram','Relief valve','Range end'],plant:'Plant',reactivity:'Reactivity',wave:'Waveform',groups:{power:'Power, reactivity',heat:'Temp., pressure'},spans:['1 min','10 min','1 h','1 day'],
+ scenes:{steady:'Steady full power',rod:'Pull the rods a little',rodEnd:'Pull the rods a little (10 min)',load:'Sudden load drop',scram:'Pump stops (at the scram)',hour:'Pump stops (after 1 h)'},
+ parts:{rods:'Control rods',doppler:'Doppler',moderator:'Moderator',total:'Total'},from:'Change from the starting balance (pcm)',prompt:'prompt critical 650',
+ fuel:'Fuel',out:'Outlet',inn:'Inlet',pressurizer:'Pressurizer',relief:'Relief valve',open:'open',shut:'shut',flow:'Flow',sg:'Steam generator',turbine:'Turbine',gen:'Generator',cond:'Condenser',waste:'waste',dump:'Dump valve',ins:'in',core:'Fission',
+ thermal:'Thermal power',fission:'Fission power',electric:'Electric output',rho:'Total reactivity',tf:'Fuel temperature',tw:'Mean primary temperature',pr:'Primary pressure',
+ meters:['Thermal power','Electric output','Reactivity','Mean fuel temp.','Primary pressure','Margin to boiling'],diff:'Changed values',none:'none',back:'Reset',tabs:{values:'Values',rebuild:'Rebuild',compare:'Compare',log:'History'},of:'decay',ratio:'of 650 pcm:',avg:'primary',std:'standard'}};
+const t=()=>TX[L],$=(i)=>document.getElementById(i),J=()=>L==='ja',D=()=>DATA[S];
+const n=(v,f=0,sign=false)=>{let s=Math.abs(v).toLocaleString('en',{minimumFractionDigits:f,maximumFractionDigits:f});const zero=!/[1-9]/.test(s);return (zero?(sign?'±':''):v<0?'−':sign?'+':'')+s};
+const C=(k)=>k-273.15,pcm=(r)=>r*1e5,rem=()=>parseFloat(getComputedStyle(document.documentElement).fontSize)/16;
+const clock=(s)=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;const f=Number.isInteger(+x.toFixed(3))?0:Number.isInteger(+(x*10).toFixed(3))?1:2;return J()?`${h?h+' 時間 ':''}${h||m?m+' 分 ':''}${n(x,f)} 秒`:`${h?h+' h ':''}${h||m?m+' min ':''}${n(x,f)} s`};
+const heat=(c,lo=275,hi=345)=>{const x=Math.max(0,Math.min(1,(c-lo)/(hi-lo))),a=[47,120,184],b=[224,96,74];return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*x)).join()})`};
+const size=(e)=>[Math.max(30,e.clientWidth),Math.max(30,e.clientHeight)];
+function plant(e,small){const d=D(),[w,h]=size(e),shape=[[802,392],[518,672]],fit=([a,b])=>Math.min(w/a,h/b),tall=!small&&fit(shape[1])>fit(shape[0]),[W,H]=shape[+tall],k=fit([W,H]),fs=Math.max(11.5*rem()/k,12),k1=t(),short=k<.6;
+ const hot=heat(C(d.outlet)),cold=heat(C(d.inlet)),steam=heat(C(d.steamSide),230,345),glow=Math.min(1,d.neutron),fuel=heat(C(d.fuel),300,1000);
+ const pipe=(p,c,ww=11)=>`<path d="${p}" fill="none" stroke="${c}" stroke-width="${ww}" stroke-linejoin="round"/>`;
+ const arrows=(p,on)=>on>0.005?`<path d="${p}" fill="none" stroke="#f8f8f2" stroke-width="2.6" stroke-dasharray="${3+18*on} 26" opacity=".85"/>`:'';
+ const tx=(x,y,s,a='start',bold)=>small?'':`<text x="${x}" y="${y}" text-anchor="${a}" ${bold?'font-weight="700" fill="var(--ink)"':''}>${s}</text>`;
+ const two=(x,y,a,b,c='start')=>short?tx(x,y+fs*.6,b,c,1):tx(x,y,a,c)+tx(x,y+fs*1.12,b,c,1);
+ const valve=(x,y,on,turn=0)=>`<path d="M-9 -7v14l18 -14v14z" transform="translate(${x} ${y}) rotate(${turn})" fill="${on?'var(--changed)':'var(--metal)'}" stroke="var(--ink)" stroke-width="1"/>`;
+ const rods=[-24,-12,0,12,24].map((x,i)=>{const ins=i%2?d.shutdown:d.rod;return `<path d="M${165+x} 70V${108+88*ins}" stroke="var(--metal)" stroke-width="2"/><rect x="${162+x}" y="${108+88*ins}" width="6" height="88" rx="2" fill="${i%2?'#7d84a5':'var(--rods)'}"/>`}).join('');
+ const S1=tall?{steam:'M420 62V34H496V474H402',dump:'M496 474V604H404',feed:'M298 604H216V402H474V300H462',exhaust:'M350 524V578',tur:'M402 460L320 438V530L402 508z',shaft:'M320 484h-32',gen:[264,484],con:[298,578],valve:[496,544,90],
+   l:{tur:[362,428,'middle'],gen:[264,524,'middle'],con:[350,650,'middle'],dump:[484,548,'end'],sg:[470,384,'end']}}
+  :{steam:'M420 62V34H544V92',dump:'M504 34V232H534',feed:'M574 258V300H457',exhaust:'M580 138V206',tur:'M544 78L624 56V148L544 126z',shaft:'M624 102h22',gen:[670,102],con:[536,206],valve:[504,74,90],
+   l:{tur:[556,46,'start'],gen:[670,146,'middle'],con:[650,226,'start'],dump:[504,22,'middle'],sg:[472,330,'start']}};
+ const hotP='M205 190H350V312H402V140a18 18 0 0 1 36 0V350H300',coldP='M300 350H165V318',head=d.turbine/3e9,dump=d.dump/3e9,pumpOn=d.controls.pump,[gx,gy]=S1.gen,[cx,cy]=S1.con,I=S1.l;
+ e.innerHTML=`<svg viewBox="${(short?-20:-12)-(w/k-W)/2} ${-(h/k-H)/2} ${w/k} ${h/k}" font-size="${fs}" fill="var(--muted)" role="img" aria-label="${k1.plant}">
+ <rect x="122" y="92" width="86" height="236" rx="38" fill="#30323f" stroke="var(--metal)" stroke-width="5"/>
+ <rect x="133" y="196" width="64" height="88" rx="4" fill="${fuel}" opacity="${.3+.7*glow}"/>${rods}
+ <path d="M380 316V96a20 34 0 0 1 80 0V316z" fill="${steam}" fill-opacity=".2" stroke="var(--metal)" stroke-width="4"/>
+ ${pipe('M262 146V190',hot,7)}${pipe(hotP,hot)}${pipe('M438 158V350H300',cold)}${pipe(coldP,cold)}
+ ${pipe(S1.dump,steam,5)}${pipe(S1.steam,steam,8)}${pipe(S1.feed,'#2f78b8',6)}
+ ${arrows(hotP,d.flow)}${arrows(coldP,d.flow)}${arrows(S1.steam,head+(tall?dump:0))}${arrows(S1.feed,head+dump)}${arrows(S1.dump,dump)}
+ <rect x="240" y="44" width="44" height="104" rx="20" fill="#30323f" stroke="var(--metal)" stroke-width="4"/><path d="M243 ${142-Math.min(88,88*d.pressurizerWater/46)}H281V128a16 16 0 0 1 -16 16h-6a16 16 0 0 1 -16 -16z" fill="${hot}" opacity=".85"/>
+ <path d="M262 44V26" stroke="var(--metal)" stroke-width="4"/>${valve(262,22,d.reliefOpen)}
+ <circle cx="282" cy="350" r="19" fill="#30323f" stroke="${pumpOn?'var(--ok)':'var(--error)'}" stroke-width="3"/><path d="M290 340v20l-17 -10z" fill="${pumpOn?'var(--ok)':'var(--metal)'}"/>
+ <path d="${S1.exhaust}" stroke="${steam}" stroke-width="12"/><path d="${S1.tur}" fill="#30323f" stroke="var(--metal)" stroke-width="4"/><path d="${S1.shaft}" stroke="var(--metal)" stroke-width="6"/><circle cx="${gx}" cy="${gy}" r="24" fill="#30323f" stroke="${d.electric>1e6?'var(--electric)':'var(--metal)'}" stroke-width="3"/>
+ <rect x="${cx}" y="${cy}" width="104" height="52" rx="6" fill="#30323f" stroke="var(--metal)" stroke-width="4"/><path d="M${cx+12} ${cy+26}c8 -12 16 12 24 0s16 12 24 0s16 12 24 0" fill="none" stroke="#2f78b8" stroke-width="4"/>
+ ${valve(...S1.valve.slice(0,2),dump>0.0005,S1.valve[2])}
+ ${two(112,122,k1.parts.rods,(short?'':k1.ins+' ')+n(d.rod*100,0)+'%','end')}${two(112,214,k1.fuel,n(C(d.fuel),0)+' ℃','end')}${two(112,214+fs*(short?1.6:2.6),k1.core,n(d.neutron*100,1)+'%','end')}
+ ${two(292,72,k1.pressurizer,n(d.pressure/1e6,2)+' MPa')}${short?'':tx(250,26,`${k1.relief} ${d.reliefOpen?k1.open:k1.shut}`,'end')}
+ ${two(218,218,k1.out,n(C(d.outlet),1)+' ℃')}${two(218,218+fs*(short?2.4:2.6),k1.inn,n(C(d.inlet),1)+' ℃')}${tx(tall?165:258,372+(tall?12:fs),`${k1.flow} ${n(d.flow*100,d.flow<.1?1:0)}%`,'middle',1)}
+ ${tall?tx(I.sg[0],I.sg[1],`${short?'':k1.sg+' '}${n(C(d.steamSide),1)} ℃`,'end',1):two(I.sg[0],I.sg[1],k1.sg,n(C(d.steamSide),1)+' ℃',I.sg[2])}${tx(I.tur[0],I.tur[1],short?n(head*100,0)+'%':`${k1.turbine} ${n(head*100,0)}%`,I.tur[2],short)}${two(I.gen[0],I.gen[1],k1.gen,n(d.electric/1e6,0)+' MW',I.gen[2])}
+ ${short?'':two(I.con[0],I.con[1],k1.cond,`${k1.waste} ${n((d.turbine-d.electric+d.dump)/1e6,0)} MW`,I.con[2])}${short?'':tx(I.dump[0],I.dump[1],`${k1.dump} ${dump>.0005?n(dump*100,1)+'%':k1.shut}`,I.dump[2])}</svg>`}
+function bars(e,small){const d=D(),[w,h]=size(e),k=t(),fs=(small?11:13)*rem(),keys=['rods','doppler','moderator','total'];
+ const top=[10,20,50,100,200,500,1000,2000,5000].find((v)=>v>=Math.max(...keys.flatMap((x)=>[Math.abs(pcm(d.reactivity[x])),Math.abs(pcm(d.before.reactivity[x]))])));
+ const ll=(J()?5.6:7)*fs,vr=5.4*fs,m=small?2:26,row=(h-m-(small?2:fs*2))/4,X=(v)=>ll+(w-ll-vr)*(v/top+1)/2;let g='';
+ for(const v of [-top,-top/2,0,top/2,top])g+=`<path d="M${X(v)} ${m}V${m+row*4}" stroke="${v?'var(--raised)':'var(--faint)'}"/>`+(small||(w<330*rem()&&Math.abs(v)===top/2)?'':`<text x="${X(v)}" y="${m+row*4+fs*1.3}" text-anchor="middle" font-size="${fs*.88}">${n(v,0,v!==0)}</text>`);
+ keys.forEach((x,i)=>{const v=pcm(d.reactivity[x]),b=pcm(d.before.reactivity[x]),y=m+row*i,bh=Math.min(24*rem(),row*.62),y0=y+(row-bh)/2,col=x==='total'?'var(--ink)':`var(--${x})`,a=X(Math.min(0,v)),z=X(Math.max(0,v));
+  g+=`${i===3?`<path d="M4 ${y}H${w-4}" stroke="var(--line)"/>`:''}<text x="${ll-8}" y="${y+row/2+fs*.36}" text-anchor="end" ${i===3?'font-weight="700" fill="var(--ink)"':''}>${k.parts[x]}</text><rect x="${a}" y="${y0}" width="${Math.max(z-a,Math.abs(v)<.05?0:1)}" height="${bh}" rx="2" fill="${col}"/>${small?'':`<path d="M${X(b)} ${y0-3}v${bh+6}" stroke="var(--here)" stroke-width="2"/>`}<text x="${w-4}" y="${y+row/2+fs*.36}" text-anchor="end" fill="var(--ink)" font-weight="600" font-family="ui-monospace,Menlo,monospace">${n(v,Math.abs(v)<1000?1:0,true)}</text>`});
+ if(!small&&top>=1000)g+=`<path d="M${X(650)} ${m-4}V${m+row*4}" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${X(650)+4}" y="${m-8}" fill="var(--ink)" font-size="${fs*.88}">${k.prompt}</text>`;
+ e.innerHTML=`<svg viewBox="0 0 ${w} ${h}" font-size="${fs}" fill="var(--muted)" role="img" aria-label="${k.reactivity}">${g}</svg>`}
+function wave(e,small){const d=D(),[w,h]=size(e),k=t(),fs=11.5*rem(),end=Math.max(d.span,d.seconds),x0=end-d.span;
+ const lanes=G==='power'?[{s:[[2,'--fission',1.5],[1,'--thermal',2],[3,'--electric',2]],u:'%',min:10,f:0,size:1.5},{s:[[4,'--ink',2]],u:'pcm',min:20,f:0,size:1,name:k.rho}]:[{s:[[5,'--doppler',2]],u:'℃',min:20,f:0,size:1,name:k.tf},{s:[[6,'--moderator',2]],u:'℃',min:5,f:1,size:1,name:k.tw},{s:[[7,'--accent',2]],u:'MPa',min:.2,f:2,size:1,name:k.pr}];
+ const l=small?4:fs*4.1,r=small?4:12,b=small?4:fs*1.8,gap=small?4:fs*1.45,total=lanes.reduce((a,c)=>a+c.size,0),top=small?4:fs*1.25,room=h-b-top-gap*lanes.length;let y=top,g='';const X=(v)=>l+(w-l-r)*(v-x0)/d.span;
+ for(const c of lanes){y+=gap;const hh=room*c.size/total,vs=c.s.flatMap(([i])=>d.points.map((p)=>p[i]));let lo=Math.min(...vs),hi=Math.max(...vs);if(hi-lo<c.min){const mid=(hi+lo)/2;lo=mid-c.min/2;hi=mid+c.min/2}
+  const raw=(hi-lo)/Math.max(2,Math.min(4,hh/(fs*2))),p=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map((q)=>q*p).find((q)=>q>=raw);lo=Math.floor(lo/st+1e-9)*st;hi=Math.ceil(hi/st-1e-9)*st;const Y=(v)=>y+hh*(1-(v-lo)/(hi-lo)),f=Math.max(0,-Math.floor(Math.log10(st)+1e-9));
+  for(let v=lo;v<=hi+st/9;v+=st)g+=`<path d="M${l} ${Y(v)}H${w-r}" stroke="${Math.abs(v)<st/9?'var(--faint)':'var(--raised)'}"/>${small||(hh*st/(hi-lo)<fs*1.25&&v>lo+st/9&&v<hi-st/9)?'':`<text x="${l-5}" y="${Y(v)+fs*.35}" text-anchor="end">${n(v,f)}</text>`}`;
+  for(const [i,col,sw] of c.s)g+=`<path d="M${d.points.map((q)=>`${X(q[0]).toFixed(1)} ${Y(q[i]).toFixed(1)}`).join('L')}" fill="none" stroke="var(${col})" stroke-width="${small?1.5:sw}" stroke-linejoin="round"/>`;
+  if(!small)g+=`<text x="${l}" y="${y-fs*.35}">${c.name?`${c.name}（${c.u}）`:`${J()?'定格を 100 とする':'Rated = 100'}（%）`}</text>`;y+=hh}
+ const list=[];if(S!=='steady'&&S!=='scram')list.push([10,J()?'操作':'operation']);if(d.scram)list.push([d.scram.seconds,k.scram]);let last=null;const shown=[];
+ for(const [at,txt] of list.filter(([at])=>at>=x0&&at<=end)){g+=`<path d="M${X(at)} ${top}V${h-b}" stroke="var(--here)" stroke-width="1" stroke-dasharray="4 3"/>`;if(last&&X(at)-last.x<fs*6)last.txt+=(J()?'・':', ')+txt;else shown.push(last={x:X(at),txt})}
+ if(!small)for(const m of shown)g+=`<text x="${m.x+(m.x>w*.7?-4:4)}" y="${fs}" text-anchor="${m.x>w*.7?'end':'start'}" fill="var(--ink)">${m.txt}</text>`;
+ if(!small)for(let i=0;i<=4;i+=1){const v=x0+d.span*i/4;g+=`<text x="${X(v)}" y="${h-fs*.4}" text-anchor="${i===4?'end':i?'middle':'start'}">${d.span>600?n(v/60)+(J()?' 分':' min'):n(v)+(J()?' 秒':' s')}</text>`}
+ e.innerHTML=`<svg viewBox="0 0 ${w} ${h}" font-size="${fs}" fill="var(--muted)" role="img" aria-label="${k.wave}">${g}<path d="M${X(d.seconds)} ${top}V${h-b}" stroke="var(--here)" stroke-width="1.5"/></svg>`}
+const story=()=>{const d=D(),top=['rods','doppler','moderator'].reduce((a,b)=>Math.abs(d.reactivity[b]-d.before.reactivity[b])>Math.abs(d.reactivity[a]-d.before.reactivity[a])?b:a),p=d.before,a=clock(p.seconds),b=clock(d.seconds),R=d.reactivity,Q=p.reactivity,v=(x)=>n(pcm(R[x]),1,true),dv=(x)=>n(pcm(R[x]-Q[x]),1,true),P=(x)=>n(x/3e7,1);
+ const ja={steady:[`${a} → ${b}`,`反応度は 0 のまま、どの値も変わっていません。核分裂で出た熱と、2 次側へ渡る熱が、どちらも 3,000 MW で釣り合っています。`,`そのうち 1,000 MW が電気に、残りの 2,000 MW は復水器から海などへ捨てる熱になります。`],
+ rod:[`${a} → ${b}`,`反応度はまだ正（${v('total')} pcm）ですが、${dv('total')} pcm と減っている途中なので、熱出力は ${P(p.power)}% から ${P(d.power)}% に下がりました。`,`いちばん効いたのは${t().parts[top]}（${dv(top)} pcm）です。燃料が ${n(C(p.fuel),1)} ℃ から ${n(C(d.fuel),1)} ℃ に熱くなり、中性子を多く吸うようになりました。`,`出る熱が、タービンの使う熱より ${n((d.power-d.turbine)/1e6)} MW 多いので、水はまだ温まり続けます。`],
+ rodEnd:[`${a} → ${b}`,`反応度は 0 に戻り、熱出力は ${P(d.power)}% で落ち着いています。負荷を変えていないので、出力は元に戻ります。`,`抜いた制御棒の ${v('rods')} pcm を、ドップラーの ${v('doppler')} と減速材の ${v('moderator')} が打ち消しています。変わったのは温度で、1 次系の平均は ${n(C(d.water),1)} ℃ です。`],
+ load:[`${a} → ${b}`,`熱出力は ${P(d.power)}% まで下がりました。制御棒は動かしていません。`,`タービンが使う熱が減って、1 次系の水が ${n(C(d.water),1)} ℃ まで温まり、減速材の効果が ${v('moderator')} pcm になりました。出力が下がって燃料が冷えたぶん、ドップラーが ${v('doppler')} pcm 戻し、釣り合いに近づいています。`],
+ scram:[`スクラム: 流量が低すぎる（${a} → ${b}）`,`ポンプを止めて 1.13 秒後、流量が 90% を下回り、自動スクラムが働きました。全部の制御棒が落ち始めたところです。`,`この区間の熱出力は ${P(d.power)}% で、まだほとんど変わっていません。次の Step から、制御棒の反応度が −4,526 pcm へ向かって下がります。`],
+ hour:[`${a} → ${b}`,`核分裂はほぼ止まっていますが、崩壊熱が ${n(d.decayPower/1e6)} MW（定格の ${P(d.decayPower)}%）出続けています。`,`ポンプは止まったままです。温まった水が浮く力だけで、流量の ${n(d.flow*100,1)}% が回り、この熱を蒸気発生器へ運んでいます。`]};
+ const en={steady:[`${a} → ${b}`,`Reactivity stays at 0 and nothing changes. The heat from fission and the heat passed to the secondary side balance at 3,000 MW.`,`Of that, 1,000 MW becomes electricity. The other 2,000 MW is waste heat, removed by the condenser.`],
+ rod:[`${a} → ${b}`,`Reactivity is still positive (${v('total')} pcm), but it is falling (${dv('total')} pcm), so thermal power went down from ${P(p.power)}% to ${P(d.power)}%.`,`${t().parts[top]} changed it most (${dv(top)} pcm). The fuel heated from ${n(C(p.fuel),1)} to ${n(C(d.fuel),1)} ℃ and now absorbs more neutrons.`,`The core makes ${n((d.power-d.turbine)/1e6)} MW more heat than the turbine uses, so the water keeps warming.`],
+ rodEnd:[`${a} → ${b}`,`Reactivity is back to 0 and thermal power has settled at ${P(d.power)}%. The load has not changed, so the power returns to where it was.`,`Doppler (${v('doppler')}) and the moderator (${v('moderator')}) cancel the ${v('rods')} pcm from the rods. What changed is the temperature: the primary mean is now ${n(C(d.water),1)} ℃.`],
+ load:[`${a} → ${b}`,`Thermal power has fallen to ${P(d.power)}%. The control rods have not moved.`,`The turbine uses less heat, so the primary water warmed to ${n(C(d.water),1)} ℃ and the moderator effect became ${v('moderator')} pcm. The cooler fuel gave back ${v('doppler')} pcm through Doppler, and the two are close to balance.`],
+ scram:[`Scram: flow too low (${a} → ${b})`,`The flow dropped below 90% 1.13 s after the pump stopped, and the automatic scram acted. All the control rods have just started to fall.`,`Thermal power is ${P(d.power)}% and has hardly changed yet. From the next Step, the rods take reactivity down toward −4,526 pcm.`],
+ hour:[`${a} → ${b}`,`Fission has almost stopped, but decay heat still gives ${n(d.decayPower/1e6)} MW (${P(d.decayPower)}% of rated power).`,`The pump is still off. Warm water rising on its own keeps ${n(d.flow*100,1)}% of the flow moving, and carries this heat to the steam generator.`]};
+ return (J()?ja:en)[S]};
+function draw(){const d=D(),k=t();document.documentElement.lang=L;document.querySelectorAll('[data-t]').forEach((e)=>(e.textContent=k[e.dataset.t]));
+ $('ja').setAttribute('aria-pressed',J());$('en').setAttribute('aria-pressed',!J());$('scene').innerHTML=Object.entries(k.scenes).map(([x,y])=>`<option value="${x}" ${x===S?'selected':''}>${y}</option>`).join('');
+ const seg=(id,list,on)=>($(id).innerHTML=list.map((x,i)=>`<button class="b" aria-pressed="${i===on}">${x}</button>`).join(''));
+ seg('lengths',k.lengths,d.records>3000||S==='hour'||S==='rodEnd'?2:1);seg('speeds',k.speeds,1);seg('marks',k.marks,-1);$('marks').querySelectorAll('button').forEach((b,i)=>(b.disabled=!(i===0&&d.scram)));
+ $('count').textContent=`${n(d.records)} / ${n(d.records)}`;$('rod').value=d.controls.rod*100;$('rod').disabled=!!d.scram;$('scramb').disabled=!!d.scram;$('vrod').textContent=n(d.controls.rod*100,1)+'%';$('load').value=d.controls.load*100;$('vload').textContent=n(d.controls.load*100)+'%';$('pump').checked=d.controls.pump;
+ const st=story();$('story').innerHTML=`<h3>${st[0]}</h3>`+st.slice(1).map((x)=>`<p>${x}</p>`).join('');
+ const ch=[];if(d.controls.rod!==.2)ch.push([k.rod,n(d.controls.rod*100,1)+'%','20%']);if(d.controls.load!==1)ch.push([k.load,n(d.controls.load*100)+'%','100%']);if(!d.controls.pump)ch.push([k.pump,J()?'切':'off',J()?'入':'on']);
+ if(q.get('many'))ch.push([k.parts.doppler,'0 pcm/K','−2.5'],[k.parts.moderator,'0 pcm/K','−20'],[k.of,J()?'無し':'off',J()?'有り':'on'],[k.auto,J()?'切':'off',J()?'入':'on']);
+ $('changes').innerHTML=`<span>${k.diff}:</span>`+(ch.length?ch.map((c)=>`<span>${c[0]} <b>${c[1]}</b> <span style="color:var(--muted)">（${k.std} ${c[2]}）</span> <button class="b">${k.back}</button></span>`).join(''):`<span style="color:var(--muted)">${k.none}</span>`);
+ const M=[[`${n(d.power/1e6)} MW`,`${n(d.power/3e7,1)}%、${k.core} ${n(d.neutron*100,1)}%、${k.of} ${n(d.decayPower/1e6)} MW`],[`${n(d.electric/1e6)} MW`,`${n(d.electric/1e7,0)}%`],[`${n(pcm(d.reactivity.total),1,true)} pcm`,J()?`650 pcm の ${n(d.reactivity.total/.0065,3,true)} 倍`:`${n(d.reactivity.total/.0065,3,true)} × 650 pcm`],[`${n(C(d.fuel),0)} ℃`,`${k.avg} ${n(C(d.water),1)} ℃`],[`${n(d.pressure/1e6,2)} MPa`,J()?'定格 15.50 MPa':'rated 15.50 MPa'],[`${n(d.boilingMargin,1)} ℃`,J()?`沸点 ${n(C(d.boilingPoint),1)} ℃`:`boils at ${n(C(d.boilingPoint),1)} ℃`]];
+ $('meters').innerHTML=k.meters.map((x,i)=>`<div><dt>${x}</dt><dd>${M[i][0]}</dd><small>${J()?M[i][1]:M[i][1].replace(/（/g,' (').replace(/）/g,')').replace(/、/g,', ')}</small></div>`).join('');
+ $('tabs').innerHTML=Object.entries(k.tabs).map(([x,y])=>`<button class="b" aria-pressed="${x===T}" onclick="T='${x}';draw()">${y}</button>`).join('');
+ const E=(x)=>n(x,1);const tab={values:()=>{const e=d.energy,f=(x)=>n(x/1e6,Math.abs(d.energy.fission+d.energy.decay)<1e10?1:0,true)+' MJ';return `<dl class="list" style="margin:0 0 .3rem">${[[J()?'核分裂で出た熱':'Heat from fission',f(e.fission)],[J()?'崩壊熱':'Decay heat',f(e.decay)],[J()?'タービンが使った熱':'Used by the turbine',f(-e.turbine)],[J()?'2 次系の弁から逃げた熱':'Lost through the dump valve',f(-e.dump)],[J()?'燃料にたまった熱':'Stored in the fuel',f(e.fuel)],[J()?'水と 2 次側にたまった熱':'Stored in the water',f(e.water+e.steamSide)]].map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><dl class="list">${[[J()?'燃料から水へ':'Fuel to water',n(d.fuelToWater/1e6)+' MW'],[J()?'水から 2 次側へ':'Water to secondary',n(d.waterToSteam/1e6||d.turbine/1e6)+' MW'],[J()?'タービンが使う熱':'Used by the turbine',n(d.turbine/1e6)+' MW'],[J()?'2 次系の弁から':'Through the dump valve',n(d.dump/1e6)+' MW'],[J()?'捨てる熱':'Waste heat',n((d.turbine-d.electric+d.dump)/1e6)+' MW'],[J()?'効率（決めた値）':'Efficiency (set value)','33.3%'],[J()?'炉心の入口':'Core inlet',n(C(d.inlet),1)+' ℃'],[J()?'炉心の出口':'Core outlet',n(C(d.outlet),1)+' ℃'],[J()?'2 次側の温度':'Secondary temp.',n(C(d.steamSide),1)+' ℃'],[J()?'加圧器の水':'Pressurizer water',n(d.pressurizerWater,1)+' m³']].map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><p class="note">${J()?'自動スクラムの条件: 核分裂の出力 118% 以上、圧力 16.55 MPa 以上か 12.96 MPa 以下、流量 90% 以下':'Automatic scram: fission power over 118%, pressure over 16.55 or under 12.96 MPa, flow under 90%'}</p>`},
+ rebuild:()=>[[J()?'ドップラーの係数':'Doppler coefficient','−2.5','pcm/K','−5〜0'],[J()?'減速材の係数':'Moderator coefficient','−20','pcm/K','−40〜0']].map(([a,b,c,e])=>`<div class="field"><span>${a}</span><span><input value="${b}"> ${c}</span><span class="note" style="margin:0">${e}</span></div>`).join('')+`<div class="field"><span>${k.of}</span><label><input type="checkbox" checked style="width:auto"> ${J()?'有り':'on'}</label></div><p class="note">${J()?'組み替えると、始めからやり直します。制御棒・負荷・ポンプは、始めの値に戻ります。':'Rebuilding starts again from the beginning. Rods, load and pump return to their starting values.'}</p><button class="b">${J()?'この値で、始めからやり直す':'Restart with these values'}</button>`,
+ compare:()=>`<div class="seg fine" style="margin-bottom:.2rem"><button class="b" aria-pressed="true">${J()?'操作の前と、いま':'Before the operation'}</button><button class="b">${J()?'組み替えの前と後':'Before rebuilding'}</button></div><table><tr><th></th><td>${J()?'前':'Before'}<br>${J()?'10 秒':'10 s'}</td><td>${J()?'いま':'Now'}<br>${clock(d.seconds)}</td><td>${J()?'差':'Change'}</td></tr>${[[k.thermal,'%','100.0',n(d.power/3e7,1),n(d.power/3e7-100,1,true)],[k.electric,'MW','1,000',n(d.electric/1e6),n(d.electric/1e6-1000,0,true)],...['rods','doppler','moderator'].map((x)=>[k.parts[x],'pcm','±0.0',n(pcm(d.reactivity[x]),1,true),n(pcm(d.reactivity[x]),1,true)]),[k.tf,'℃','650',n(C(d.fuel)),n(C(d.fuel)-650,0,true)],[k.tw,'℃','308.0',n(C(d.water),1),n(C(d.water)-308,1,true)],[k.pr,'MPa','15.50',n(d.pressure/1e6,2),n(d.pressure/1e6-15.5,2,true)],[k.meters[5],'℃','18.8',n(d.boilingMargin,1),n(d.boilingMargin-18.8,1,true)]].map(([a,u,...r])=>`<tr><th>${a}${J()?`（${u}）`:` (${u})`}</th>${r.map((x)=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table>`,
+ log:()=>`<table>${[['10.0',J()?'予定の操作: 制御棒 20% → 17%':'Scheduled: rods 20% → 17%'],['15.7',J()?'制御棒が目標に着いた':'Rods reached the target'],...(d.scram?[['11.13',J()?'スクラム: 流量が低すぎる':'Scram: flow too low']]:[])].map(([a,b])=>`<tr><th>${a} ${J()?'秒':'s'}</th><td style="text-align:left;font-family:inherit;white-space:normal">${b}</td><td><button class="b">${J()?'ここへ':'Go'}</button></td></tr>`).join('')}</table>`};
+ $('vb').innerHTML=tab[T]();
+ const f={plant,reactivity:bars,wave},keys=Object.keys(f),rest=keys.filter((x)=>x!==F),name=(x)=>x==='wave'?k.groups[G]:x==='reactivity'?(J()?'反応度の内訳（pcm）':'Reactivity (pcm)'):k.plant;
+ $('figs').innerHTML=keys.map((x)=>`<button class="b" aria-pressed="${x===F}" onclick="F='${x}';draw()">${k[x]}</button>`).join('');$('mt').textContent=clock(d.seconds);
+ $('groups').innerHTML=F==='wave'?Object.entries(k.groups).map(([x,y])=>`<button class="b" aria-pressed="${x===G}" onclick="G='${x}';draw()">${y}</button>`).join(''):'';$('spans').innerHTML=F==='wave'?k.spans.map((x,i)=>`<button class="b" aria-pressed="${[60,600,3600,86400][i]===d.span}">${x}</button>`).join(''):'';
+ const key=(c,x)=>`<span class="key"><i style="background:var(${c})"></i>${x}</span>`;
+ $('cap').innerHTML=F==='plant'?(J()?'形と大きさは模式。色は温度、破線の長さは流れの速さ。':'Shapes and sizes are schematic. Color is temperature; dash length is flow speed.'):F==='reactivity'?`${k.from}。`.replace('。',J()?'。':'.')+key('--here',J()?'1 つ前の記録':'previous record'):G==='power'?key('--thermal',k.thermal)+key('--fission',k.fission)+key('--electric',k.electric):(J()?'縦の範囲は、出ている線に合わせて変わる。':'The vertical ranges follow the visible lines.');
+ f[F]($('big'),false);rest.forEach((x,i)=>{$('t'+(i+1)).textContent=name(x);f[x]($('m'+(i+1)),true)})}
+$('ja').onclick=()=>{L='ja';draw()};$('en').onclick=()=>{L='en';draw()};$('scene').onchange=(e)=>{S=e.target.value;draw()};$('more').onclick=()=>{$('ops').classList.toggle('closed');draw()};
+if(q.get('open'))$('ops').classList.remove('closed');
+addEventListener('resize',draw);draw();
+</script></body></html>
