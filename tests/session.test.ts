@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { advance, type Change, createSession, DEFAULT_HISTORY_LIMIT, type Energy, type HistoryRecord, initialState, type Plant, type PlantEvent, type SectionLength, type Session, type State, withControls } from '../src/engine';
+import { advance, type Change, createSession, DEFAULT_HISTORY_LIMIT, type Energy, type HistoryRecord, initialState, type Plant, type PlantEvent, type SectionLength, type Session, type State, type Stop, withControls } from '../src/engine';
 import { compilePlant } from '../src/engine/definition/compile';
-import { changed, isDeepFrozen, plantOf, put } from './helpers';
+import { changed, isDeepFrozen, plantOf, put, randomNumbers } from './helpers';
 
 const plantWith = (schedule: unknown, power = 100): Plant => plantOf(changed((json) => [put('schedule', schedule), put('start.power', power)].forEach((change) => change(json))));
 /** 履歴の動きだけを見るときの、粗い刻みの原子炉。1 時間でも、すぐに計算できる */
@@ -412,6 +412,54 @@ describe('途中で止める（ENG-08）', () => {
     const before = [snapshot(session), session.latest];
     expect([search.next(), search.next()]).toEqual([{ kind: 'interrupted' }, { kind: 'interrupted' }]);
     expect([snapshot(session), session.latest]).toEqual(before);
+  });
+
+  it('過去の記録を 1 つの探索がたどったら、もう 1 つの探索は止まる（付録 B.4 の 0S-01）', () => {
+    const session = createSession(quick([]));
+    session.step(1);
+    session.stepBack();
+    const [a, b] = [session.startNextEvent(), session.startNextEvent()];
+    expect(a.next()).toEqual({ kind: 'latest' });
+    const before = [snapshot(session), session.latest];
+    expect(b.next()).toEqual({ kind: 'interrupted' });
+    expect([snapshot(session), session.latest]).toEqual(before);
+  });
+
+  it.each([1, 2, 4, 100])('上限 %d 件: 3 つの探索とでたらめな操作を混ぜても、履歴が動いた後の探索だけが止まる', (limit) => {
+    const session = createSession(quick([{ at: 900, set: { load: 95 } }, { at: 4000, set: { pump: false } }], 10), limit);
+    const random = randomNumbers(limit);
+    const pick = (count: number): number => Math.floor(random() * count);
+    /** 探索と、最後に進めてから履歴が動いたか。`stop` は、止まった後の答え */
+    const start = () => ({ search: session.startNextEvent(), moved: false, stop: null as Stop | null });
+    const searches = [start(), start(), start()];
+    const seen = { interrupted: 0, others: 0 };
+    for (let i = 0; i < 4000; i += 1) {
+      const from = session.current.position;
+      const used = pick(12);
+      const own = searches[used];
+      let reset = false;
+      if (own) {
+        const before = [snapshot(session), session.latest];
+        const stop = own.search.next();
+        if (own.stop) expect(stop).toEqual(own.stop);
+        else if (own.moved) expect(stop).toEqual({ kind: 'interrupted' });
+        else expect(stop?.kind).not.toBe('interrupted');
+        if (own.stop || own.moved) expect([snapshot(session), session.latest]).toEqual(before);
+        if (!own.stop) seen[own.moved ? 'interrupted' : 'others'] += 1;
+        [own.moved, own.stop] = [false, stop];
+      } else if (used < 5) searches[pick(3)] = start();
+      else if (used < 7) session.stepBack();
+      else if (used < 9) session.step(pick(2) ? 1 : 600);
+      else if (used < 10) session.seek(session.oldest + pick(session.latest - session.oldest + 1));
+      else if (used < 11) session.control({ load: pick(2) ? 1 : 0.95 });
+      else if (pick(8) === 0) {
+        session.reset();
+        reset = true;
+      }
+      // どの操作も、履歴を動かせば、位置が必ず変わる。例外は、初めにいるときの reset だけ
+      if (reset || session.current.position !== from) for (const other of searches) if (other !== own) other.moved = true;
+    }
+    expect(Math.min(seen.interrupted, seen.others)).toBeGreaterThan(50);
   });
 
   it('何も動かさなかった操作は、中断とみなさない', () => {

@@ -82,6 +82,11 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
   let [head, oldest, position] = [0, 0, 0];
   /** 履歴が動いた回数。「次のできごとまで」の途中で、ほかの操作が履歴を動かしたかを見分ける */
   let moves = 0;
+  /** 位置を変えるのは、ここだけにする。回数の数え漏れを防ぐため（付録 B.4） */
+  const moveTo = (at: number): void => {
+    position = at;
+    moves += 1;
+  };
 
   const latest = (): number => oldest + slots.length - head - 1;
   const record = (at: number): HistoryRecord => {
@@ -91,8 +96,7 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
   };
   const append = (added: Omit<HistoryRecord, 'position'>): void => {
     slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
-    position += 1;
-    moves += 1;
+    moveTo(position + 1);
     slots.push(Object.freeze({ position, ...added }));
     if (slots.length - head <= limit) return;
     slots[head] = undefined;
@@ -114,8 +118,7 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
 
   const step = (length: SectionLength): Halt | null => {
     if (position < latest()) {
-      position += 1;
-      moves += 1;
+      moveTo(position + 1);
       return null;
     }
     const result = compute(length);
@@ -142,7 +145,7 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
         return result.kind === 'advanced' ? stopAt({ cause: SECTION, ...result }) : result;
       }
       while (position < latest()) {
-        position += 1;
+        moveTo(position + 1);
         const found = stopAt(record(position));
         if (found) return found;
       }
@@ -186,14 +189,11 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
     },
     stepBack() {
       if (position === oldest) return false;
-      position -= 1;
-      moves += 1;
+      moveTo(position - 1);
       return true;
     },
     seek(at) {
-      if (record(at).position === position) return;
-      position = at;
-      moves += 1;
+      if (record(at).position !== position) moveTo(at);
     },
     control(change) {
       const result = withControls(record(position).state, change);
@@ -206,8 +206,8 @@ export function createSession(plant: Plant, limit = DEFAULT_HISTORY_LIMIT): Sess
     },
     reset() {
       slots = [start()];
-      [head, oldest, position] = [0, 0, 0];
-      moves += 1;
+      [head, oldest] = [0, 0];
+      moveTo(0);
     },
   };
 }
