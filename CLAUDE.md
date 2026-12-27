@@ -2,14 +2,14 @@
 
 Reactor Lens は、原子炉（加圧水型）を決めた時間ずつ進めて・戻して、反応度・温度・圧力がどう押し合って出力を決めるかをのぞくブラウザー教材（MIT ライセンス）。隣の `../z80-lens`・`../watch-lens`・`../engine-lens` の姉妹作で、道具と画面の流儀をならう。
 
-- **今の段階: Phase 0（計算。画面なし）と Phase 1（画面）は完了し、2026-12-27 に v1.0.0 を公開した（設計書の付録 C.14）。サイトは <https://rex0220.github.io/reactor-lens/>。main に push すると、GitHub で x64 と arm64 の確かめが走り、通るとサイトが替わる（5.15）。公開した共有 URL は、後の版でも開けるようにする（SHR-01）。Phase 2（キセノンとホウ素、v1.1.0）は、要件を合意したところ（要件の 11 章）。次は設計で、合意するまで実装しない。** 製品の画面は `src/ui/`（`npm run dev`）。`prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
+- **今の段階: Phase 0（計算。画面なし）と Phase 1（画面）は完了し、2026-12-27 に v1.0.0 を公開した（設計書の付録 C.14）。サイトは <https://rex0220.github.io/reactor-lens/>。main に push すると、GitHub で x64 と arm64 の確かめが走り、通るとサイトが替わる（5.15）。公開した共有 URL は、後の版でも開けるようにする（SHR-01）。Phase 2（キセノンとホウ素、v1.1.0）は、要件（11 章）と設計（設計書の 6 章）を合意したところ。次は Codex の設計レビュー（2A・2B）で、反映を合意するまで実装しない。** 製品の画面は `src/ui/`（`npm run dev`）。`prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
 
 ## 文書
 
 | 文書 | 決めること |
 |---|---|
 | `docs/requirements.md` | **要件の正本**（ID: `PHY-04` など）。スコープは 2 章 |
-| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・D）、レビューの記録（付録 B）、実装の記録（付録 C） |
+| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・D・E）、レビューの記録（付録 B）、実装の記録（付録 C） |
 | `docs/codex-review-prompt.md` | Codex へのレビューの依頼文 |
 | `docs/reactor-lens-proposal.md`・`docs/reactor-lens-spec.md` | 企画書と実装仕様書（ベースライン。書き換えない） |
 
