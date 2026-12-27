@@ -3,6 +3,7 @@
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export type * from './definition/types';
 export { CONTROL_RANGES, CORE_RANGES, FORMAT, parsePlant, type ParseResult, type Range, VERSION } from './definition/parse';
+export { rodShare } from './constants';
 export type { Change, Plant } from './definition/compile';
 export { type Controls, initialState, type RangeEnd, type Scram, type ScramReason, type State } from './state';
 export type { Failure, PlantEvent } from './tick';

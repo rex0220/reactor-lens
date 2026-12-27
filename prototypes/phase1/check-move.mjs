@@ -1,0 +1,43 @@
+// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / run / step]
+import { launch } from './chrome.mjs';
+const part = process.argv[2];
+const page = await launch();
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const key = async (name, code, text) => { await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code }); };
+const click = (name) => page.run(`[...document.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(name)}).click()`);
+const choose = (id) => page.run(`(() => { const s = document.querySelector('select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '${id}'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+const history = () => page.run(`document.querySelector('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext')`);
+await page.size(1440, 900); await page.open('http://localhost:4417/'); await click('JA'); await sleep(100);
+
+if (part === 'keys') {
+  const focused = () => page.run(`(() => { const e = document.activeElement; return e === document.body ? '' : (e.getAttribute('aria-label') ?? e.closest('label')?.textContent ?? '') + '|' + e.tagName + '|' + (e.type ?? '') + '|' + (e.textContent || ''); })()`);
+  for (const [w, lang] of [[1440, 'JA'], [390, 'EN']]) {
+    await page.size(w, 844); await page.open('http://localhost:4417/'); await click(lang); await page.run('document.activeElement.blur()');
+    if (w < 768) await page.run(`document.querySelector('button[aria-expanded]').click()`);
+    const reached = [];
+    for (let i = 0; i < 60; i += 1) { await key('Tab', 9); const now = await focused(); if (now === '' || (reached.length && now === reached[0])) break; reached.push(now); }
+    const all = await page.run(`[...document.querySelectorAll('button, input, select')].filter((e) => e.getBoundingClientRect().width > 0 && !e.disabled).length`);
+    console.log(`${w} ${lang}: Tab で ${reached.length} / ${all} 個`); if (w > 768) console.log(reached.map((x) => x.split('|').at(-1) || x.split('|')[0]).join(' → '));
+  }
+  await page.size(1440, 900); await page.open('http://localhost:4417/'); await click('JA');
+  const focus = (name) => page.run(`[...document.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(name)}).focus()`);
+  await focus('Step ▶'); for (let i = 0; i < 3; i += 1) { await key('Enter', 13, '\r'); await sleep(450); } console.log('Enter で Step を 3 回:', await history());
+  await focus('◀ Step Back'); for (let i = 0; i < 4; i += 1) await key('Enter', 13, '\r'); console.log('Step Back を 4 回:', await history(), '/ 押せなくなっても位置が残る:', await focused());
+  await page.run(`document.querySelector('.controls label:has(input[max="100"][step="0.5"]) input').focus()`); for (let i = 0; i < 2; i += 1) await key('ArrowRight', 39); console.log('制御棒を右へ 2 回、直後:', await history()); await sleep(450); console.log('0.45 秒後:', await history(), await page.run('document.activeElement.getAttribute("aria-valuetext")'));
+  await focus('スクラム'); await key('Enter', 13, '\r'); console.log('スクラムの後の位置:', await focused());
+  console.log('縁取り:', await page.run(`getComputedStyle(document.activeElement).outline`));
+}
+if (part === 'run') for (const speed of ['1 倍', '10', '100', '1000']) {
+  await choose('rod-out-1'); await click(speed); await click('▶ Run'); await sleep(300);
+  const r = await page.run(`new Promise((ok) => { const gaps = []; let before = performance.now(); const start = before; const long = []; const o = new PerformanceObserver((l) => long.push(...l.getEntries().map((e) => e.duration))); o.observe({ entryTypes: ['longtask'] }); const f = (now) => { gaps.push(performance.now() - before); before = performance.now(); if (before - start < 8000) requestAnimationFrame(f); else { gaps.sort((a, b) => a - b); ok({ frames: gaps.length, median: gaps[gaps.length >> 1], p99: gaps[Math.floor(gaps.length * 0.99)], max: gaps.at(-1), long }); } }; requestAnimationFrame(f); })`);
+  console.log(`${speed}: 8 秒で ${r.frames} 回、間隔の中央値 ${r.median.toFixed(1)} ms、99% ${r.p99.toFixed(1)}、最大 ${r.max.toFixed(1)}、50 ms を超えた仕事 ${r.long.length} 回`, await history());
+  await click('⏸ Pause');
+}
+if (part === 'step') {
+  // 押してから記録が進むまでと、「止める」が出たか
+  const measure = (name, ready) => page.run(`new Promise((ok) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(name)}); const h = document.querySelector('.controls input[aria-valuetext*=" / "]'); const from = h.value; const t = performance.now(); let end = false; b.click(); const f = () => { end ||= document.querySelector('.controls button').textContent.startsWith('■'); if (${ready}) ok([Math.round(performance.now() - t), end]); else requestAnimationFrame(f); }; requestAnimationFrame(f); })`);
+  for (const id of ['steady-1', 'pump-stop-1']) { await choose(id); await click('10 分'); const times = []; for (let i = 0; i < 12; i += 1) { times.push(await measure('Step ▶', 'h.value !== from')); await sleep(420); } console.log(`${id} 10 分の Step: [ミリ秒, 「止める」が出たか]`, JSON.stringify(times)); }
+  await choose('steady-1'); await page.run('window.seen = false'); const next = [];
+  for (let i = 0; i < 5; i += 1) next.push(await measure('次のできごとまで', `document.querySelector('[role=status]').textContent !== '' && performance.now() - t > 50`)); console.log('次のできごとまで（1 時間）:', JSON.stringify(next), await history());
+}
+console.log('間違い', page.errors); await page.close();

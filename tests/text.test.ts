@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import type { PlantEvent, RangeEnd, ScramReason, Stop } from '../src/engine';
+import { eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
+import { celsius, clock, difference, fixed, knobPercent, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';
+
+// 数値の書き方と、できごとの文（UI-05・07、GEN-04。設計書 5.9・5.10）
+
+describe('数値の書き方（UI-07）', () => {
+  it('負の数は「−」で書き、書いた桁で 0 なら、符号を付けない', () => {
+    expect([fixed(1234.56, 1), fixed(-1234.56, 1), fixed(-0.04, 1), fixed(-0, 0), fixed(0.05, 1)]).toEqual(['1,234.6', '−1,234.6', '0.0', '0', '0.1']);
+    expect([signed(1.24, 1), signed(-1.24, 1), signed(0.04, 1), signed(-0.04, 1), signed(0, 1)]).toEqual(['+1.2', '−1.2', '±0.0', '±0.0', '±0.0']);
+  });
+
+  it('SI 単位から換算して、単位を付ける', () => {
+    expect([megawatts(3e9), megawatts(203.4e6), celsius(581.15, 1), celsius(923.15, 0), difference(18.84, 1), pressure(15.5e6), reactivity(-0.03684), reactivity(0.0001), percent(1.0466, 1)]).toEqual(['3,000', '203', '308.0 ℃', '650 ℃', '18.8 ℃', '15.50 MPa', '−3,684.0 pcm', '+10.0 pcm', '104.7%']);
+  });
+
+  it('操作の値は、いらない小数を書かない', () => {
+    expect([0.17, 0.175, 1, 1.1, 0, 0.29, 0.1234, 0.07 * 1.1].map(knobPercent)).toEqual(['17%', '17.5%', '100%', '110%', '0%', '29%', '12.34%', '7.7%']);
+  });
+});
+
+describe('時刻の書き方（UI-01）', () => {
+  const ja = TEXTS.ja.time;
+  it('「10 分 0 秒」「1 時間 0 分 0 秒」の形。秒の小数は、要る桁だけ', () => {
+    expect([0, 0.1, 11.13, 59.999, 60, 600, 3600, 5200.5, 1_202_399].map((seconds) => clock(seconds, ja))).toEqual(['0 秒', '0.1 秒', '11.13 秒', '1 分 0 秒', '1 分 0 秒', '10 分 0 秒', '1 時間 0 分 0 秒', '1 時間 26 分 40.5 秒', '333 時間 59 分 59 秒']);
+    expect(clock(4000, TEXTS.en.time)).toBe('1 h 6 min 40 s');
+  });
+  it('動いている間は、桁をそろえて切り捨てる。先の時刻を書かない', () => {
+    expect([clock(59.99, ja, 1), clock(12, ja, 1), clock(12.99, ja, 0), clock(0.3, ja, 1), clock(3600, ja, 0)]).toEqual(['59.9 秒', '12.0 秒', '12 秒', '0.3 秒', '1 時間 0 分 0 秒']);
+    // 刻みから割り戻した時刻の端数で、1 つ前の桁にならない
+    for (let tenth = 0; tenth < 6000; tenth += 1) expect(clock((tenth * 20) / 200, ja, 1).endsWith(`.${tenth % 10} 秒`)).toBe(true);
+  });
+  it('短い時刻', () => {
+    expect([0, 59.9, 60, 3599, 3600, 5200].map(shortClock)).toEqual(['0:00', '0:59', '1:00', '59:59', '1:00:00', '1:26:40']);
+  });
+});
+
+describe('2 つの言語（UI-05、GEN-04）', () => {
+  it('ブラウザーの言語から、初めの言語を決める', () => {
+    expect(['ja', 'ja-JP', 'JA', 'en-US', 'fr', 'jam', ''].map(languageFor)).toEqual(['ja', 'ja', 'ja', 'en', 'en', 'en', 'en']);
+    expect([isLanguage('ja'), isLanguage('fr'), isLanguage(null), isLanguage('toString')]).toEqual([true, false, false, false]);
+  });
+
+  /** 文を、すべて集める。関数には、目印の文字を渡す */
+  const texts = (value: unknown, at = ''): (readonly [string, string])[] => {
+    if (typeof value === 'string') return [[at, value]];
+    if (typeof value === 'function') return [[at, (value as (...marks: string[]) => string)('〈1〉', '〈2〉', '〈3〉')]];
+    return Object.entries(value as object).flatMap(([key, inner]) => texts(inner, `${at}.${key}`));
+  };
+  it('同じ場所に、空でない文がある。英語の文に日本語が残らず、渡した値を捨てない', () => {
+    const [ja, en] = [texts(TEXTS.ja), texts(TEXTS.en)];
+    expect(en.map(([at]) => at)).toEqual(ja.map(([at]) => at));
+    ja.forEach(([at, text], i) => {
+      const [, other] = en[i]!;
+      for (const written of [text, other]) expect(written.trim(), at).not.toBe('');
+      expect(other, at).not.toMatch(/[ぁ-んァ-ヶ一-龠。、]/);
+      const marks = (written: string): string => (written.match(/〈\d〉/g) ?? []).sort().join();
+      expect(marks(other), at).toBe(marks(text));
+    });
+  });
+
+  const EVENTS: readonly PlantEvent[] = [
+    { kind: 'scheduled', tick: 0, change: { rod: 0.175, load: 0.9, pump: false, pumpSpeed: 0.95, autoScram: true }, skipped: [] },
+    { kind: 'scheduled', tick: 0, change: { rod: 0.17, load: 0.5 }, skipped: ['rod'] },
+    { kind: 'rod-arrived', tick: 0 },
+    { kind: 'relief-open', tick: 0 },
+    { kind: 'relief-close', tick: 0 },
+    { kind: 'scram', tick: 0, reason: 'low-flow' },
+    { kind: 'range-end', tick: 0, reason: 'boiling' },
+  ];
+  it('できごとの文', () => {
+    expect(EVENTS.map((event) => eventText(event, TEXTS.ja))).toEqual([
+      '予定の操作: 制御棒 17.5%、負荷 90%、ポンプ 切、ポンプの回転 95%、自動スクラム 入',
+      '予定の操作: 制御棒 17%、負荷 50%（スクラムの後なので、制御棒は入れていません）',
+      '制御棒が目標に着いた',
+      '逃がし弁が開いた',
+      '逃がし弁が閉じた',
+      'スクラム: 流量が低すぎる',
+      '計算の範囲の端: 炉心の出口の水が、沸点に届いた',
+    ]);
+    expect(eventText(EVENTS[1]!, TEXTS.en)).toBe('Scheduled operation: Rods 17%, Load 50% (not applied after the scram: Rods)');
+  });
+
+  it('止まったわけの文。大きなできごとなら、できごとの一覧に任せる', () => {
+    const stops: readonly Stop[] = [
+      { kind: 'event' },
+      { kind: 'scheduled' },
+      { kind: 'mark' },
+      { kind: 'latest' },
+      { kind: 'interrupted' },
+      ...(['prompt', 'boiling', 'fuel', 'pressure', 'full', 'empty'] satisfies RangeEnd[]).map((reason) => ({ kind: 'at-end', reason }) as const),
+      { kind: 'cannot-compute', reason: 'neutron' },
+      { kind: 'cannot-compute', reason: 'not-finite' },
+    ];
+    for (const text of [TEXTS.ja, TEXTS.en]) {
+      const written = stops.map((stop) => stopText(stop, text));
+      expect(written[0]).toBeNull();
+      expect(new Set(written).size).toBe(stops.length);
+      const reasons = (['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] satisfies ScramReason[]).map((reason) => eventText({ kind: 'scram', tick: 0, reason }, text));
+      expect(new Set(reasons).size).toBe(5);
+    }
+  });
+});

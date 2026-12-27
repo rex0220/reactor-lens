@@ -1,0 +1,404 @@
+import { type Change, type Computation, createSession, type HistoryRecord, isMajor, type Plant, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
+
+// 再生（docs/architecture.md 5.5、AD-24）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
+//
+// 操作すると、記録（`session.current`）が先に進み、図（`shown`）は後から追いつく。
+
+/** `Run` の速さ。実際の何倍か */
+export const SPEEDS = [1, 10, 100, 1000] as const;
+export type Speed = (typeof SPEEDS)[number];
+/** `Run` の 1 件の長さ（秒）。`Step` の「1 区間」とは別に決める（STP-06） */
+export const RUN_LENGTHS: Readonly<Record<Speed, SectionLength>> = { 1: 0.1, 10: 1, 100: 1, 1000: 60 };
+
+/** `Step` の途中を見せる秒数 */
+const STEP_SECONDS = 0.4;
+/** `Run` で過去の記録 1 件を見せる秒数の上限。10 分の記録を 1 倍でたどることもある */
+const LONGEST_SECONDS = 0.5;
+/** つまみをキーで動かしてから、記録にするまでの秒数 */
+export const KEY_SECONDS = 0.3;
+/** 計算がこれより長くかかったら、「止める」に替える秒数 */
+export const LONG_SECONDS = 0.3;
+/** 計算が追いつかないときに、次の描画へ持ち越す秒数の上限 */
+const LONGEST_CARRY = 0.1;
+/** これより短い差は、同時とみなす秒数。秒の足し引きの丸めで、順を替えないため */
+const SAME_MOMENT = 1e-9;
+/** 描画の時間が残っているかを見るまでに、続けて計算する刻み。1 秒ぶんなので、0.1 秒と 1 秒の `Step` は、押したときに終わる */
+const CHUNK_SECONDS = 1;
+
+/** still は止まっている。run は `Run`。follow は、`Step` の記録に図が追いつく途中。work は、`Step` か「次のできごとまで」の計算の途中 */
+export type Motion = 'still' | 'run' | 'follow' | 'work';
+
+/** つまみで変えられる値 */
+export type KnobKey = 'rod' | 'load' | 'pumpSpeed';
+/** つまみの、まだ記録にしていない値 */
+export interface Draft {
+  readonly key: KnobKey;
+  readonly value: number;
+}
+
+/** 図と計測に出す瞬間 */
+export interface Shown {
+  readonly state: State;
+  /** 見せている記録の番号。途中を見せているなら、その区間の終わりの記録 */
+  readonly position: number;
+}
+
+export interface Player {
+  readonly plant: Plant;
+  /** 操作と共有 URL の相手になる、いまの記録 */
+  readonly record: HistoryRecord;
+  readonly oldest: number;
+  readonly latest: number;
+  /** 残っている記録を読む。位置は動かさない。範囲の外なら例外 */
+  recordAt(position: number): HistoryRecord;
+  readonly motion: Motion;
+  /** 変わったときだけ、別の値になる */
+  readonly shown: Shown;
+  /** 図が、時間を追って動いているか。流れの印は、この間だけ動かす（5.7） */
+  readonly isMoving: boolean;
+  readonly speed: Speed;
+  /** `Step` の 1 区間の長さ（秒） */
+  readonly length: SectionLength;
+  /** 大きなできごとで、`Run` を止めるか（UI-02） */
+  readonly stopsAtEvents: boolean;
+  /** 長くかかっている計算の、いま計算している時刻（刻み）。短ければ null */
+  readonly working: { readonly tick: number } | null;
+  /** 「次のできごとまで」が止まったわけか、進めなかったわけ。次の操作で消える */
+  readonly stop: Stop | null;
+  readonly draft: Draft | null;
+  /** 時間を進める必要があるか */
+  readonly isBusy: boolean;
+
+  run(): void;
+  /** `Run` を、そこまでの記録で止める。計算の途中なら、途中の区間を捨てて終える */
+  pause(): void;
+  step(): void;
+  stepBack(): void;
+  /** 次のできごとまで進む（STP-03） */
+  nextEvent(): void;
+  /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
+  seek(position: number): void;
+  /** 操作の値を変えて、記録にする。`Run` は続ける */
+  control(change: Change): void;
+  /** つまみを動かす。`isHeld` は、つかんでいる間。キーで動かしたときは、少し待って記録にする */
+  adjust(key: KnobKey, value: number, isHeld: boolean): void;
+  /** つまみを離した */
+  release(): void;
+  reset(): void;
+
+  /** 速さは、次の 1 件から効く。記録も、つまみの待ち時間も変えない */
+  setSpeed(speed: Speed): void;
+  setLength(length: SectionLength): void;
+  setStopsAtEvents(stops: boolean): void;
+  /** 途中を見せるか。「視差効果を減らす」なら見せない（UI-12） */
+  setAnimated(isAnimated: boolean): void;
+  /** `seconds` 秒進める。`hasTime` は、この描画でまだ計算してよいか */
+  advance(seconds: number, hasTime: () => boolean): void;
+}
+
+/** 図に見せる 1 区間。`states` は、計算の途中で受け取った状態で、時刻の順 */
+interface Leg {
+  readonly states: readonly State[];
+  readonly from: number;
+  readonly to: number;
+  /** 見せる長さ（秒） */
+  readonly seconds: number;
+}
+/** 見せ始めてから `spent` 秒の状態。間の値は補わず、その時刻までに受け取った、いちばん新しいものを返す（5.5） */
+function stateIn({ states, from, to, seconds }: Leg, spent: number): State {
+  const tick = from + (to - from) * Math.min(spent / seconds, 1);
+  const next = states.findIndex((state) => state.tick > tick);
+  return states[Math.max((next === -1 ? states.length : next) - 1, 0)] as State;
+}
+
+/** 計算の途中。`finish` は、終わったときに 1 回だけ呼ぶ */
+interface Task {
+  readonly computation: Computation<{ readonly kind: 'done' } | Stop>;
+  /** 途中の状態 */
+  readonly states: State[];
+  readonly finish: () => void;
+}
+
+export function createPlayer(plant: Plant, options: SessionOptions = {}): Player {
+  const session = createSession(plant, options);
+  const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
+  let motion: Motion = 'still';
+  let speed: Speed = 10;
+  let length: SectionLength = 1;
+  let stopsAtEvents = true;
+  let isAnimated = true;
+  let stop: Stop | null = null;
+  /** 図に見せている区間。`spent` 秒見せた */
+  let leg: Leg | null = null;
+  let spent = 0;
+  /** 過ぎたのに、短すぎてまだ見せていない秒数。捨てると、描画の間隔で記録が変わる */
+  let carry = 0;
+  let task: Task | null = null;
+  /** `Step` か「次のできごとまで」を計算している秒数 */
+  let worked = 0;
+  /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
+  let draft: (Draft & { readonly wait: number | null }) | null = null;
+  let shown: Shown = { state: session.current.state, position: session.current.position };
+
+  /** 図に見せる瞬間を求め直す */
+  const look = (): void => {
+    if (motion === 'work') return; // 終わるまで、始めたところを見せる
+    const { state: last, position } = session.current;
+    const state = leg !== null && isAnimated ? stateIn(leg, spent) : last;
+    if (shown.state !== state || shown.position !== position) shown = { state, position };
+  };
+  /** 動きも計算も打ち切り、いまの記録を見せる */
+  const settle = (): void => {
+    task?.computation.interrupt();
+    task = null;
+    motion = 'still';
+    leg = null;
+    [spent, carry] = [0, 0];
+    look();
+  };
+  /** 記録が動いた後に呼ぶ。スクラムしていたら、決まっていない制御棒の値を取り消す（5.5） */
+  const forgetRod = (): void => {
+    if (draft?.key === 'rod' && session.current.state.scram !== null) draft = null;
+  };
+  /** いまの記録で、`Run` を止めるか。範囲の端では、いつも止まる */
+  const isStop = (): boolean => session.current.events.some((event) => event.kind === 'range-end' || (stopsAtEvents && isMajor(event)));
+  /** 1 件を見せ終えた */
+  const endLeg = (): void => {
+    leg = null;
+    spent = 0;
+    if (motion === 'follow' || (motion === 'run' && isStop())) motion = 'still';
+  };
+
+  /** 計算を進める。終わるか、描画の時間を使い切ったら戻る。終われば true */
+  const compute = (hasTime: () => boolean): boolean => {
+    while (task !== null) {
+      const { computation, finish } = task;
+      const end = computation.next(chunk);
+      if (end !== null) {
+        task = null;
+        stop = end.kind === 'done' ? null : end;
+        forgetRod();
+        finish();
+        return true;
+      }
+      if (!hasTime()) return false;
+    }
+    return true;
+  };
+  /** 最新位置なら 1 区間を計算し、過去位置なら次の記録へ移る。終わったら、`secondsFor` の長さで見せる */
+  const stepTask = (sectionLength: SectionLength, secondsFor: (elapsed: number, isPast: boolean) => number): Task => {
+    const from = session.current;
+    const states: State[] = [];
+    const finish = (): void => {
+      const { state: to, cause } = session.current;
+      const elapsed = (to.tick - from.state.tick) / plant.ticksPerSecond;
+      const seconds = stop === null && cause.kind === 'section' ? secondsFor(elapsed, states.length === 0) : 0;
+      // 過去の記録には、途中の状態が残っていない。見せる時間が過ぎるまで、前の記録を出しておく
+      leg = seconds > 0 ? { states: states.length > 0 ? states : [from.state], from: from.state.tick, to: to.tick, seconds } : null;
+      spent = 0;
+    };
+    return { computation: session.startStep(sectionLength, { onState: (state) => void states.push(state) }), states, finish };
+  };
+
+  /** `Run` の次の 1 件。まだ計算の途中なら false */
+  const runOn = (hasTime: () => boolean): boolean => {
+    if (task === null) {
+      if (!hasTime()) return false;
+      const pace = speed;
+      task = stepTask(RUN_LENGTHS[pace], (elapsed, isPast) => (isPast ? Math.min(elapsed / pace, LONGEST_SECONDS) : elapsed / pace));
+    }
+    if (!compute(hasTime)) return false;
+    if (stop !== null) motion = 'still';
+    else if (leg === null) endLeg(); // 操作の記録には、見せるものが無い
+    return true;
+  };
+  /** `seconds` 秒ぶん見せる */
+  const play = (seconds: number, hasTime: () => boolean): void => {
+    let rest = carry + seconds;
+    carry = 0;
+    while (rest > SAME_MOMENT && (motion === 'run' || motion === 'follow')) {
+      if (leg === null) {
+        if (!runOn(hasTime)) {
+          // 計算が追いつかなければ、残りの時間は少しだけ持ち越す。すべて捨てると、描画 1 回に収まらないたびに遅れる
+          carry = Math.min(rest, LONGEST_CARRY);
+          return;
+        }
+        continue;
+      }
+      const left = leg.seconds - spent;
+      if (rest < left) {
+        spent += rest;
+        return;
+      }
+      rest -= left;
+      endLeg();
+    }
+    if (motion === 'run') carry = rest;
+  };
+
+  /** 操作の値を記録にする。`Run` は続ける */
+  const apply = (change: Change): void => {
+    if (withControls(session.current.state, change).kind !== 'changed') return;
+    if (motion === 'run') {
+      compute(() => true); // 先に始めた 1 件を終えてから。途中で捨てると、計算の速さで記録が変わる
+      if (leg !== null) endLeg();
+    } else settle();
+    stop = null;
+    session.control(change);
+    forgetRod();
+    if (motion === 'run' && isStop()) motion = 'still';
+    look();
+  };
+  /** つまみの値を記録にする */
+  const commit = (): void => {
+    if (draft === null) return;
+    const { key, value } = draft;
+    draft = null;
+    apply({ [key]: value });
+  };
+  /** 記録を動かす操作を始める。計算の途中なら、始めない */
+  const begin = (): boolean => {
+    if (motion === 'work') return false;
+    settle();
+    commit();
+    stop = null;
+    return true;
+  };
+  const workOn = (hasTime: () => boolean): void => {
+    if (!compute(hasTime)) return;
+    if (leg !== null && isAnimated) motion = 'follow';
+    else settle();
+    look();
+  };
+  /** 計算を始める。短ければ、ここで終わる */
+  const work = (next: Task): void => {
+    task = next;
+    motion = 'work';
+    worked = 0;
+    workOn(() => false);
+  };
+
+  return {
+    plant,
+    get record() {
+      return session.current;
+    },
+    get oldest() {
+      return session.oldest;
+    },
+    get latest() {
+      return session.latest;
+    },
+    recordAt: session.record,
+    get motion() {
+      return motion;
+    },
+    get shown() {
+      return shown;
+    },
+    get isMoving() {
+      return leg !== null && isAnimated;
+    },
+    get speed() {
+      return speed;
+    },
+    get length() {
+      return length;
+    },
+    get stopsAtEvents() {
+      return stopsAtEvents;
+    },
+    get working() {
+      return motion === 'work' && worked >= LONG_SECONDS ? { tick: task?.states.at(-1)?.tick ?? session.current.state.tick } : null;
+    },
+    get stop() {
+      return stop;
+    },
+    get draft() {
+      return draft;
+    },
+    get isBusy() {
+      return motion !== 'still' || (draft !== null && draft.wait !== null);
+    },
+
+    run() {
+      if (begin()) motion = 'run';
+    },
+    pause: settle,
+    step() {
+      if (begin()) work(stepTask(length, (_, isPast) => (isPast ? 0 : STEP_SECONDS)));
+    },
+    stepBack() {
+      if (!begin()) return;
+      session.stepBack();
+      look();
+    },
+    nextEvent() {
+      if (begin()) work({ computation: session.startNextEvent(), states: [], finish: () => undefined });
+    },
+    seek(position) {
+      if (!begin()) return;
+      // つまみの値を記録にしたとき、後の記録が捨てられていることがある
+      session.seek(Math.max(session.oldest, Math.min(position, session.latest)));
+      look();
+    },
+    control(change) {
+      if (motion === 'work') return;
+      commit();
+      apply(change);
+    },
+    adjust(key, value, isHeld) {
+      if (motion === 'work' || (key === 'rod' && session.current.state.scram !== null)) return;
+      if (draft !== null && draft.key !== key) commit();
+      draft = { key, value, wait: isHeld ? null : KEY_SECONDS };
+    },
+    release: commit,
+    reset() {
+      draft = null;
+      stop = null;
+      settle();
+      session.reset();
+      look();
+    },
+
+    setSpeed(next) {
+      speed = next;
+    },
+    setLength(next) {
+      length = next;
+    },
+    setStopsAtEvents(next) {
+      stopsAtEvents = next;
+    },
+    setAnimated(next) {
+      isAnimated = next;
+      if (!next && motion === 'follow') settle();
+      look();
+    },
+    advance(seconds, hasTime) {
+      if (motion === 'work') {
+        worked += seconds;
+        workOn(hasTime);
+        return;
+      }
+      // 描画 1 回ごとに、少しは必ず計算する。時間を使い切っていても、止まったままにならない
+      let isFirst = true;
+      const mayGoOn = (): boolean => {
+        const may = isFirst || hasTime();
+        isFirst = false;
+        return may;
+      };
+      let rest = seconds;
+      // つまみの待ち時間が先に終われば、そこで記録にしてから、続きを見せる
+      while (draft !== null && draft.wait !== null && draft.wait <= rest + SAME_MOMENT) {
+        const { wait } = draft;
+        play(wait, mayGoOn);
+        rest = Math.max(rest - wait, 0);
+        commit();
+      }
+      if (draft !== null && draft.wait !== null) draft = { ...draft, wait: draft.wait - rest };
+      play(rest, mayGoOn);
+      look();
+    },
+  };
+}

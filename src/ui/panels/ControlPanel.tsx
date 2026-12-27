@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import { SECTION_LENGTHS } from '../../engine';
+import type { Text } from '../../text';
+import { clock, fixed, shortClock } from '../../text/format';
+import type { PlayerHandle } from '../hooks/use-player';
+import { SPEEDS } from '../model/player';
+import { Button, Segments } from './Button';
+import { KnobSlider } from './KnobSlider';
+
+/** 文字を大きくして入らなければ、中で折り返す */
+const LABEL = 'flex max-w-full flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted';
+const CHECK = 'size-4 accent-accent disabled:cursor-not-allowed disabled:opacity-50';
+
+/** 操作（UI-02・STP-07）。時間の操作を先に、原子炉の操作を後に並べる。狭い窓では、主な 4 つのほかを畳む（5.6）。 */
+export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' | 'act'> & { readonly text: Text }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const t = text.controls;
+  const { record, oldest, latest, plant } = player;
+  const { controls, scram } = record.state;
+  /** 長い計算の間は、「止める」と Reset のほかを押せない（5.5） */
+  const isLocked = player.working !== null;
+  const isRunning = player.motion === 'run';
+  const secondsAt = (position: number): number => player.recordAt(position).state.tick / plant.ticksPerSecond;
+  const position = `${fixed(record.position, 0)} / ${fixed(latest, 0)}`;
+  const historyText = t.historyText(clock(secondsAt(record.position), text.time), fixed(record.position, 0), fixed(latest, 0));
+  const knob = { player, act, disabled: isLocked };
+
+  return (
+    <section aria-label={t.title} className="controls flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md border border-line bg-panel px-2.5 py-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        <Button tone="run" className="min-w-22" onClick={() => act((p) => (isLocked || isRunning ? p.pause() : p.run()))}>
+          {isLocked ? t.end : isRunning ? t.pause : t.run}
+        </Button>
+        <Button disabled={isLocked || record.position === oldest} onClick={() => act((p) => p.stepBack())}>
+          {t.stepBack}
+        </Button>
+        <Button disabled={isLocked} onClick={() => act((p) => p.step())}>
+          {t.step}
+        </Button>
+        <Button disabled={isLocked} note={t.nextEventNote} onClick={() => act((p) => p.nextEvent())}>
+          {t.nextEvent}
+        </Button>
+        <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="rounded border border-line px-2 py-1 text-sm font-semibold hover:bg-raised md:hidden">
+          {t.more}
+        </button>
+      </div>
+      <div className={isOpen ? 'contents' : 'contents max-md:hidden'}>
+        <Button note={t.resetNote} onClick={() => act((p) => p.reset())}>
+          {t.reset}
+        </Button>
+        <div className={LABEL} title={t.lengthNote}>
+          <span aria-hidden="true">{t.length}</span>
+          <Segments label={t.length} current={player.length} choices={SECTION_LENGTHS.map((key) => ({ key, label: t.lengths[key] }))} onChoose={(length) => act((p) => p.setLength(length))} />
+        </div>
+        <div className={LABEL}>
+          <span aria-hidden="true">{t.speed}</span>
+          <Segments label={t.speed} current={player.speed} choices={SPEEDS.map((key) => ({ key, label: t.speeds[key], note: t.speedNote(fixed(key, 0)) }))} onChoose={(speed) => act((p) => p.setSpeed(speed))} />
+        </div>
+        <label className={LABEL} title={t.stopsAtEventsNote}>
+          <input type="checkbox" checked={player.stopsAtEvents} onChange={({ target }) => act((p) => p.setStopsAtEvents(target.checked))} className={CHECK} />
+          {t.stopsAtEvents}
+        </label>
+        <label className={`${LABEL} flex-auto`}>
+          {t.history} {t.oldest(shortClock(secondsAt(oldest)))}
+          <input
+            type="range"
+            min={oldest}
+            max={latest}
+            value={record.position}
+            disabled={isLocked || oldest === latest}
+            aria-valuetext={historyText}
+            onChange={({ target }) => act((p) => p.seek(Number(target.value)))}
+            className="w-15 flex-1 accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+          />
+          {/* 読み上げは、つまみの aria-valuetext に任せる。動いている間に、読み上げを続けない */}
+          <span aria-hidden="true" className="min-w-10.5 text-right font-mono font-semibold text-ink tabular-nums">
+            {position}
+          </span>
+        </label>
+        <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || scram !== null} reason={scram === null ? undefined : t.scrammed} />
+        <KnobSlider {...knob} name="load" label={t.load} step={1} />
+        <div className={LABEL}>
+          <label className={LABEL}>
+            <input type="checkbox" checked={controls.pump} disabled={isLocked} onChange={({ target }) => act((p) => p.control({ pump: target.checked }))} className={CHECK} />
+            {t.pump}
+          </label>
+          <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
+        </div>
+        <label className={LABEL}>
+          <input type="checkbox" checked={controls.autoScram} disabled={isLocked} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
+          {t.autoScram}
+        </label>
+        <Button tone="danger" disabled={isLocked || scram !== null} note={scram === null ? t.scramNote : t.scrammed} onClick={() => act((p) => p.control({ scram: true }))}>
+          {t.scram}
+        </Button>
+      </div>
+    </section>
+  );
+}

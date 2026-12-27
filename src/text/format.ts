@@ -1,0 +1,56 @@
+// 数値の書き方。値は計算の結果（SI 単位と、比）をそのまま受け取り、ここでは換算と、桁と、単位だけを決める（docs/architecture.md 5.9）。
+
+const KELVIN_AT_ZERO = 273.15;
+
+/** 小数 n 桁。3 桁ごとに区切り、負の数は「−」で書く。「−0.0」とは書かない */
+export function fixed(value: number, n: number): string {
+  const text = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n });
+  return value < 0 && /[1-9]/.test(text) ? `−${text}` : text;
+}
+/** 正の数に + を、書いた桁で 0 なら ± を付ける */
+export function signed(value: number, n: number): string {
+  const text = fixed(value, n);
+  if (!/[1-9]/.test(text)) return `±${text}`;
+  return value > 0 ? `+${text}` : text;
+}
+/** 割合を % で書く */
+export const percent = (share: number, n: number): string => `${fixed(share * 100, n)}%`;
+/** 操作の値。いらない小数は書かない。`0.17 * 100` のような端数は、出さない */
+export function knobPercent(share: number): string {
+  const value = Math.round(share * 1e6) / 1e4;
+  return `${fixed(value, Number.isInteger(value) ? 0 : Number.isInteger(value * 10) ? 1 : 2)}%`;
+}
+
+/** 熱と発電（W を受け取る） */
+export const megawatts = (watts: number): string => fixed(watts / 1e6, 0);
+export const celsius = (kelvins: number, n: number): string => `${fixed(kelvins - KELVIN_AT_ZERO, n)} ℃`;
+/** 温度の差。1 K の差は、1 ℃ の差 */
+export const difference = (kelvins: number, n: number): string => `${fixed(kelvins, n)} ℃`;
+export const pressure = (pascals: number): string => `${fixed(pascals / 1e6, 2)} MPa`;
+export const reactivity = (rho: number): string => `${signed(rho * 1e5, 1)} pcm`;
+
+export interface TimeUnits {
+  readonly hour: string;
+  readonly minute: string;
+  readonly second: string;
+}
+const HUNDREDTHS = 100;
+/**
+ * 始めからの時刻。「11.13 秒」「10 分 0 秒」「1 時間 0 分 0 秒」のように書く。
+ * `digits` を渡せば、その桁で切り捨てる。動いている間、桁が増えたり減ったりしないようにするため。
+ * 省けば、100 分の 1 秒までで、いらない 0 を書かない。
+ */
+export function clock(seconds: number, { hour, minute, second }: TimeUnits, digits?: 0 | 1): string {
+  // 先に全体を丸める。秒だけを丸めると、「1 分 60 秒」になることがある
+  const total = digits === undefined ? Math.round(seconds * HUNDREDTHS) : Math.floor(seconds * 10 ** digits + 1e-6) * (HUNDREDTHS / 10 ** digits);
+  const [hours, minutes, rest] = [Math.floor(total / 360_000), Math.floor(total / 6000) % 60, total % 6000];
+  const n = digits ?? (rest % 100 === 0 ? 0 : rest % 10 === 0 ? 1 : 2);
+  return `${hours > 0 ? `${fixed(hours, 0)} ${hour} ` : ''}${total >= 6000 ? `${minutes} ${minute} ` : ''}${fixed(rest / HUNDREDTHS, n)} ${second}`;
+}
+/** 短い時刻。「0:00」「1:26:40」 */
+export function shortClock(seconds: number): string {
+  const whole = Math.floor(seconds + 1e-6);
+  const two = (value: number): string => String(value).padStart(2, '0');
+  const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
+  return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+}
