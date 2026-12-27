@@ -27,7 +27,7 @@ export function App() {
   const [sample, setSample] = useState<SampleId>(FIRST);
   const [look, setLook] = useState<Look>(FIRST_LOOK);
   const handle = usePlayer(() => createPlayer(plantOf(FIRST)));
-  const { player } = handle;
+  const { player, teller } = handle;
   const choose = (next: SampleId): void => {
     setSample(next);
     handle.open(createPlayer(plantOf(next)));
@@ -39,7 +39,7 @@ export function App() {
       <ControlPanel {...handle} text={text} />
       <main className="screen">
         <div className="lead">
-          <StoryPanel player={player} text={text} />
+          <StoryPanel player={player} teller={teller} text={text} />
           <FigurePanel handle={handle} look={look} onLook={see} text={text} />
         </div>
         <section aria-label={text.changes.title} className="changes text-[0.8125rem] leading-6 text-muted">

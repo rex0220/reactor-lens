@@ -45,6 +45,10 @@ export interface Glance {
   /** 熱出力（W） */
   readonly power: number;
   readonly reactivity: ReactivityParts & { readonly total: number };
+  /** 反応度の内訳のわけになる値。燃料と 1 次系の温度（K）と、制御棒の位置 */
+  readonly fuel: number;
+  readonly water: number;
+  readonly rod: number;
 }
 
 /** 計算の途中を見る関数。同じ刻みでは、`onTick` を先に呼ぶ */
@@ -57,7 +61,8 @@ export interface Watcher {
 
 const glanceAt = (plant: Plant, state: State): Glance => {
   const parts = currentReactivity(plant, state);
-  return { tick: state.tick, power: plant.rated.power * thermalPower(plant.kinetics, state.neutron, state.decay), reactivity: { ...parts, total: totalReactivity(parts) } };
+  const { tick, neutron, decay, fuel, water, rod } = state;
+  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod };
 };
 
 /** 途中で区切れる、1 区間の計算（ENG-08、AD-23） */

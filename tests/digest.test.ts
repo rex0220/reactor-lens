@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { type Glance, initialState } from '../src/engine';
+import { type Digest, joinDigests } from '../src/explain';
+import { type Band, createDigester, isCalm, written } from '../src/explain/digest';
+import { courseOf, type Part, type Reason } from '../src/explain/leg';
+import { SAMPLES } from '../src/samples';
+import { plantOf, randomNumbers } from './helpers';
+
+// 区間の要約と、熱出力の動きの分け方（UI-05・GEN-04。設計書 5.9、AD-28、付録 B.6）。値の並びをじかに渡して、数え上げた答えと比べる。
+
+const plant = plantOf(SAMPLES['steady-1']);
+const start = initialState(plant);
+/** 熱出力（定格の %）と、反応度の 3 つの内訳（pcm）から作る、1 刻みの値 */
+function glance(tick: number, percent: number, [rods, doppler, moderator]: readonly [number, number, number]): Glance {
+  const parts = { rods: rods * 1e-5, doppler: doppler * 1e-5, moderator: moderator * 1e-5 };
+  return { tick, power: (percent / 100) * plant.rated.power, reactivity: { ...parts, total: parts.rods + parts.doppler + parts.moderator }, fuel: 900 + tick, water: 580 + tick, rod: tick / 1000 };
+}
+function digestOf(list: readonly Glance[]): Digest {
+  const digester = createDigester(plant, start, null);
+  for (const each of list) digester.tick(each);
+  return digester.end() as Digest;
+}
+const bandOf = (list: readonly Glance[]): Band => {
+  const [powers, totals] = [list.map(({ power }) => power), list.map(({ reactivity }) => reactivity.total)];
+  return { low: Math.min(...powers), high: Math.max(...powers), lowReactivity: Math.min(...totals), highReactivity: Math.max(...totals) };
+};
+/** すべてを並べて数え上げた答え。同じ高さなら、早いほう */
+function counted(list: readonly Glance[]): Omit<Digest, 'calm'> {
+  const powers = list.map(({ power }) => power);
+  const turnAt = (index: number) => ({ at: list[index] as Glance, before: bandOf(list.slice(0, index + 1)), after: bandOf(list.slice(index)) });
+  return { first: list[0] as Glance, last: list.at(-1) as Glance, all: bandOf(list), top: turnAt(powers.indexOf(Math.max(...powers))), bottom: turnAt(powers.indexOf(Math.min(...powers))) };
+}
+
+describe('区間の要約（AD-28・AD-29）', () => {
+  it('書いた桁の数字は、画面と同じく、0 から離れるほうへ丸める', () => {
+    expect([1.04, 1.05, 1.06, -1.04, -1.05, -1.06, -0.04, 0].map(written)).toEqual([10, 11, 11, -10, -11, -11, 0, 0]);
+  });
+
+  it('山と谷と、そこまで・そこからの幅が、数え上げた答えと同じ。2 つをつなげても同じ', () => {
+    const random = randomNumbers(11);
+    for (let run = 0; run < 400; run += 1) {
+      // 同じ値が何度も出るように、少ない種類から選ぶ
+      const list = Array.from({ length: 2 + Math.floor(random() * 12) }, (_, tick) => glance(tick, 97 + Math.floor(random() * 6), [Math.floor(random() * 9) - 4, 0, 0]));
+      const whole = digestOf(list);
+      expect(whole).toEqual({ ...counted(list), calm: null });
+      const cut = 1 + Math.floor(random() * (list.length - 1));
+      // 後の区間は、前の区間の終わりから始まる
+      expect(joinDigests(digestOf(list.slice(0, cut)), digestOf(list.slice(cut - 1)))).toEqual(whole);
+    }
+  });
+
+  it('落ち着き始めた時刻は、つなげると、後の区間のものになる', () => {
+    const digest = digestOf([glance(0, 100, [0, 0, 0]), glance(3000, 100, [0, 0, 0])]);
+    expect([joinDigests({ ...digest, calm: 5 }, { ...digest, calm: null }).calm, joinDigests({ ...digest, calm: null }, { ...digest, calm: 7 }).calm]).toEqual([null, 7]);
+    expect([null, 1000, 1001].map((calm) => isCalm(plant, { ...digest, calm }))).toEqual([false, true, false]);
+  });
+});
+
+describe('熱出力の動きの分け方と、わけ（AD-28）', () => {
+  type Row = readonly [name: string, list: readonly (readonly [percent: number, total: number])[], reason: Reason, move: -1 | 0 | 1];
+  const ROWS: readonly Row[] = [
+    ['正のまま上がった', [[100, 1], [101, 5], [102, 2]], 'sign', 1],
+    ['正から 0 になる間に上がった', [[100, 5], [101, 2], [102, 0]], 'sign', 1],
+    ['0 から正になる間に上がった', [[100, 0], [101, 2], [102, 5]], 'sign', 1],
+    ['負のまま下がった', [[102, -1], [101, -5], [100, -2]], 'sign', -1],
+    ['途中で負になった（1RB-01）', [[100, 3], [101, -2], [102, 3]], 'facts', 1],
+    ['途中で正になった（1RB-01）', [[102, -3], [101, 2], [100, -3]], 'facts', -1],
+    ['負だが増えて、上がった', [[100, -5], [101, -3], [102, -1]], 'still', 1],
+    ['正だが減って、下がった（P13）', [[102, 5], [101, 3], [100, 1]], 'still', -1],
+    ['負から正に増えて、上がった', [[100, -5], [101, 1], [102, 4]], 'through', 1],
+    ['負から 0 に増えて、上がった', [[100, -5], [101, -1], [102, 0]], 'through', 1],
+    ['正から負に減って、下がった', [[102, 5], [101, 1], [100, -4]], 'through', -1],
+    ['負で減ったのに、上がった', [[100, -1], [101, -3], [102, -5]], 'facts', 1],
+    ['ずっと 0 なのに、上がった', [[100, 0], [101, 0], [102, 0]], 'facts', 1],
+    ['書いた桁では、正が 0 と同じ', [[100, 0.04], [101, 0.04], [102, 0.04]], 'facts', 1],
+    ['書いた桁では、熱出力が同じ', [[100, 3], [100.02, 3], [100.04, 3]], 'same', 0],
+  ];
+  it.each(ROWS)('%s', (_, list, reason, move) => {
+    const course = courseOf(plant, digestOf(list.map(([percent, total], tick) => glance(tick, percent, [total, 0, 0]))));
+    expect([course.extreme, course.legs.map((leg) => [leg.reason, leg.move])]).toEqual([null, [[reason, move]]]);
+  });
+
+  type Bent = readonly [name: string, powers: readonly number[], kind: 'peak' | 'trough', tick: number, reasons: readonly Reason[]];
+  const RHO = [3, 3, 3, -3, -3, 3, 3];
+  const BENT: readonly Bent[] = [
+    ['山が 1 つ', [100, 101, 103, 102, 101], 'peak', 2, ['sign', 'through']],
+    ['山の後に、もう 1 つ谷がある', [100, 102, 105, 98, 97, 99], 'peak', 2, ['sign', 'facts']],
+    ['谷が 1 つ', [100, 97, 95, 96, 98], 'trough', 2, ['facts', 'facts']],
+    ['谷の前に、低い山がある', [100, 102, 90, 95, 98], 'trough', 2, ['facts', 'facts']],
+    ['山が、前と後から遠い', [100, 98, 110, 105, 99], 'peak', 2, ['facts', 'through']],
+    ['谷が、前と後から遠い', [100, 104, 103, 80, 99], 'trough', 3, ['facts', 'facts']],
+    ['同じだけ離れていれば、山', [100, 105, 95, 100, 100], 'peak', 1, ['sign', 'facts']],
+  ];
+  it.each(BENT)('%s: 分けて、もう 1 つの山か谷がある側には、わけを書かない（付録 B.6）', (_, powers, kind, tick, reasons) => {
+    const course = courseOf(plant, digestOf(powers.map((percent, at) => glance(at, percent, [RHO[at] as number, 0, 0]))));
+    expect([course.extreme?.kind, course.extreme?.tick, course.legs.map((leg) => leg.reason)]).toEqual([kind, tick, reasons]);
+    expect(course.extreme?.power).toBeCloseTo((powers[tick] as number) / 100, 12);
+    // 2 つに分けた前と後は、山か谷でつながる
+    expect(course.legs.map(({ power }) => power.map((share) => Math.round(share * 100)))).toEqual([[powers[0], powers[tick]], [powers[tick], powers.at(-1)]]);
+  });
+
+  type Moved = readonly [name: string, change: readonly [number, number, number], part: Part | null];
+  const MOVED: readonly Moved[] = [
+    ['いちばん動いたもの', [10, 3, 1], 'rods'],
+    ['逆向きに大きく動いたものは、選ばない', [5, -4, 2], 'rods'],
+    ['合計が減ったら、減らしたもの', [5, -4, -6], 'moderator'],
+    ['ドップラー', [0, -8, 3], 'doppler'],
+    ['合計が、書いた桁で動かない', [5, -5, 0.04], null],
+    ['1 つずつは、書いた桁で動かない', [0.04, 0.04, 0.04], null],
+  ];
+  it.each(MOVED)('反応度を動かしたもの: %s（1RB-02・1RB-07）', (_, change, part) => {
+    const [from, to] = [glance(100, 100, [0, 0, 0]), glance(200, 100, change)];
+    const { mover } = courseOf(plant, digestOf([from, to])).legs[0];
+    if (part === null) return expect(mover).toBeNull();
+    const causes = { rods: [from.rod, to.rod], doppler: [from.fuel, to.fuel], moderator: [from.water, to.water] };
+    expect([mover?.part, [mover?.from, mover?.to]]).toEqual([part, causes[part]]);
+    expect(mover?.change).toBeCloseTo(change[['rods', 'doppler', 'moderator'].indexOf(part)]! * 1e-5, 12);
+  });
+});

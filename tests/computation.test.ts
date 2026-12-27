@@ -68,8 +68,9 @@ describe('1 区間を、刻みの数で区切る（ENG-04・ENG-08、AD-23）', 
       let now = state;
       for (const glance of glances) {
         if (glance.tick > now.tick) ({ state: now } = next(now));
-        const { power, reactivity } = inspect(plant, now);
-        if (glance.power !== power || JSON.stringify(glance.reactivity) !== JSON.stringify(reactivity)) expect(glance).toEqual({ tick: now.tick, power, reactivity });
+        const { power, reactivity, fuel, water } = inspect(plant, now);
+        const wanted: Glance = { tick: now.tick, power, reactivity, fuel, water, rod: now.rod };
+        if (JSON.stringify(glance) !== JSON.stringify(wanted)) expect(glance).toEqual(wanted);
         const seen = states.find(({ tick }) => tick === glance.tick);
         if (seen && glance.tick > state.tick && JSON.stringify(seen) !== JSON.stringify(now)) expect(seen).toEqual(now);
       }

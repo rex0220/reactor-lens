@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/engine", "src/samples", "src/share", "src/text", "src/ui/model"]
+  "include": ["src/engine", "src/samples", "src/explain", "src/share", "src/text", "src/ui/model"]
 }

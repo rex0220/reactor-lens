@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { createDrift, type Drift } from '../model/plant';
 import type { Player, Shown } from '../model/player';
+import { createTeller, type Teller } from '../model/teller';
 
 // ブラウザーの描画の時刻と、再生（model/player.ts）をつなぐ（docs/architecture.md 5.5）。
 // 図は描画のたびに、文字と数字は毎秒 10 回まで描き直す。時刻を読むのは、このファイルだけ。
@@ -14,6 +15,8 @@ const LONGEST_GAP = 100;
 
 export interface PlayerHandle {
   readonly player: Player;
+  /** いま出す解説 */
+  readonly teller: Teller;
   /** 流れの印のずれ */
   readonly drift: Drift;
   /** 操作する。動きが始まれば、描画のたびに進める */
@@ -24,10 +27,10 @@ export interface PlayerHandle {
   readonly watch: (tell: () => void) => () => void;
 }
 
-const begin = (player: Player): Pick<PlayerHandle, 'player' | 'drift'> => ({ player, drift: createDrift(player) });
+const begin = (player: Player): Pick<PlayerHandle, 'player' | 'teller' | 'drift'> => ({ player, teller: createTeller(player), drift: createDrift(player) });
 
 export function usePlayer(first: () => Player): PlayerHandle {
-  const [{ player, drift }, setPlaying] = useState(() => begin(first()));
+  const [{ player, teller, drift }, setPlaying] = useState(() => begin(first()));
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
   /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
@@ -46,6 +49,7 @@ export function usePlayer(first: () => Player): PlayerHandle {
       const gap = Math.min(Math.max(now - before, 0), LONGEST_GAP) / 1000;
       before = Math.max(now, before);
       player.advance(gap, () => performance.now() < deadline);
+      teller.advance(gap);
       drift.advance(gap);
       for (const tell of watchers.current) tell();
       isBooked.current = player.isBusy;
@@ -56,16 +60,17 @@ export function usePlayer(first: () => Player): PlayerHandle {
       if (isBooked.current) requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-  }, [player, drift]);
+  }, [player, teller, drift]);
 
   const act = useCallback<PlayerHandle['act']>(
     (change) => {
       change(player);
+      teller.advance(0);
       for (const tell of watchers.current) tell();
       refresh();
       start();
     },
-    [player, start],
+    [player, teller, start],
   );
 
   const open = useCallback(
@@ -101,7 +106,7 @@ export function usePlayer(first: () => Player): PlayerHandle {
     return () => calm.removeEventListener('change', apply);
   }, [act]);
 
-  return { player, drift, act, open, watch };
+  return { player, teller, drift, act, open, watch };
 }
 
 /** 図に見せる瞬間。変わるたびに、呼んだ部品だけを描き直す */

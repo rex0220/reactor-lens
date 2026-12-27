@@ -54,7 +54,8 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
     return Object.entries(value as object).flatMap(([key, inner]) => texts(inner, `${at}.${key}`));
   };
   it('同じ場所に、空でない文がある。英語の文に日本語が残らず、渡した値を捨てない', () => {
-    const [ja, en] = [texts(TEXTS.ja), texts(TEXTS.en)];
+    // 解説の文は、値の組や並びを受け取るので、story.test.ts で調べる。文の間（gap）は、日本語では空でよい
+    const [ja, en] = [TEXTS.ja, TEXTS.en].map((all) => texts({ ...all, story: {}, gap: '-' })) as [ReturnType<typeof texts>, ReturnType<typeof texts>];
     expect(en.map(([at]) => at)).toEqual(ja.map(([at]) => at));
     ja.forEach(([at, text], i) => {
       const [, other] = en[i]!;

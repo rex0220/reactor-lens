@@ -131,7 +131,7 @@
     grid-area: 2 / 1 / 6 / 2;
   }
   .story {
-    height: clamp(7.1rem, calc(27svh - 4.4rem), 13.2rem); /* 高い窓ほど、解説を欄の中で送らずに読める */
+    height: clamp(7.1rem, calc(27svh - 4.4rem), 15.2rem); /* 高い窓ほど、解説を欄の中で送らずに読める */
     grid-area: 2 / 2;
   }
   .minis {
@@ -162,7 +162,7 @@
     grid-template-rows: max-content auto minmax(5.6rem, 1fr) minmax(5.6rem, 1.1fr) max-content;
   }
   .story {
-    height: clamp(6.6rem, calc(27svh - 3.4rem), 9.4rem);
+    height: clamp(6.6rem, calc(27svh - 3.4rem), 10.5rem);
   }
   .meters {
     grid-template-columns: repeat(6, auto);

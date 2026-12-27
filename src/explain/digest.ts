@@ -1,0 +1,111 @@
+import type { Glance, Plant, Readings, State } from '../engine';
+
+// 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
+// 記録の値だけを比べると、途中の山や、反応度の符号の変わり目を見落とす（1B-02・1RB-01・1RB-05）。
+
+/** 画面に書く桁（0.1）での値を、10 倍した整数。上がった・下がった・同じは、書いた数字どうしで決める（1RB-07） */
+export const written = (value: number): number => Math.sign(value) * Math.round(Math.abs(value) * 10) || 0;
+
+/** ある間の、熱出力（W）と反応度の幅 */
+export interface Band {
+  readonly low: number;
+  readonly high: number;
+  readonly lowReactivity: number;
+  readonly highReactivity: number;
+}
+/** 熱出力の、山の頂上か谷の底 */
+export interface Turn {
+  readonly at: Glance;
+  /** その時刻までと、その時刻からの幅 */
+  readonly before: Band;
+  readonly after: Band;
+}
+export interface Digest {
+  readonly first: Glance;
+  readonly last: Glance;
+  readonly all: Band;
+  readonly top: Turn;
+  readonly bottom: Turn;
+  /** 落ち着いた条件が、続いて当てはまり始めた時刻（刻み）。いま当てはまっていなければ null */
+  readonly calm: number | null;
+}
+
+/** 熱のたまる所。正なら、そこに毎秒たまっていく熱（W）、負なら減っていく熱 */
+export interface Stores {
+  readonly fuel: number;
+  readonly water: number;
+  readonly steamSide: number;
+}
+export const storesOf = ({ power, fuelToWater, waterToSteam, turbine, dump }: Readings): Stores => ({
+  fuel: power - fuelToWater,
+  water: fuelToWater - waterToSteam,
+  steamSide: waterToSteam - turbine - dump,
+});
+
+/** 「落ち着いている」の条件（1B-04・1RB-03、付録 D.1）。反応度の大きさ、熱の出入りの差（W）、続く長さ（秒） */
+const CALM = { reactivity: 0.1e-5, heat: 0.5e6, seconds: 10 } as const;
+/** まだ熱がたまるか減っていると書く大きさ（W）。落ち着いている条件の、裏返し */
+export const NOTABLE_STORE = CALM.heat;
+const isQuiet = (readings: Readings): boolean => Math.abs(readings.reactivity.total) < CALM.reactivity && Object.values(storesOf(readings)).every((rate) => Math.abs(rate) < CALM.heat);
+/** 落ち着いた条件が、十分に長く続いているか */
+export const isCalm = ({ ticksPerSecond }: Plant, { calm, last }: Digest): boolean => calm !== null && last.tick - calm >= CALM.seconds * ticksPerSecond;
+
+const point = ({ power, reactivity: { total } }: Glance): Band => ({ low: power, high: power, lowReactivity: total, highReactivity: total });
+const wider = (a: Band, b: Band): Band => ({
+  low: Math.min(a.low, b.low),
+  high: Math.max(a.high, b.high),
+  lowReactivity: Math.min(a.lowReactivity, b.lowReactivity),
+  highReactivity: Math.max(a.highReactivity, b.highReactivity),
+});
+
+/** 計算の途中を受け取って、要約を作る */
+export interface Digester {
+  /** 区間の初めと、すべての刻みで呼ぶ */
+  tick(now: Glance): void;
+  /** 区間の初め、0.1 秒の目盛り、終わりで呼ぶ */
+  mark(tick: number, readings: Readings): void;
+  /** まだ何も受け取っていなければ null */
+  end(): Digest | null;
+}
+/**
+ * 状態 `from` からの区間の要約を始める。`calm` は、前の記録の要約から引き継ぐ。
+ * 予定の操作が入る区間では引き継がない。何もしていない間だけを数えるため。
+ */
+export function createDigester({ schedule }: Plant, from: State, calm: number | null): Digester {
+  const due = schedule[from.applied];
+  let since = due !== undefined && due.tick <= from.tick ? null : calm;
+  let first: Glance | null = null;
+  let last: Glance | null = null;
+  let all: Band | null = null;
+  let top: Turn | null = null;
+  let bottom: Turn | null = null;
+  const see = (turn: Turn | null, isNew: boolean, now: Glance, here: Band, whole: Band): Turn =>
+    turn === null || isNew ? { at: now, before: whole, after: here } : { at: turn.at, before: turn.before, after: wider(turn.after, here) };
+  return {
+    tick(now) {
+      const here = point(now);
+      first ??= now;
+      last = now;
+      all = all === null ? here : wider(all, here);
+      top = see(top, top !== null && now.power > top.at.power, now, here, all);
+      bottom = see(bottom, bottom !== null && now.power < bottom.at.power, now, here, all);
+    },
+    mark(tick, readings) {
+      since = isQuiet(readings) ? (since ?? tick) : null;
+    },
+    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since })),
+  };
+}
+
+/** 続いた 2 つの要約を、計算し直さずに 1 つにする。`Run` の間の解説で使う */
+export function joinDigests(a: Digest, b: Digest): Digest {
+  const join = (x: Turn, y: Turn, isLater: boolean): Turn => (isLater ? { ...y, before: wider(a.all, y.before) } : { ...x, after: wider(x.after, b.all) });
+  return {
+    first: a.first,
+    last: b.last,
+    all: wider(a.all, b.all),
+    top: join(a.top, b.top, b.top.at.power > a.top.at.power),
+    bottom: join(a.bottom, b.bottom, b.bottom.at.power < a.bottom.at.power),
+    calm: b.calm,
+  };
+}

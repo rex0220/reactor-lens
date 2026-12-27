@@ -1,4 +1,5 @@
-import type { Change, PlantEvent, Session } from '../../engine';
+import type { PlantEvent, Session } from '../../engine';
+import { type Happening, happeningsOf } from '../../explain';
 
 // 残っている記録の、できごとと手の操作の控え（docs/architecture.md 5.8・5.10）。履歴の欄、「直前へ」、波形の印で使う。
 // 履歴は 2 万件になりうるので、描くたびに全部は調べず、増えたぶんだけを足す。
@@ -7,8 +8,6 @@ import type { Change, PlantEvent, Session } from '../../engine';
 export const LANDMARKS = ['scram', 'relief-open', 'range-end'] as const satisfies readonly PlantEvent['kind'][];
 export type Landmark = (typeof LANDMARKS)[number];
 
-/** できごとか、手の操作。`tick` は、起きた時刻（刻み） */
-export type Happening = PlantEvent | { readonly kind: 'control'; readonly tick: number; readonly change: Change };
 export interface Note {
   /** その記録の番号 */
   readonly position: number;
@@ -38,10 +37,7 @@ export function createNotes(session: Session): Notes {
     const added: Note[] = [];
     // いちばん古い記録は、直前の記録が無いので数えない
     for (let position = Math.max(seen, oldest) + 1; position <= latest; position += 1) {
-      const { cause, state, events } = session.record(position);
-      // 手動のスクラムは、スクラムのできごとで足りる。ほかの操作と一緒には入らない（STP-07）
-      if (cause.kind === 'control' && !cause.change.scram) added.push({ position, what: { kind: 'control', tick: state.tick, change: cause.change } });
-      for (const what of events) added.push({ position, what });
+      for (const what of happeningsOf(session.record(position))) added.push({ position, what });
     }
     seen = latest;
     if (added.length > 0) notes = [...notes, ...added];

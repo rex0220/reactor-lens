@@ -1,6 +1,18 @@
+import type { Compared, Pending, Place } from '../explain';
 import type { Text } from './index';
 
 // 英語の文。形は ja.ts と同じ。
+
+const among = (value: string | null): string => (value === null ? '' : ` (${value})`);
+const along = (from: string, to: string): string => (from === to ? to : `${from} → ${to}`);
+/** 「A, B and C」 */
+const series = (list: readonly string[]): string => (list.length < 2 ? list.join() : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+const PLACES = { turbine: 'the turbine', dump: 'the dump valve', fuel: 'the fuel', water: 'the primary water', steamSide: 'the secondary side' } satisfies Record<Place, string>;
+const GOING: Readonly<Record<Place, string>> = { ...PLACES, fuel: 'storage in the fuel', water: 'storage in the primary water', steamSide: 'storage in the secondary side' };
+const COMPARED: Readonly<Record<Compared, string>> = { power: 'thermal power', fuel: 'the fuel', water: 'the primary water' };
+/** 文の中での、反応度の内訳の名前 */
+const inner = (part: string): string => (part === 'Doppler' ? part : `the ${part.toLowerCase()}`);
+const PENDINGS: Record<Pending, string> = { rods: 'the rod position and the reactivity', load: 'the turbine load', flow: 'the primary flow' };
 
 export const en: Text = {
   title: 'Reactor Lens',
@@ -14,6 +26,7 @@ export const en: Text = {
     'pump-stop-1': 'Pump stops',
   },
   pending: 'This panel is not ready yet.',
+  gap: ' ',
   controls: {
     title: 'Controls',
     run: '▶ Run',
@@ -56,6 +69,106 @@ export const en: Text = {
     title: 'What happened',
     working: (time) => `Calculating (${time}).`,
     range: (from, to) => `${from} → ${to}`,
+    major: (event, range) => `${event} (${range})`,
+    headlines: {
+      start: (time) => `Start (${time})`,
+      opened: (time) => `Opened from a shared URL (${time})`,
+      oldest: (time) => `Oldest record kept (${time})`,
+      control: (time) => `Operation at ${time}`,
+    },
+    at: (event, time) => `${event}, at ${time}`,
+    sentence: (list) => `${list.join('; ')}.`,
+    events: (list, others) => `Events: ${list.join('; ')}${others === null ? '' : `; ${others} more before these`}`,
+    ends: {
+      prompt: (value) => `Reactivity reached prompt critical, ${value}. Beyond this, power would jump, and a model that treats the core as one point cannot show that. The calculation ends here.`,
+      boiling: (value) => `The water leaving the core reached its boiling point, ${value}. The primary side is calculated as water only, so it cannot go on once the water boils. The calculation ends here.`,
+      fuel: (value) => `The mean fuel temperature reached the limit set here, ${value}. What happens to the fuel beyond it is not calculated. The calculation ends here.`,
+      pressure: (value) => `The primary pressure reached ${value}, where the safety valves of the pressurizer open. They are not calculated, so the calculation ends here.`,
+      full: (value) => `The steam in the pressurizer shrank to ${value}. The pressure beyond this cannot be found with this model, so the calculation ends here.`,
+      empty: (value) => `The water in the pressurizer shrank to ${value}. The pressure beyond this cannot be found with this model, so the calculation ends here.`,
+    },
+    scram: {
+      manual: 'You scrammed the reactor by hand.',
+      scheduled: 'A scheduled operation scrammed the reactor.',
+      trips: {
+        power: (limit, value) => `Fission power${among(value)} went over ${limit}, and the automatic scram acted.`,
+        'high-pressure': (limit, value) => `The primary pressure${among(value)} went over ${limit}, and the automatic scram acted.`,
+        'low-pressure': (limit, value) => `The primary pressure${among(value)} went under ${limit}, and the automatic scram acted.`,
+        'low-flow': (limit, value) => `The primary flow${among(value)} went under ${limit}, and the automatic scram acted.`,
+      },
+      falling: 'All the control rods have just started to fall.',
+      partly: (share) => `The rods have put in ${share} of their reactivity.`,
+      fallen: 'All the control rods have fallen in.',
+    },
+    relief: ({ opened, closed, isOpen, open, close }) => {
+      if (opened + closed > 2) return `The relief valve opened ${opened} ${opened === 1 ? 'time' : 'times'}. It opens when the pressure reaches ${open} and closes when it falls to ${close}. It is ${isOpen ? 'open' : 'closed'} now.`;
+      if (closed === 0) return `The primary pressure reached ${open} and the relief valve opened. It lets steam out to lower the pressure, and closes at ${close}.`;
+      if (opened === 0) return `The primary pressure fell to ${close} and the relief valve closed.`;
+      return isOpen ? `The relief valve closed at ${close}, but the pressure reached ${open} again and it opened.` : `The primary pressure reached ${open} and the relief valve opened. It closed when the pressure fell to ${close}.`;
+    },
+    idleLoad: 'The turbine is stopped after a scram, so the load has no effect.',
+    pending: (what) => `No time has passed, so ${what.join(' and ')} ${what.length > 1 || what[0] === PENDINGS.rods ? 'have' : 'has'} not changed yet.`,
+    pendings: PENDINGS,
+    autoScram: { on: 'The reactor scrams by itself when a condition is met.', off: 'The reactor does not scram by itself, even when a condition is met.' },
+    heat: {
+      both: (power, share, fission, decay) => `Thermal power is ${power} MW (${share} of rated). Fission gives ${fission} MW and decay heat ${decay} MW.`,
+      decayOnly: (decay, share) => `Fission has almost stopped, but decay heat still gives ${decay} MW (${share} of rated power).`,
+      fissionOnly: (power, share) => `Thermal power is ${power} MW (${share} of rated), all from fission. Decay heat is turned off.`,
+      none: (power) => `Fission has almost stopped, and thermal power is ${power} MW. Decay heat is turned off.`,
+    },
+    cooling: {
+      drives: {
+        pump: (flow) => `The pump keeps the water moving (flow ${flow}).`,
+        coasting: (flow) => `The pump has stopped, but the water is still coasting (flow ${flow}).`,
+        natural: (flow) => `The pump is still off. Warm water rising on its own keeps ${flow} of the rated flow moving (natural circulation).`,
+        faint: () => 'The pump is still off, and the water hardly moves (flow under 0.1%).',
+      },
+      going: (list) => `Heat now goes to ${series(list.map(({ place, heat }) => `${GOING[place]} (${heat})`))}.`,
+      coming: (list) => `Stored heat is coming out of ${series(list.map(({ place, heat }) => `${PLACES[place]} (${heat})`))}.`,
+      none: 'Hardly any heat is moving (under 0.1 MW).',
+    },
+    legs: {
+      sign: ({ way, power: [p, q], reactivity: [a, b] }) => `Reactivity is ${way === 'up' ? 'positive' : 'negative'} (${along(a, b)} pcm), so thermal power ${way === 'up' ? 'rose' : 'fell'} from ${p} to ${q}.`,
+      still: ({ way, power: [p, q], reactivity: [a, b] }) =>
+        `Reactivity is still ${way === 'up' ? 'negative' : 'positive'}, but it ${way === 'up' ? 'rose' : 'fell'} from ${a} to ${b} pcm, so thermal power ${way === 'up' ? 'rose' : 'fell'} from ${p} to ${q}.`,
+      through: ({ way, power: [p, q], reactivity: [a, b] }) => `Reactivity ${way === 'up' ? 'rose' : 'fell'} from ${a} to ${b} pcm, so thermal power ${way === 'up' ? 'rose' : 'fell'} from ${p} to ${q}.`,
+      same: ({ power: [, q], reactivity: [a, b] }) => `Thermal power stays at ${q}. Reactivity: ${along(a, b)} pcm.`,
+      facts: ({ power: [p, q], reactivity: [a, b] }) => `Thermal power was ${p} at first and ${q} at the end. Reactivity: ${along(a, b)} pcm.`,
+    },
+    extreme: {
+      peak: (time, power) => `On the way (${time}), thermal power peaked at ${power}.`,
+      trough: (time, power) => `On the way (${time}), thermal power dipped to ${power}.`,
+    },
+    before: (told) => `Before that: ${told}`,
+    after: (told) => `After that: ${told}`,
+    mover: (isUp, part, change) => `What ${isUp ? 'raised' : 'lowered'} reactivity was mainly ${inner(part)} (${change}).`,
+    causes: {
+      rods: (from, to) => `The rods moved from ${from} to ${to}.`,
+      doppler: (from, to, isUp) => `The fuel ${isUp ? 'warmed' : 'cooled'} from ${from} to ${to}.`,
+      moderator: (from, to, isUp) => `The primary water ${isUp ? 'warmed' : 'cooled'} from ${from} to ${to}.`,
+    },
+    calm: {
+      main: (power, reactivity) => `The reactor is steady. Thermal power is ${power} and reactivity is ${reactivity} pcm.`,
+      balance: (power, turbine) => `The heat made, ${power} MW, balances the heat the turbine uses, ${turbine} MW.`,
+      balanceWithDump: (power, turbine, dump) => `The heat made, ${power} MW, balances the heat going out (turbine ${turbine} MW, dump valve ${dump} MW).`,
+      split: (electric, waste) => `Of that, ${electric} MW becomes electricity and ${waste} MW is waste heat.`,
+    },
+    since: {
+      lessons: {
+        rods: (power) => `The rods have moved, but the load is the same, so thermal power is ${power}, the same as at the start. What changed is the temperature.`,
+        load: () => 'The rods have not moved, but thermal power followed the load.',
+      },
+      main: (list) => `Since the start, ${series(list.map(([key, from, to]) => `${COMPARED[key]} went from ${from} to ${to}`))}.`,
+      parts: (list) => `Reactivity cancels out: ${list.map(([part, value]) => `${part} ${value}`).join(', ')} pcm.`,
+    },
+    unsettled: {
+      filling: (place, rate) => `It is not steady yet. Heat is building up in ${place} at ${rate} MJ per second.`,
+      emptying: (place, rate) => `It is not steady yet. The heat stored in ${place} is falling at ${rate} MJ per second.`,
+    },
+    places: { fuel: PLACES.fuel, water: PLACES.water, steamSide: PLACES.steamSide },
+    standing: (power, reactivity) => `Thermal power is ${power} and reactivity is ${reactivity} pcm.`,
+    planned: (time, change) => `A scheduled operation comes at ${time} (${change}).`,
+    guide: (step, run) => `Press “${step}” to go one section at a time, or “${run}” to keep going.`,
   },
   events: {
     scheduled: (change) => `Scheduled operation: ${change}`,

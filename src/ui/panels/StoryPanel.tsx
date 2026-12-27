@@ -1,27 +1,25 @@
-import { eventText, stopText, type Text } from '../../text';
+import { stopText, tellStory, type Text } from '../../text';
 import { clock } from '../../text/format';
-import type { Player } from '../model/player';
+import type { PlayerHandle } from '../hooks/use-player';
 import { Panel } from './Panel';
 
-/** 解説（UI-05）。いまは、区間の時刻と、起きたことだけを出す。文は、実装の 4 で作る（5.15）。 */
-export function StoryPanel({ player, text }: { readonly player: Player; readonly text: Text }) {
+type StoryPanelProps = Pick<PlayerHandle, 'player' | 'teller'> & { readonly text: Text };
+
+/** 解説（UI-05）。何を書くかは src/explain/、いつ書き換えるかは model/teller.ts が決める。 */
+export function StoryPanel({ player: { plant, stop, working }, teller: { story }, text }: StoryPanelProps) {
   const { story: t } = text;
-  const { record, oldest, plant, stop, working } = player;
-  const timeOf = (tick: number): string => clock(tick / plant.ticksPerSecond, text.time);
-  const now = timeOf(record.state.tick);
-  const heading = record.cause.kind === 'section' && record.position > oldest ? t.range(timeOf(player.recordAt(record.position - 1).state.tick), now) : now;
+  const { headline, topics, events } = tellStory(story, text);
   // 止まったわけだけを、読み上げで知らせる。ほかまで知らせると、動いている間、読み上げが続く
   const reason = stop === null ? null : stopText(stop, text);
   return (
-    <Panel title={t.title} heading={heading} isStrong area="story" scrolls>
+    <Panel title={t.title} heading={headline} isStrong area="story" scrolls>
       <div className="text-[0.8125rem] leading-[1.45]">
         <div role="status">{reason === null ? null : <p className="font-semibold text-changed">{reason}</p>}</div>
-        {working === null ? null : <p className="text-here">{t.working(timeOf(working.tick))}</p>}
-        {record.events.map((event, i) => (
-          <p key={i}>
-            <span className="text-muted">{timeOf(event.tick)}</span> {eventText(event, text)}
-          </p>
+        {working === null ? null : <p className="text-here">{t.working(clock(working.tick / plant.ticksPerSecond, text.time))}</p>}
+        {topics.map((topic, i) => (
+          <p key={i}>{topic}</p>
         ))}
+        {events === null ? null : <p className="text-muted">{events}</p>}
       </div>
     </Panel>
   );

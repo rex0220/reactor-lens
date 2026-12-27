@@ -1,4 +1,6 @@
 import { type Change, type Computation, createSession, type HistoryRecord, isMajor, type Plant, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
+import type { Digest } from '../../explain';
+import { createDigests } from './digests';
 import { createNotes, type Landmark, type Note } from './landmarks';
 import { createLines, type Line, type Point, pointOf } from './line';
 
@@ -76,6 +78,8 @@ export interface Player {
   lineOf(record: HistoryRecord): Line;
   /** 波形に描く、その状態の値 */
   pointOf(state: State): Point;
+  /** 区間の記録の要約（5.9）。ほかの記録では null */
+  digestOf(record: HistoryRecord): Digest | null;
   /** 「直前へ」で移る記録の番号。無ければ null（UI-09） */
   before(kind: Landmark): number | null;
 
@@ -132,6 +136,7 @@ interface Task {
 export function createPlayer(plant: Plant, options: SessionOptions = {}): Player {
   const session = createSession(plant, options);
   const lines = createLines(plant);
+  const digests = createDigests(plant, () => session.current);
   const notes = createNotes(session);
   const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
   let motion: Motion = 'still';
@@ -159,11 +164,20 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     const state = leg !== null && isAnimated ? stateIn(leg, spent) : last;
     if (shown.state !== state || shown.position !== position) shown = { state, position };
   };
+  /** 計算の途中で受け取ったものから、波形の線と、区間の要約を作る */
+  const watch = (state: State): void => {
+    lines.add(state);
+    digests.mark(state);
+  };
+  const drop = (): void => {
+    lines.drop();
+    digests.drop();
+  };
   /** 動きも計算も打ち切り、いまの記録を見せる */
   const settle = (): void => {
     task?.computation.interrupt();
     task = null;
-    lines.drop();
+    drop();
     motion = 'still';
     leg = null;
     [spent, carry] = [0, 0];
@@ -189,9 +203,12 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       const before = session.current;
       const end = computation.next(chunk);
       // 1 回の `next()` は、区間の終わりを越えない。記録が替わっていれば、1 区間を計算し終えたか、過去の記録をたどった
-      if (session.current !== before) lines.attach(session.current, session.oldest);
+      if (session.current !== before) {
+        lines.attach(session.current, session.oldest);
+        digests.attach(session.current, session.oldest);
+      }
       if (end !== null) {
-        lines.drop();
+        drop();
         task = null;
         stop = end.kind === 'done' ? null : end;
         forgetRod();
@@ -216,9 +233,9 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     };
     const onState = (state: State): void => {
       states.push(state);
-      lines.add(state);
+      watch(state);
     };
-    return { computation: session.startStep(sectionLength, { onState }), states, finish };
+    return { computation: session.startStep(sectionLength, { onTick: digests.tick, onState }), states, finish };
   };
 
   /** `Run` の次の 1 件。まだ計算の途中なら false */
@@ -347,6 +364,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     },
     lineOf: lines.of,
     pointOf: (state) => pointOf(plant, state),
+    digestOf: digests.of,
     before: notes.before,
 
     run() {
@@ -362,7 +380,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       look();
     },
     nextEvent() {
-      if (begin()) work({ computation: session.startNextEvent({ onState: lines.add }), states: [], finish: () => undefined });
+      if (begin()) work({ computation: session.startNextEvent({ onTick: digests.tick, onState: watch }), states: [], finish: () => undefined });
     },
     seek(position) {
       if (!begin()) return;

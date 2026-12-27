@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 const folder = (name: string): string => fileURLToPath(new URL(`../src/${name}`, import.meta.url));
 const ENGINE = folder('engine');
 const SAMPLES = folder('samples');
+const EXPLAIN = folder('explain');
 const SHARE = folder('share');
 const TEXT = folder('text');
 const MODEL = folder('ui/model');
@@ -64,13 +65,14 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
   });
 });
 
-describe('実験・見え方・文・画面のモデルの境界（設計書 5.2）', () => {
+describe('実験・解説・見え方・文・画面のモデルの境界（設計書 5.2）', () => {
   /** 読み込んでよいフォルダー。どれも、React と DOM と時計を使わない */
   const ALLOWED = [
     [SAMPLES, [ENGINE, SAMPLES]],
+    [EXPLAIN, [ENGINE, EXPLAIN]],
     [SHARE, [ENGINE, SAMPLES, SHARE]],
-    [TEXT, [ENGINE, SAMPLES, SHARE, TEXT]],
-    [MODEL, [ENGINE, SAMPLES, SHARE, MODEL]],
+    [TEXT, [ENGINE, SAMPLES, EXPLAIN, SHARE, TEXT]],
+    [MODEL, [ENGINE, SAMPLES, EXPLAIN, SHARE, MODEL]],
   ] as const;
   const roots = [ENGINE, ...ALLOWED.map(([root]) => root)];
 

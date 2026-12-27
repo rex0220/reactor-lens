@@ -1,9 +1,20 @@
 import type { RangeEnd, ScramReason, SectionLength } from '../engine';
+import type { Compared, Drive, Part, Pending, Place, Reason } from '../explain';
 import type { SampleId } from '../samples';
 import type { Figure, Span, Tab, Wave } from '../share/look';
+import type { DestinationWords, LegWords, ReliefWords } from './story';
 
 // 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
+
+/** 名前の後に添える、そのときの値 */
+const among = (value: string | null): string => (value === null ? '' : `（${value}）`);
+/** 前と後。同じ数字なら、1 つだけ書く */
+const along = (from: string, to: string): string => (from === to ? to : `${from} → ${to}`);
+/** 熱の行き先と、たまる所 */
+const PLACES = { turbine: 'タービン', dump: '2 次系の弁', fuel: '燃料', water: '1 次系の水', steamSide: '2 次側' } satisfies Record<Place, string>;
+const GOING: Readonly<Record<Place, string>> = { turbine: 'タービン', dump: '2 次系の弁', fuel: '燃料にたまる', water: '1 次系の水にたまる', steamSide: '2 次側にたまる' };
+const COMPARED: Readonly<Record<Compared, string>> = { power: '熱出力', fuel: '燃料', water: '1 次系の水' };
 
 export const ja = {
   title: 'Reactor Lens',
@@ -18,6 +29,8 @@ export const ja = {
   } satisfies Record<SampleId, string>,
   /** まだ作っていない欄に出す文。Phase 1 の実装が終われば無くなる */
   pending: 'この欄は、まだ作っていません。',
+  /** 続けて書く文の間 */
+  gap: '',
   controls: {
     title: '操作',
     run: '▶ Run',
@@ -63,6 +76,108 @@ export const ja = {
     title: '解説',
     working: (time: string) => `計算しています（${time}）。`,
     range: (from: string, to: string) => `${from} → ${to}`,
+    major: (event: string, range: string) => `${event}（${range}）`,
+    headlines: {
+      start: (time: string) => `始まり（${time}）`,
+      opened: (time: string) => `共有 URL で開いた状態（${time}）`,
+      oldest: (time: string) => `残っている、いちばん古い記録（${time}）`,
+      control: (time: string) => `${time}で操作`,
+    },
+    at: (event: string, time: string) => `${time}に${event}`,
+    /** 並べて、1 つの文にする */
+    sentence: (list: readonly string[]) => `${list.join('、')}。`,
+    events: (list: readonly string[], others: string | null) => `できごと: ${list.join('、')}${others === null ? '' : `、その前に ${others} 件`}`,
+    ends: {
+      prompt: (value: string) => `反応度が、即発臨界の ${value} に届きました。その先の出力の跳ね上がりは、炉心を 1 点とみなすこの計算では見せられないので、ここで終わります。`,
+      boiling: (value: string) => `炉心の出口の水が、沸点の ${value} に届きました。1 次系は水だけとして計算しているので、沸いた後は計算できず、ここで終わります。`,
+      fuel: (value: string) => `燃料の平均の温度が、上限に決めた ${value} に届きました。その先の燃料の様子は計算しないので、ここで終わります。`,
+      pressure: (value: string) => `1 次系の圧力が、加圧器の安全弁が開く ${value} に届きました。安全弁の働きは計算していないので、ここで終わります。`,
+      full: (value: string) => `加圧器の蒸気が、残り ${value} まで減りました。その先の圧力は、この計算では求められないので、ここで終わります。`,
+      empty: (value: string) => `加圧器の水が、残り ${value} まで減りました。その先の圧力は、この計算では求められないので、ここで終わります。`,
+    } satisfies Record<RangeEnd, (value: string) => string>,
+    scram: {
+      manual: '手動でスクラムしました。',
+      scheduled: '予定の操作で、スクラムしました。',
+      /** `value` は、そのときの値。条件と同じ数字なら null */
+      trips: {
+        power: (limit: string, value: string | null) => `核分裂の出力${among(value)}が ${limit} を超えたので、自動スクラムが働きました。`,
+        'high-pressure': (limit: string, value: string | null) => `1 次系の圧力${among(value)}が ${limit} を超えたので、自動スクラムが働きました。`,
+        'low-pressure': (limit: string, value: string | null) => `1 次系の圧力${among(value)}が ${limit} を下回ったので、自動スクラムが働きました。`,
+        'low-flow': (limit: string, value: string | null) => `1 次系の流量${among(value)}が ${limit} を下回ったので、自動スクラムが働きました。`,
+      } satisfies Record<Exclude<ScramReason, 'manual'>, (limit: string, value: string | null) => string>,
+      falling: '全部の制御棒が落ち始めたところです。',
+      partly: (share: string) => `制御棒は、反応度の効き目で ${share} まで入りました。`,
+      fallen: '全部の制御棒が落ち切りました。',
+    },
+    relief: ({ opened, closed, isOpen, open, close }: ReliefWords) => {
+      if (opened + closed > 2) return `逃がし弁が ${opened} 回開きました。圧力が ${open} に届くと開き、${close} まで下がると閉じます。いまは${isOpen ? '開いて' : '閉じて'}います。`;
+      if (closed === 0) return `1 次系の圧力が ${open} に届いて、逃がし弁が開きました。蒸気を逃がして圧力を下げ、${close} で閉じます。`;
+      if (opened === 0) return `1 次系の圧力が ${close} まで下がって、逃がし弁が閉じました。`;
+      return isOpen ? `逃がし弁は ${close} で閉じましたが、圧力がまた ${open} に届いて開きました。` : `1 次系の圧力が ${open} に届いて逃がし弁が開き、${close} まで下がって閉じました。`;
+    },
+    idleLoad: 'スクラムの後はタービンが止まっているので、負荷は効きません。',
+    pending: (what: readonly string[]) => `時間は進んでいないので、${what.join('と、')}は、まだ変わっていません。`,
+    pendings: { rods: '棒の位置と反応度', load: 'タービンの負荷', flow: '1 次系の流量' } satisfies Record<Pending, string>,
+    autoScram: { on: '条件を超えたら、自動でスクラムします。', off: '条件を超えても、自動ではスクラムしません。' },
+    heat: {
+      both: (power: string, share: string, fission: string, decay: string) => `熱出力は ${power} MW（定格の ${share}）です。内訳は、核分裂が ${fission} MW、崩壊熱が ${decay} MW です。`,
+      decayOnly: (decay: string, share: string) => `核分裂はほぼ止まっていますが、崩壊熱が ${decay} MW（定格の ${share}）出続けています。`,
+      fissionOnly: (power: string, share: string) => `熱出力は ${power} MW（定格の ${share}）で、すべて核分裂の熱です。崩壊熱は、無しにしてあります。`,
+      none: (power: string) => `核分裂はほぼ止まり、熱出力は ${power} MW です。崩壊熱は、無しにしてあります。`,
+    },
+    cooling: {
+      drives: {
+        pump: (flow: string) => `ポンプが、水を回し続けています（流量 ${flow}）。`,
+        coasting: (flow: string) => `ポンプは止まりましたが、水はまだ勢いで流れています（流量 ${flow}）。`,
+        natural: (flow: string) => `ポンプは止まったままです。温まった水が浮く力で、定格の ${flow} の流れが続いています（自然循環）。`,
+        faint: () => 'ポンプは止まったままで、水はほとんど流れていません（流量 0.1% 未満）。',
+      } satisfies Record<Drive, (flow: string) => string>,
+      going: (list: readonly DestinationWords[]) => `いまの熱の行き先は、${list.map(({ place, heat }) => `${GOING[place]} ${heat}`).join('、')} です。`,
+      coming: (list: readonly DestinationWords[]) => `${list.map(({ place, heat }) => `${PLACES[place]}にたまっていた熱が ${heat}`).join('、')} 出ています。`,
+      none: '熱の動きは、ごくわずか（0.1 MW 未満）です。',
+    },
+    legs: {
+      sign: ({ way, power: [p, q], reactivity: [a, b] }: LegWords) => `反応度が${way === 'up' ? '正' : '負'}（${along(a, b)} pcm）なので、熱出力は ${p} から ${q} に${way === 'up' ? '上' : '下'}がりました。`,
+      still: ({ way, power: [p, q], reactivity: [a, b] }: LegWords) =>
+        `反応度はまだ${way === 'up' ? '負' : '正'}ですが、${a} から ${b} pcm に${way === 'up' ? '増えた' : '減った'}ので、熱出力は ${p} から ${q} に${way === 'up' ? '上' : '下'}がりました。`,
+      through: ({ way, power: [p, q], reactivity: [a, b] }: LegWords) => `反応度が ${a} から ${b} pcm に${way === 'up' ? '増えた' : '減った'}ので、熱出力は ${p} から ${q} に${way === 'up' ? '上' : '下'}がりました。`,
+      same: ({ power: [, q], reactivity: [a, b] }: LegWords) => `熱出力は ${q} のままです。反応度は ${along(a, b)} pcm です。`,
+      facts: ({ power: [p, q], reactivity: [a, b] }: LegWords) => `熱出力は、初めが ${p}、終わりが ${q} です。反応度は ${along(a, b)} pcm です。`,
+    } satisfies Record<Reason, (words: LegWords) => string>,
+    extreme: {
+      peak: (time: string, power: string) => `途中（${time}）で、熱出力は最大の ${power} になりました。`,
+      trough: (time: string, power: string) => `途中（${time}）で、熱出力は最小の ${power} になりました。`,
+    },
+    before: (told: string) => `そこまでは、${told}`,
+    after: (told: string) => `その後は、${told}`,
+    mover: (isUp: boolean, part: string, change: string) => `反応度を${isUp ? '増やした' : '減らした'}のは、主に${part}（${change}）です。`,
+    causes: {
+      rods: (from: string, to: string) => `制御棒が ${from} から ${to} に動きました。`,
+      doppler: (from: string, to: string, isUp: boolean) => `燃料が ${from} から ${to} に${isUp ? '温まり' : '冷え'}ました。`,
+      moderator: (from: string, to: string, isUp: boolean) => `1 次系の水が ${from} から ${to} に${isUp ? '温まり' : '冷え'}ました。`,
+    } satisfies Record<Part, (from: string, to: string, isUp: boolean) => string>,
+    calm: {
+      main: (power: string, reactivity: string) => `落ち着いています。熱出力は ${power}、反応度は ${reactivity} pcm です。`,
+      balance: (power: string, turbine: string) => `出る熱の ${power} MW と、タービンが使う熱の ${turbine} MW が、釣り合っています。`,
+      balanceWithDump: (power: string, turbine: string, dump: string) => `出る熱の ${power} MW と、出ていく熱（タービン ${turbine} MW、2 次系の弁 ${dump} MW）が、釣り合っています。`,
+      split: (electric: string, waste: string) => `そのうち ${electric} MW が電気に、${waste} MW が捨てる熱になります。`,
+    },
+    since: {
+      lessons: {
+        rods: (power: string) => `制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ ${power} です。変わったのは温度です。`,
+        load: () => '制御棒は動かしていませんが、負荷に合わせて、熱出力が変わりました。',
+      },
+      main: (list: readonly (readonly [key: Compared, from: string, to: string])[]) => `始めと比べて、${list.map(([key, from, to]) => `${COMPARED[key]}は ${from} から ${to}`).join('、')} に変わりました。`,
+      parts: (list: readonly (readonly [part: string, value: string])[]) => `反応度は、${list.map(([part, value]) => `${part} ${value}`).join('、')} pcm が打ち消し合っています。`,
+    },
+    unsettled: {
+      filling: (place: string, rate: string) => `まだ落ち着いていません。${place}に、毎秒 ${rate} MJ の熱がたまっています。`,
+      emptying: (place: string, rate: string) => `まだ落ち着いていません。${place}にたまっていた熱が、毎秒 ${rate} MJ ずつ減っています。`,
+    },
+    places: { fuel: PLACES.fuel, water: PLACES.water, steamSide: PLACES.steamSide },
+    standing: (power: string, reactivity: string) => `熱出力は ${power}、反応度は ${reactivity} pcm です。`,
+    planned: (time: string, change: string) => `${time}に、予定の操作が入ります（${change}）。`,
+    guide: (step: string, run: string) => `「${step}」で 1 区間ずつ、「${run}」で続けて進みます。`,
   },
   events: {
     scheduled: (change: string) => `予定の操作: ${change}`,

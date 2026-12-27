@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
+import type { Happening } from '../../explain';
 import type { Span, Wave } from '../../share/look';
 import type { Text } from '../../text';
 import { fixed, shortClock } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
 import type { Size } from '../hooks/use-size';
-import type { Happening, Note } from '../model/landmarks';
+import type { Note } from '../model/landmarks';
 import type { Point, Quantity } from '../model/line';
 import { currentOf, digitsFor, labelsFor, pastOf, pathOf, rangeOf, ticksOf, timesIn, visibleOf } from '../model/plot';
 import { Chart, fontFor, middle, widthOf } from './chart';

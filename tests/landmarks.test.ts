@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, createSession, type PlantEvent, type Session } from '../src/engine';
 import { SAMPLES } from '../src/samples';
-import { createNotes, type Happening, LANDMARKS, type Notes } from '../src/ui/model/landmarks';
+import type { Happening } from '../src/explain';
+import { createNotes, LANDMARKS, type Notes } from '../src/ui/model/landmarks';
 import { changed, plantOf, randomNumbers } from './helpers';
 
 // できごとと手の操作の控え（UI-08・UI-09。設計書 5.8・5.10）。控えを、毎回すべての記録を調べた結果と比べる。
