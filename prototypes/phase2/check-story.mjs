@@ -1,26 +1,63 @@
-// 解説の条件（設計書 6.9）。続いた区間に分け、「打ち消した」と「落ち着いている」が、値のとおりかを数える。使い方: … check-story.mjs 実験 1 件の長さ（秒）
+// 解説の条件（設計書 6.9）。続いた区間に分け、書く文が、値のとおりかを数える。
+// 使い方: … check-story.mjs pit|load|boron 1 件の長さ（秒） / … check-story.mjs random 種 秒数 / … check-story.mjs back 1 件の長さ（秒）
 import { SAMPLES } from './check-samples.mjs';
-import { celsius, HOUR, inspect, partsOf, plantOf, run, slowOf } from './model.mjs';
-const [kind, length] = [process.argv[2], Number(process.argv[3])];
-const { boron, act, end } = SAMPLES[kind], plant = plantOf(() => {}, 10), slow = slowOf(plant, boron), { heat } = plant;
-const w = (v) => Math.round(v * 10) / 10, rows = [];
-let first = null, band = [9, 0], calm = 0, last = null;
-run(plant, slow, [[10, act]], end, 0.1, (s) => {
-  const r = inspect(plant, s), p = partsOf(plant, slow, s), power = r.power / 3e7, now = { t: s.tick / 10, power, p, water: celsius(s.water), xenon: s.xenon };
-  const stores = [r.power - r.fuelToWater, r.fuelToWater - r.waterToSteam, r.waterToSteam - r.turbine - r.dump];
-  // 製品と同じ、落ち着いた条件（反応度 0.1 pcm 未満、熱の差 0.5 MW 未満が 10 秒）
-  calm = Math.abs(p.total) < 0.1 && stores.every((x) => Math.abs(x) < 5e5) ? calm + 0.1 : 0;
-  band = [Math.min(band[0], power), Math.max(band[1], power)]; first ??= now;
-  if (s.tick % (length * 10) === 0 && s.tick > 0) {
-    const d = Object.fromEntries(Object.keys(p).map((k) => [k, p[k] - first.p[k]])), slowMove = d.xenon + d.boron, rate = (d.xenon / (now.t - first.t)) * HOUR;
-    const isOffset = !s.scram && band[1] - band[0] < 0.2 && Math.abs(slowMove) >= 1 && [first.p.total, p.total].every((x) => Math.abs(x) < 0.1), isCalm = calm >= 10 && w(first.power) === w(power);
-    // 足す条件: キセノンが 1 時間に 1 pcm も動かず、ヨウ素が核分裂の出力と 0.005 まで合い、ホウ素が目標に着いている
-    const isSettled = isCalm && Math.abs(rate) < 1 && Math.abs(s.iodine - s.neutron) < 0.005 && s.boron === s.boronGoal;
-    rows.push({ t: now.t, isOffset, isCalm, isSettled, rate, slowMove, others: d.rods + d.doppler + d.moderator, water: [first.water, now.water], power: [first.power, power], total: [first.p.total, p.total] });
+import { celsius, goal, HOUR, inspect, partsOf, plantOf, run, scram, set, slowOf } from './model.mjs';
+/** 書いた桁（0.1）の数字 */
+const w = (v) => Number(v.toFixed(1)), same = (a, b) => w(a) === w(b);
+/** いまの、キセノンの反応度の速さ（pcm/時）。増減の 4 つの内訳の和から（2B-02） */
+export const rateOf = (slow, s) => { const loss = slow.lamX + slow.burn * s.neutron, made = slow.gain * (slow.shareI * s.iodine + (1 - slow.shareI) * s.neutron); return -(made - loss * s.xenon) * slow.worth * 1e5 * HOUR; };
+
+/** 1 刻みごとに見て、`isEnd` が真の刻みで、1 件の区間にまとめる */
+function teller(plant, slow, isEnd, { told, moved }) {
+  let first = null, band = [9, 0], calm = 0, after = null;
+  return { act: () => { calm = 0; after = null; }, see(s) {
+    const r = inspect(plant, s), p = partsOf(plant, slow, s), power = (r.power / plant.rated.power) * 100;
+    const stores = [r.power - r.fuelToWater, r.fuelToWater - r.waterToSteam, r.waterToSteam - r.turbine - r.dump];
+    calm = Math.abs(p.total) < 0.1 && stores.every((x) => Math.abs(x) < 5e5) ? calm + 1 / plant.ticksPerSecond : 0;
+    const now = { t: s.tick / plant.ticksPerSecond, s, p, power, fission: (r.power - r.decayPower) / 1e6, water: celsius(s.water), dropped: r.dropped };
+    if (after !== null && now.t >= after.t + 600) { moved((now.water - after.water) * 6, plant); after = null; }
+    first ??= now; band = [Math.min(band[0], power), Math.max(band[1], power)];
+    if (!isEnd(s) || now.t === first.t) return;
+    const d = Object.fromEntries(Object.keys(p).map((k) => [k, p[k] - first.p[k]])), hours = (now.t - first.t) / HOUR, live = rateOf(slow, s);
+    const isFlat = same(first.power, power) && w(band[0]) >= Math.min(w(first.power), w(power)) && w(band[1]) <= Math.max(w(first.power), w(power));
+    const isOffset = !s.scram && band[1] - band[0] < 0.2 && Math.abs(d.xenon) >= 1 && [first.p.total, p.total].every((x) => Math.abs(x) < 0.1) && same(first.p.rods, p.rods) && same(first.p.boron, p.boron);
+    const isSettled = !s.scram && isFlat && calm >= 10 && Math.abs(live) < 1 && Math.abs(live) < 0.1 * Math.abs(plant.reactivity.doppler + plant.reactivity.moderator) * 1e5 && Math.abs(s.iodine - s.neutron) < 0.005 && s.boron === s.boronGoal;
+    const isBack = Boolean(s.scram) && now.dropped >= 1 && (p.total > 0 || (now.fission >= 3 && p.total >= -10));
+    told({ first, now, d, hours, live, band, isFlat, isOffset, isSettled, isBack, hasXenon: Math.abs(d.xenon) >= 1, isSpeed: Math.abs(d.xenon) < 1 && Math.abs(live) >= 1 });
+    if (isSettled) after ??= now;
     first = now; band = [9e9, 0];
+  } };
+}
+/** 数えるもの */
+function counter() {
+  const c = { 区間: 0, 打ち消し合い: 0, うち同じ桁でない: 0, 残りの最大: 0, ドップラーと減速材の向きが逆: 0, キセノンの速さ: 0, 区間と今の向きが逆: 0, 落ち着いている: 0, 初め: null, 水の動きの最大: 0, 臨界に戻った: 0, うち正になっただけ: 0, 正だが核分裂は減った: 0, 戻った後に負: 0, 戻っていないのに核分裂が残る: 0 };
+  const top = (key, v) => { if (Math.abs(v) > c[key]) c[key] = Math.abs(v); };
+  return { c, moved: (v) => top('水の動きの最大', v), told(r) {
+    const { now, first, d } = r; c.区間 += 1;
+    if (r.isOffset) { c.打ち消し合い += 1; if (!r.isFlat) c.うち同じ桁でない += 1; top('残りの最大', d.xenon + d.doppler + d.moderator); if (w(d.doppler) * w(d.moderator) < 0) c.ドップラーと減速材の向きが逆 += 1; }
+    if (r.isSpeed) c.キセノンの速さ += 1;
+    if (r.hasXenon && Math.abs(r.live) >= 1 && Math.sign(d.xenon) !== Math.sign(r.live)) c.区間と今の向きが逆 += 1;
+    if (r.isSettled) { c.落ち着いている += 1; if (now.t > 60) c.初め ??= now.t; }
+    if (r.isBack) { c.臨界に戻った += 1; if (now.fission < 3) { c.うち正になっただけ += 1; if (now.s.neutron < first.s.neutron) c.正だが核分裂は減った += 1; } if (now.p.total < 0) c.戻った後に負 += 1; }
+    else if (now.s.scram && now.dropped >= 1 && now.t - now.s.scram.tick / 10 > 1800 && now.fission >= 3) c.戻っていないのに核分裂が残る += 1;
+  } };
+}
+if (process.argv[1].endsWith('check-story.mjs')) {
+  const [kind, a, b] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])], { c, ...sink } = counter();
+  if (kind === 'random') {
+    let seed = a * 7919; const R = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = (list) => list[Math.floor(R() * list.length)], until = Date.now() + b * 1000;
+    while (Date.now() < until) {
+      const plant = plantOf((j) => { j.core.doppler = pick([-2.5, -2.5, 0, -5, -R() * 5]); j.core.moderator = pick([-20, -20, 0, -40, -R() * 40]); j.core.decayHeat = R() < 0.8; j.start.autoScram = R() < 0.6; j.start.power = pick([100, 100, 50, 10]); }, 10);
+      const slow = slowOf(plant, pick([10, 800, 800, 2000])), acts = []; let t = 1, length = 10;
+      const near = () => Math.max(1, Math.min(2000, Math.round(slow.boron + (R() - 0.5) * 12)));
+      const one = teller(plant, slow, (s) => s.tick % (length * 10) === 0, { moved: sink.moved, told: (r) => { sink.told(r); length = pick([1, 60, 600, 600, 3600, 3600]); } });
+      for (let i = 0; i < 6; i += 1) { const act = pick([() => goal(near()), () => goal(near()), () => goal(pick([1, 500, 2000])), () => set({ load: pick([0.5, 0.9, 0.98, 1, 1.05]) }), () => set({ rod: pick([0.18, 0.19, 0.2, 0.21, 0.3]) }), () => set({ pump: R() < 0.6 }), () => scram])(); acts.push([t, (s) => { one.act(); return act(s); }]); t += pick([60, 600, HOUR, 3 * HOUR, 6 * HOUR]); }
+      run(plant, slow, acts, t + 20 * HOUR, 0, one.see);
+    }
+  } else {
+    const back = kind === 'back', { boron, act, end } = back ? { boron: 800, act: scram, end: 40 * HOUR } : SAMPLES[kind], plant = plantOf(() => {}, 10), slow = slowOf(plant, boron), one = teller(plant, slow, (s) => s.tick % (a * 10) === 0, sink);
+    const wrap = (f) => (s) => { one.act(); return f(s); };
+    run(plant, slow, [[10, wrap(act)], ...(back ? [[20, wrap(goal(1))]] : [])], end, 0, one.see);
   }
-  last = now;
-});
-const offsets = rows.filter((r) => r.isOffset), calms = rows.filter((r) => r.isCalm), settled = rows.filter((r) => r.isSettled), max = (list) => (list.length ? list.reduce((a, b) => Math.max(a, Math.abs(b)), 0).toFixed(3) : '-');
-console.log(kind, `${length} 秒ずつ ${rows.length} 区間: 打ち消した ${offsets.length}（残り 最大 ${max(offsets.map((r) => r.slowMove + r.others))} pcm、合計 最大 ${max(offsets.flatMap((r) => r.total))} pcm、向きが同じ ${offsets.filter((r) => Math.sign(r.slowMove) === Math.sign(r.others)).length}）、いまの条件で落ち着いている ${calms.length}、そのうちキセノンが 1 時間に 1 pcm 以上 ${calms.filter((r) => Math.abs(r.rate) >= 1).length}（水の動き 最大 ${max(calms.map((r) => ((r.water[1] - r.water[0]) / length) * HOUR))} ℃/時間）。条件を足すと ${settled.length}（水の動き 最大 ${max(settled.map((r) => ((r.water[1] - r.water[0]) / length) * HOUR))} ℃/時間、初めは ${settled.find((r) => r.t > 60)?.t ?? '-'} 秒）`);
-if (length === 3600 && kind === 'load') for (const r of rows.slice(0, 14)) console.log(`  ${r.t / HOUR} h: ${r.isOffset ? '打ち消した' : r.isCalm ? '落ち着いている' : '-'} 出力 ${r.power.map((x) => x.toFixed(1)).join(' → ')} 水 ${r.water.map((x) => x.toFixed(1)).join(' → ')} キセノン ${r.slowMove.toFixed(1)} ほか ${r.others.toFixed(1)}`);
+  console.log(process.argv.slice(2).join(' '), JSON.stringify(c, (_, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toFixed(3)) : v)));
+}
