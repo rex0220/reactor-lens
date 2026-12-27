@@ -3,8 +3,8 @@ import type { Glance, Plant, Readings, State } from '../engine';
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
 // 記録の値だけを比べると、途中の山や、反応度の符号の変わり目を見落とす（1B-02・1RB-01・1RB-05）。
 
-/** 画面に書く桁（0.1）での値を、10 倍した整数。上がった・下がった・同じは、書いた数字どうしで決める（1RB-07） */
-export const written = (value: number): number => Math.sign(value) * Math.round(Math.abs(value) * 10) || 0;
+/** 画面に書く桁（0.1）での値を、10 倍した整数。上がった・下がった・同じは、書いた数字どうしで決める（1RB-07）。丸め方は、書くとき（src/text/format.ts の `fixed`）と同じ */
+export const written = (value: number): number => Math.round(Number(value.toFixed(1)) * 10) || 0;
 
 /** ある間の、熱出力（W）と反応度の幅 */
 export interface Band {

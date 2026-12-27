@@ -65,6 +65,11 @@ function check(player: Player, position: number): void {
 }
 
 describe('波形に残す点（UI-06、AD-25）', () => {
+  it('許すずれは、設計書 5.8 の表のとおり（1C-07）', () => {
+    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa。中は、比と SI 単位
+    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000 });
+  });
+
   it.each(PLANTS)('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {
     const player = createPlayer(plant);
     for (const length of [1, 60, 0.1, 1, 60, 600, 600] as const) step(player, length);

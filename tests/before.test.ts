@@ -155,20 +155,31 @@ describe('「この記録を『前』にする」（5.5）', () => {
     player.pickBaseline();
     expect([player.draft, tell(player), player.baseline?.record.state.controls.load]).toEqual([null, 'picked 3 2', 0.9]);
   });
-  it('Run は終えてから選び、長い計算の間は選べない', () => {
+  it('Run は終えてから選ぶ', () => {
     const player = start(STEADY);
     player.run();
     for (let count = 0; count < 64; count += 1) player.advance(1 / 64, FAST);
     player.pickBaseline();
     expect([player.motion, player.baseline?.record]).toEqual(['still', player.record]);
-    const { baseline } = player;
+  });
+  it('計算の間に選べば、終わった記録を選ぶ。長くなった後は選べない（P24）', () => {
+    const player = start(STEADY);
     player.setLength(600);
-    player.step();
-    expect(player.motion).toBe('work');
-    player.pickBaseline();
-    expect(player.motion).toBe('work');
-    settle(player);
+    const start10 = (seconds: number): void => {
+      player.step();
+      player.advance(seconds, () => false);
+      expect(player.motion).toBe('work');
+      player.pickBaseline();
+      expect(player.motion).toBe('work');
+    };
+    const { baseline } = player;
+    start10(0.1);
     expect(player.baseline).toEqual(baseline);
+    settle(player);
+    expect(player.baseline).toEqual({ kind: 'picked', record: player.recordAt(1) });
+    start10(0.4);
+    settle(player);
+    expect([player.latest, player.baseline?.record.position]).toEqual([2, 1]);
   });
 });
 

@@ -5,6 +5,7 @@ import { type Added, controlRecord, type HistoryRecord, NO_EVENTS, sectionRecord
 import { connect } from './restore';
 import { type Advance, isMajor, type SectionLength, type SectionRun, startSection, type Watcher } from './section';
 import { initialState, type State } from './state';
+import type { PlantEvent } from './tick';
 
 /** 進めなかった理由。範囲の端にいるか、計算できない */
 export type Halt = Exclude<Advance, { readonly kind: 'advanced' }>;
@@ -14,6 +15,9 @@ export type Halt = Exclude<Advance, { readonly kind: 'advanced' }>;
  * 過去位置からたどって着いた最新の記録、途中で止めた、進めなかった。
  */
 export type Stop = { readonly kind: 'event' | 'scheduled' | 'mark' | 'latest' } | Interrupted | Halt;
+
+/** 1 件進んだ。`events` は、着いた記録のできごと。上限が 1 件だと、足した記録のできごとはすぐ消えるので、ここで渡す */
+export type Done = { readonly kind: 'done'; readonly events: readonly PlantEvent[] };
 
 /** 途中で止めたか、計算の途中に、ほかの操作が履歴を動かした */
 export type Interrupted = { readonly kind: 'interrupted' };
@@ -59,7 +63,7 @@ export interface Session {
   /** 次の記録へ移る。最新位置では、次の目盛りまで 1 区間計算する。進めなければ何も変えず、理由を返す */
   step(length: SectionLength): Halt | null;
   /** `step()` を、区切りながら進める */
-  startStep(length: SectionLength, watcher?: Watcher): Computation<{ readonly kind: 'done' } | Halt>;
+  startStep(length: SectionLength, watcher?: Watcher): Computation<Done | Halt>;
   /** 次のできごとまで進む。結果は、`step(600)` の繰り返しと同じ（AD-16） */
   nextEvent(): Stop;
   /** `nextEvent()` を、区切りながら進める。1 区間が終わるたびに、記録を足す */
@@ -82,8 +86,10 @@ const SEARCH_MARK = 3600;
 
 const INITIAL = Object.freeze({ kind: 'initial' } as const);
 const OPENED = Object.freeze({ kind: 'opened' } as const);
-const DONE = Object.freeze({ kind: 'done' } as const);
+const doneWith = (events: readonly PlantEvent[]): Done => Object.freeze({ kind: 'done', events });
 const INTERRUPTED: Interrupted = Object.freeze({ kind: 'interrupted' });
+/** 計算を捨てる合図。外へは出さないので、見る関数が投げたものと取り違えない */
+const ABANDONED = Symbol('abandoned');
 
 /** 履歴を作る。`opening` を渡せば、その状態から始める */
 export function createSession(plant: Plant, { limit = DEFAULT_HISTORY_LIMIT, opening }: SessionOptions = {}): Session {
@@ -137,7 +143,7 @@ export function createSession(plant: Plant, { limit = DEFAULT_HISTORY_LIMIT, ope
     const guard = <V>(watch: ((value: V) => void) | undefined): ((value: V) => void) | undefined =>
       watch && ((value) => {
         watch(value);
-        if (end || moves !== seen) throw INTERRUPTED; // 下の catch で受ける。区間の計算は、ここで捨てる
+        if (end || moves !== seen) throw ABANDONED; // 下の catch で受ける。区間の計算は、ここで捨てる
       });
     const guarded: Watcher = { onTick: guard(watcher.onTick), onState: guard(watcher.onState) };
     return {
@@ -151,7 +157,7 @@ export function createSession(plant: Plant, { limit = DEFAULT_HISTORY_LIMIT, ope
           seen = moves;
         } catch (error) {
           end = INTERRUPTED;
-          if (error !== INTERRUPTED) throw error;
+          if (error !== ABANDONED) throw error;
         } finally {
           isRunning = false;
         }
@@ -174,16 +180,16 @@ export function createSession(plant: Plant, { limit = DEFAULT_HISTORY_LIMIT, ope
     };
   };
 
-  const startStep = (length: SectionLength, watcher: Watcher = {}): Computation<{ readonly kind: 'done' } | Halt> => {
+  const startStep = (length: SectionLength, watcher: Watcher = {}): Computation<Done | Halt> => {
     let section: SectionRun | null = null;
     return compute(watcher, (ticks, guarded) => {
       if (!section && position < latest()) {
         moveTo(position + 1);
-        return DONE;
+        return doneWith(record(position).events);
       }
       section ??= sectionOf(length, guarded);
       const result = section.next(ticks);
-      return result?.kind === 'advanced' ? DONE : result;
+      return result?.kind === 'advanced' ? doneWith(result.events) : result;
     });
   };
 

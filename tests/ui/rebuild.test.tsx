@@ -234,19 +234,50 @@ describe('組み替え（UI-10）', () => {
     press('■ 止める');
     expect([isOff(PICK), isOff('負荷を戻す')]).toEqual([false, false]);
   });
-  it('計算が長くなる前でも、途中の計算に割り込まない', () => {
-    begin('steady-1');
+  it('計算が長くなる前に押せば、計算が終わってから組み替える。その後に押したことは、新しい原子炉に入れない（P24・1E-04）', () => {
+    begin('steady-1', '10 分');
     press('組み替え');
     write(HEADS.doppler, '-1');
     setCost(20);
-    press('次のできごとまで');
+    press('Step ▶');
     frame();
     expect([isOff(APPLY), isBooked()]).toEqual([false, true]);
     press(APPLY);
-    expect(changes()).toEqual([]);
+    fireEvent.click(checkbox('ポンプ'));
+    press('Step ▶');
+    expect([changes(), history()]).toEqual([[], '0 秒、0 / 0']);
     setCost(0);
     settle();
-    expect(history()).toBe('1 時間 0 分 0 秒、6 / 6');
+    expect([changes(), history(), checkbox('ポンプ').checked]).toEqual([['ドップラーの係数 −1 pcm/K（標準 −2.5 pcm/K） 戻して始めから'], '0 秒、0 / 0', true]);
+    // 組み替える前は、計算し終えた 10 分まで動いている
+    step(1);
+    press('前と後');
+    settle();
+    expect(table().head).toEqual(['前 10 分 0 秒', '後 10 分 0 秒', '差']);
+    // 後に押したことは、組み替える前の原子炉にも入れない。入れると、「途中で操作を変えた」と書く
+    expect([...values().querySelectorAll('p')].map(({ textContent }) => textContent)).toEqual([]);
+  });
+  it('押せないときは、わけを、重ねると出る説明に付ける（1E-07）', () => {
+    begin('steady-1');
+    press('組み替え');
+    const why = (name: string): readonly unknown[] => [isOff(name), button(name).title];
+    const locked = '計算の途中です。終わるまで待つか、「止める」を押してください。';
+    const [same, outside] = ['いまの原子炉と同じ値です。どれかを変えると、押せます。', '数でないか、範囲の外の値があります。'];
+    expect(why(APPLY)).toEqual([true, same]);
+    write(HEADS.moderator, 'x');
+    expect(why(APPLY)).toEqual([true, outside]);
+    write(HEADS.moderator, '-10');
+    expect(why(APPLY)).toEqual([false, '']);
+    slide(/^負荷/, 95);
+    settle();
+    setCost(20);
+    press('次のできごとまで');
+    pass(20);
+    for (const name of [APPLY, '負荷を戻す']) expect(why(name)).toEqual([true, locked]);
+    press('前と後');
+    expect(why(PICK)).toEqual([true, locked]);
+    press('■ 止める');
+    expect(why('負荷を戻す')).toEqual([false, '']);
   });
 });
 
@@ -384,6 +415,9 @@ describe('組み替えの前と後（UI-11）', () => {
     rebuild({ doppler: '0', moderator: '0' });
     step(2);
     press('前と後');
+    // 組み替える前は、途中の時刻まで計算し直す。できるまでは、途中だと書く（1E-03）
+    expect(notes()).toEqual(['計算しています。']);
+    settle();
     const after = stateOf('rod-out-1', { doppler: 0, moderator: 0 }, 60, 60);
     expect(after.state.scram?.reason).toBe('power');
     expect(after.state.tick).toBe(14.945 * 200); // 時刻は、100 分の 1 秒に丸めて書く
@@ -448,8 +482,7 @@ describe('組み替えの前と後（UI-11）', () => {
     const [, ended] = /計算の範囲の端: ([^（]+)$/.exec(values().textContent)!;
     expect(ended).toBe('1 次系の圧力が、上限に届いた');
     rebuild({ doppler: '-2.5' });
-    go('次のできごとまで');
-    press('前と後');
+    go('次のできごとまで', '前と後');
     const { rows } = table();
     expect(rows['計算の範囲の端']).toEqual([ended, '届いていない', '']);
     expect(notes()).toHaveLength(2);
@@ -460,7 +493,7 @@ describe('組み替えの前と後（UI-11）', () => {
     step(3);
     rebuild({ doppler: '0', moderator: '0', decay: false });
     step(2);
-    press('前と後');
+    go('前と後');
     const digits = (): (readonly string[])[] => Object.values(table().rows).map((row) => row.map((each) => each.replace(/[^\d.,+−±]/g, '')));
     const ja = digits();
     press('English');

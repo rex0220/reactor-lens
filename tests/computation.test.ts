@@ -1,6 +1,6 @@
 // 途中で区切れる計算と、途中を見る関数（ENG-08、設計書 5.3 の 1・2・5、AD-23・AD-29）
 import { describe, expect, it } from 'vitest';
-import { advance, type Change, createSession, type Glance, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, type Session, startSection, type State, stateAt, type Watcher, withControls } from '../src/engine';
+import { advance, type Change, createSession, type Glance, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, type Session, startSection, type State, stateAt, type Watcher, withControls } from '../src/engine';
 import { compilePlant } from '../src/engine/definition/compile';
 import { SAMPLES } from '../src/samples';
 import { changed, isDeepFrozen, type Json, plantOf, put, randomNumbers } from './helpers';
@@ -159,7 +159,16 @@ describe('履歴の計算を、少しずつ進める（ENG-08）', () => {
       if (back < 0.3) expect(split.stepBack()).toBe(plain.stepBack());
       const isStep = random() < 0.6;
       const length = SECTION_LENGTHS[Math.floor(random() * 4)] as SectionLength;
-      const expected = isStep ? (plain.step(length) ?? { kind: 'done' }) : plain.nextEvent();
+      // 上限が 1 件だと、足した記録のできごとはすぐ消える。同じ区間を、上限の無い履歴で計算したものと比べる（1C-03）
+      const [{ state }, isPast] = [plain.current, plain.current.position < plain.latest];
+      const halt = isStep ? plain.step(length) : null;
+      const eventsOf = (): HistoryRecord['events'] => {
+        if (isPast) return plain.current.events;
+        const alone = createSession(plant, { opening: { state, before: null } });
+        alone.step(length);
+        return alone.current.events;
+      };
+      const expected = isStep ? (halt ?? { kind: 'done', events: eventsOf() }) : plain.nextEvent();
       const run = isStep ? split.startStep(length) : split.startNextEvent();
       let end = null;
       while (!end) {
@@ -172,6 +181,22 @@ describe('履歴の計算を、少しずつ進める（ENG-08）', () => {
     }
   });
 
+  it('startStep() は、足した記録か、移った記録のできごとを返す。上限が 1 件で、記録から消えていても（1C-03）', () => {
+    const plant = quick([{ at: 2, set: { load: 90 } }, { at: 3.5, set: { scram: true } }]);
+    const kindsOf = (session: Session): string[][] =>
+      Array.from({ length: 6 }, () => {
+        const end = session.startStep(1).next();
+        return end?.kind === 'done' ? end.events.map(({ kind }) => kind) : [];
+      });
+    const long = createSession(plant);
+    const expected = kindsOf(long);
+    expect(expected.flat()).toEqual(expect.arrayContaining(['scheduled', 'scram']));
+    expect(kindsOf(createSession(plant, { limit: 1 }))).toEqual(expected);
+    // 過去の記録をたどるときも、同じ
+    long.seek(0);
+    expect(kindsOf(long)).toEqual(expected);
+  });
+
   it('過去位置の startStep() は、次の記録へ移って、すぐ終わる。計算もせず、見る関数も呼ばない（STP-05）', () => {
     const session = createSession(quick());
     session.step(1);
@@ -180,7 +205,7 @@ describe('履歴の計算を、少しずつ進める（ENG-08）', () => {
     session.stepBack();
     const { order, watcher } = recorder();
     const run = session.startStep(600, watcher);
-    expect([run.next(1), run.next(1)]).toEqual([{ kind: 'done' }, { kind: 'done' }]);
+    expect([run.next(1), run.next(1)]).toEqual([{ kind: 'done', events: [] }, { kind: 'done', events: [] }]);
     expect(session.current).toBe(current);
     expect(order).toEqual([]);
   });
@@ -269,8 +294,28 @@ describe('見る関数の中から、履歴を動かす（付録 B.5 の 1A-08�
   it('何も動かさなかった操作では、止まらない', () => {
     const session = createSession(quick());
     const run = session.startStep(1, { onState: () => void session.control({ pump: true }) });
-    expect(run.next()).toEqual({ kind: 'done' });
+    expect(run.next()).toEqual({ kind: 'done', events: [] });
     expect(session.latest).toBe(1);
+  });
+
+  it.each(BOTH)('%s: 見る関数が投げたものは、`next()` の結果と同じ形でも、そのまま外へ出す（1C-05）', (_, start) => {
+    const session = createSession(quick());
+    const run = start(session);
+    run.interrupt();
+    const result = run.next(); // 「止められた」の値そのもの
+    expect(result).toEqual({ kind: 'interrupted' });
+    for (const thrown of [result, { kind: 'interrupted' }, undefined, null]) for (const name of ['onTick', 'onState'] as const) {
+      const watched = start(session, { [name]: () => { throw thrown; } });
+      let caught: unknown = '投げられていない';
+      try {
+        watched.next();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBe(thrown);
+      expect(watched.next()).toEqual({ kind: 'interrupted' });
+      expect(session.latest).toBe(0);
+    }
   });
 
   it('次のできごとまで: 途中で止めても、済んだ区間は残る', () => {

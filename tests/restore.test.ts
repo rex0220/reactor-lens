@@ -92,6 +92,19 @@ describe('外から来た状態の検査（SHR-02、AD-27）', () => {
     for (const value of [null, undefined, 1, 'x', [], {}]) expect(pass(value)).toBe(false);
   });
 
+  it('数の列に抜けた所があれば断る。範囲の端にいて、読み出しに使われないときも（1C-06）', () => {
+    const plant = plantOf(SAMPLES["rod-out-1"]);
+    const edge = { ...sent(initialState(plant)), flow: 0.469 };
+    const [precursors, decay] = [edge.precursors, edge.decay] as [number[], number[]];
+    expect([pass(edge), rangeEnd(plant, restoreState(plant, edge)!) !== null]).toEqual([true, true]);
+    for (const [name, list] of [['precursors', precursors], ['decay', decay]] as const) {
+      for (const holes of [Array(list.length), list.map((x) => x), list.map((x) => x)].map((copy, i) => (i > 0 && delete copy[i === 1 ? 0 : copy.length - 1], copy))) {
+        expect(holes).toHaveLength(list.length);
+        expect(pass({ ...edge, [name]: holes }), name).toBe(false);
+      }
+    }
+  });
+
   it('弁の境目と等しい圧力、とても小さい流量、時刻の上限は通す', () => {
     const { reliefOpen, reliefClose } = steady.pressurizer;
     expect([reliefOpen, reliefOpen + 1].map((pressure) => pass({ ...sent(base), pressure }))).toEqual([true, false]);

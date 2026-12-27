@@ -293,6 +293,29 @@ describe('落ち着いたとき（要件 7.1）', () => {
     const since = topicOf(at.goTo(1200), 'since');
     expect([since.lesson, since.differences.map(({ key }) => key)]).toEqual(['load', ['power', 'fuel', 'water']]);
   });
+  it('負荷を下げても、2 次系の弁が熱を逃がしていて、出力が付いていっていなければ、見どころは書かない（1D-01）', () => {
+    // フィードバックを無しにすると、熱出力は、負荷でなく制御棒で決まる
+    const at = stage(sampleOf('steady-1', (json) => (Object.assign(json.core, { doppler: 0, moderator: 0 }), put('start.autoScram', false)(json))));
+    at.control({ rod: 0.19 });
+    at.step(1);
+    at.control({ rod: 0.2 });
+    at.step(1);
+    at.control({ load: 0.9 });
+    at.step(600);
+    const since = topicOf(at.step(600), 'since');
+    const { power, dump, turbine } = inspect(at.player.plant, at.player.record.state);
+    expect([power / 3e9 > 1, dump > 1e8, turbine / 3e9]).toEqual([true, true, expect.closeTo(0.9, 3)]);
+    expect([since.lesson, since.differences.some(({ key }) => key === 'power')]).toEqual([null, true]);
+  });
+  it('制御棒を動かして戻してから負荷を下げても、位置が始めと同じなら、出力と負荷が見合うことを書く', () => {
+    const at = stage(sampleOf('steady-1'));
+    at.control({ rod: 0.19 });
+    at.step(60);
+    at.control({ rod: 0.2 });
+    at.step(60);
+    at.control({ load: 0.9 });
+    expect(topicOf(at.goTo(1800), 'since').lesson).toBe('load');
+  });
   it('両方を動かすか、ポンプも変えたら、見どころは書かない。始めと同じなら、違いも書かない', () => {
     const both = stage(sampleOf('rod-out-1'));
     both.control({ load: 0.95 });

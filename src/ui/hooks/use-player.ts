@@ -9,8 +9,9 @@ import { createTeller, type Teller } from '../model/teller';
 
 /** 動いている間に、文字と数字を描き直す間隔（ミリ秒） */
 const REFRESH_INTERVAL = 100;
-/** 1 回の描画で、計算に使う時間の目安（ミリ秒） */
+/** 1 回の描画で、計算に使う時間の目安（ミリ秒）。再生と、「前と後」の表 */
 const BUDGET = 12;
+const TABLE_BUDGET = 6;
 /** 描画の間隔の上限（ミリ秒）。裏に回したタブに戻ったとき、空いた時間のぶんを一度に進めない */
 const LONGEST_GAP = 100;
 
@@ -30,6 +31,12 @@ export interface PlayerHandle {
   readonly watch: (tell: () => void) => () => void;
 }
 
+/** いまから `milliseconds` ミリ秒の間は true を返す */
+const within = (milliseconds: number): (() => boolean) => {
+  const deadline = performance.now() + milliseconds;
+  return () => performance.now() < deadline;
+};
+
 type Playing = Pick<PlayerHandle, 'player' | 'teller' | 'comparer' | 'drift'>;
 const begin = (player: Player, earlier: Player | null): Playing => ({ player, teller: createTeller(player), comparer: createComparer(player, earlier), drift: createDrift(player) });
 
@@ -43,22 +50,21 @@ export function usePlayer(first: () => Player): PlayerHandle {
   const isBooked = useRef(false);
 
   const start = useCallback((): void => {
-    if (isBooked.current || !player.isBusy) return;
+    if (isBooked.current || !(player.isBusy || comparer.isBusy)) return;
     isBooked.current = true;
     const mine = (turn.current += 1);
     let before = performance.now();
     let written = before;
     const draw = (now: number): void => {
       if (mine !== turn.current) return;
-      const deadline = performance.now() + BUDGET;
       const gap = Math.min(Math.max(now - before, 0), LONGEST_GAP) / 1000;
       before = Math.max(now, before);
-      player.advance(gap, () => performance.now() < deadline);
+      player.advance(gap, within(BUDGET));
       teller.advance(gap);
-      comparer.advance(gap);
+      comparer.advance(gap, within(TABLE_BUDGET));
       drift.advance(gap);
       for (const tell of watchers.current) tell();
-      isBooked.current = player.isBusy;
+      isBooked.current = player.isBusy || comparer.isBusy;
       if (!isBooked.current || now - written >= REFRESH_INTERVAL) {
         written = now;
         refresh();
@@ -72,7 +78,7 @@ export function usePlayer(first: () => Player): PlayerHandle {
     (change) => {
       change(player);
       teller.advance(0);
-      comparer.advance(0);
+      comparer.advance(0, () => false);
       for (const tell of watchers.current) tell();
       refresh();
       start();
@@ -82,6 +88,7 @@ export function usePlayer(first: () => Player): PlayerHandle {
 
   const open = useCallback(
     (next: Player, earlier: Player | null = null): void => {
+      player.pause(); // 計算の間に押されたことが残っていても、新しい原子炉には入れない
       next.setSpeed(player.speed);
       next.setLength(player.length);
       next.setStopsAtEvents(player.stopsAtEvents);
@@ -96,13 +103,15 @@ export function usePlayer(first: () => Player): PlayerHandle {
   }, []);
 
   // 画面が消えたとき、原子炉を替えたときは、前の描画の予約を捨てる
-  useEffect(() => {
-    start();
-    return () => {
+  useEffect(
+    () => () => {
       turn.current += 1;
       isBooked.current = false;
-    };
-  }, [start]);
+    },
+    [start],
+  );
+  // 「前と後」の欄を開くと、止まっていても、計算が要ることがある。開いたことは、描いてみるまで分からない
+  useEffect(start);
 
   // OS で「視差効果を減らす」を選んでいる人には、途中を見せず、記録の値だけを出す（UI-12）
   useEffect(() => {

@@ -106,7 +106,9 @@ function sinceTopics({ start, rated }: Plant, { controls }: State, { power, fuel
   if (differences.length === 0) return [];
   const [isPowerMoved, isRodMoved, isLoadMoved] = [differences.some(({ key }) => key === 'power'), controls.rod !== start.rod, controls.load !== start.power];
   const isPumpSame = controls.pump && controls.pumpSpeed === 1;
-  const lesson = !isPumpSame ? null : isRodMoved && !isLoadMoved && !isPowerMoved ? 'rods' : isLoadMoved && !isRodMoved && isPowerMoved ? 'load' : null;
+  // 2 次系の弁が熱を逃がしていれば、出力は負荷に付いていっていない（1D-01）
+  const isMatched = written(share * 100) === written(controls.load * 100);
+  const lesson = !isPumpSame ? null : isRodMoved && !isLoadMoved && !isPowerMoved ? 'rods' : isLoadMoved && !isRodMoved && isPowerMoved && isMatched ? 'load' : null;
   return [{ kind: 'since', differences, power: share, reactivity, lesson }];
 }
 

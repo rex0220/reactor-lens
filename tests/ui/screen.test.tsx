@@ -6,6 +6,7 @@ import { button, checkbox, choose, figure, history, isOff, meter, parts, pass, p
 import { frame, isBooked, setCalm, setCost } from './setup';
 
 const TIME_BUTTONS = ['◀ Step Back', 'Step ▶', '次のできごとまで'];
+const LOCKED = '計算の途中です。終わるまで待つか、「止める」を押してください。';
 const SCRAMMED = 'スクラムした後は、動かせません。Step Back で戻るか、Reset でやり直してください。';
 
 describe('画面の部品（UI-01・UI-02・UI-12）', () => {
@@ -147,6 +148,9 @@ describe('動かす（UI-02、STP-05・06）', () => {
     expect([...TIME_BUTTONS, 'スクラム'].map(isOff)).toEqual([true, true, true, true]);
     expect([/^履歴/, /^制御棒/, /^負荷/, 'ポンプの回転'].map((name) => slider(name).disabled)).toEqual([true, true, true, true]);
     expect([checkbox('ポンプ').disabled, checkbox('自動スクラム').disabled, checkbox('できごとで止める').disabled, isOff('Reset')]).toEqual([true, true, false, false]);
+    // 押せないものには、どれにも、わけが付く（1E-07）
+    for (const name of [...TIME_BUTTONS, 'スクラム', 'スクラムの直前へ', '逃がし弁が開く直前へ', '範囲の端の直前へ']) expect([name, isOff(name), button(name).title]).toEqual([name, true, LOCKED]);
+    for (const input of [...[/^履歴/, /^制御棒/, /^負荷/, 'ポンプの回転'].map((name) => slider(name)), checkbox('ポンプ'), checkbox('自動スクラム')]) expect([input.closest('label')!.title, input.getAttribute('aria-description')]).toEqual([LOCKED, LOCKED]);
     press('■ 止める');
     settle();
     expect([history(), isOff('Step ▶'), screen.queryByText(/^計算しています/)]).toEqual(['1 秒、1 / 1', false, null]);
@@ -169,10 +173,29 @@ describe('動かす（UI-02、STP-05・06）', () => {
     expect(region('解説').textContent).toMatch(/^スクラム: 流量が低すぎる（10 秒 → 11\.13 秒）1 次系の流量.*が 90\.0% を下回ったので、自動スクラムが働きました。.*10 秒に予定の操作: ポンプ 入 → 切。/);
   });
 
+  it('計算が長くなる前に押したことは、薄くせずに受け付け、終わってから順に行う（P24・1E-04）', () => {
+    show();
+    press('10 分');
+    setCost(20);
+    press('Step ▶');
+    frame();
+    expect([...TIME_BUTTONS, 'スクラム'].map(isOff)).toEqual([true, false, false, false]); // 始まりなので、Step Back だけは押せない
+    press('1 秒');
+    press('Step ▶');
+    slide(/^負荷/, 90);
+    expect([slider(/^負荷/).value, history()]).toEqual(['90', '0 秒、0 / 0']);
+    setCost(0);
+    settle();
+    expect([slider(/^負荷/).value, history()]).toEqual(['90', '10 分 1 秒、3 / 3']);
+  });
+
   it('履歴のつまみで移る。いちばん古い記録の時刻を、いつも出す（STP-06、1B-07）', () => {
     show();
     expect(slider(/^履歴 0:00〜/).disabled).toBe(true);
+    const single = '記録は、まだ 1 つだけです。';
+    expect([slider(/^履歴/).closest('label')!.title, slider(/^履歴/).getAttribute('aria-description'), button('◀ Step Back').title]).toEqual([single, single, 'いま、残っている、いちばん古い記録にいます。']);
     for (let i = 0; i < 3; i += 1) press('Step ▶');
+    expect([slider(/^履歴/).closest('label')!.title, slider(/^履歴/).getAttribute('aria-description'), button('◀ Step Back').title]).toEqual(['', null, '']);
     slide(/^履歴/, 1);
     expect([history(), slider(/^履歴/).max]).toEqual(['1 秒、1 / 3', '3']);
   });
@@ -245,6 +268,27 @@ describe('原子炉の操作（STP-07・08）', () => {
     expect([history(), isBooked()]).toEqual(['0 秒、0 / 12', true]);
     settle();
     expect(history()).toBe('0 秒、1 / 1');
+  });
+
+  it('弁は、開いているときと閉じているときで、形が違う（1D-03）', () => {
+    show();
+    const shapes = (): (readonly [string | null, string | null])[] => ['relief', 'dump'].map((name) => [parts(name)[0]!.getAttribute('data-open'), parts(name)[0]!.getAttribute('d')]);
+    const shut = shapes();
+    expect(shut.map(([isOpen]) => isOpen)).toEqual(['false', 'false']);
+    slide(/^負荷/, 0);
+    settle();
+    fireEvent.click(checkbox('自動スクラム'));
+    for (let count = 0; count < 2; count += 1) {
+      press('次のできごとまで'); // 6 秒に逃がし弁が開く。17 秒に閉じて、また開くときには、2 次系の弁も開いている
+      settle();
+    }
+    const open = shapes();
+    expect(open.map(([isOpen]) => isOpen)).toEqual(['true', 'true']);
+    // 閉じていれば、間に横切る棒（いちばん最後の、縦の線）がある。開いていれば、2 つの三角の先が離れる
+    for (const [, shape] of shut) expect(shape).toMatch(/M0 -9v18$/);
+    for (const [, shape] of open) expect([shape!.includes('M0 '), shape!.split('M').length - 1]).toEqual([false, 2]);
+    press('波形'); // 小さい図でも、同じ形
+    expect(shapes()).toEqual(open);
   });
 
   it('ポンプを切ると、印と形と文字で分かる（UI-12: 色だけに頼らない）', () => {

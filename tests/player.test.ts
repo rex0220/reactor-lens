@@ -146,6 +146,42 @@ describe('Run（UI-02、STP-06）', () => {
     expect([listOf(player), player.motion]).toEqual([direct(PLANTS.steady, [60, { load: 0.9 }]), 'run']);
   });
 
+  it.each([['追いつく', FAST], ['追いつかない', SLOW]] as const)('決めた値がいまと同じかは、始めた 1 件を終えてから比べる。その 1 件に、同じつまみの予定の操作が入る（1C-01、計算が%s）', (_, hasTime) => {
+    const player = createPlayer(PLANTS.rod);
+    player.nextEvent();
+    settle(player);
+    expect([secondsOf(player), player.stop?.kind]).toEqual([10, 'scheduled']);
+    player.setSpeed(1000);
+    player.run();
+    player.adjust('rod', 0.21, true);
+    player.advance(0.001, hasTime); // 予定では、10 秒に 17% へ引き抜く
+    player.adjust('rod', 0.2, true); // 引き抜く前の値に戻して離す
+    player.release();
+    pass(player, 0.1);
+    player.pause();
+    const list = listOf(player);
+    expect(list.slice(0, 4)).toEqual(direct(PLANTS.rod, [(session) => void session.nextEvent(), 60, { rod: 0.2 }]));
+    expect(list.length).toBeGreaterThan(4);
+  });
+
+  it('始めた 1 件が計算できずに終わっても、操作は記録になり、Run は止まる', () => {
+    // 5 秒に、計算できなくなる
+    const failing: Plant = { ...PLANTS.steady, schedule: [{ tick: 5 * PLANTS.steady.ticksPerSecond, change: { pumpSpeed: Number.NaN } }] };
+    for (const hasTime of [FAST, SLOW]) {
+      const player = createPlayer(failing);
+      player.setSpeed(1000);
+      player.run();
+      player.advance(0.001, hasTime);
+      player.advance(0.001, hasTime); // 予定の時刻までで、1 件が終わる
+      const { latest } = player;
+      player.control({ load: 0.9 });
+      expect([player.record.cause.kind, player.record.state.controls.load, player.latest > latest]).toEqual(['control', 0.9, true]);
+      player.run();
+      settle(player);
+      expect([player.stop?.kind, player.motion, secondsOf(player, player.record.state)]).toEqual(['cannot-compute', 'still', 5]);
+    }
+  });
+
   it('描画の間隔の、ごく短い端数も捨てない。つまみの値が入る記録が変わらない', () => {
     const list = (gaps: readonly number[]): HistoryRecord[] => {
       const player = createPlayer(PLANTS.steady);
@@ -219,6 +255,18 @@ describe('大きなできごとで止める（UI-02）', () => {
       player.control({ load: 0.9 });
       expect([player.motion, player.record.cause.kind]).toEqual([stops ? 'still' : 'run', 'control']);
     }
+  });
+
+  it.each([1, 2, 1000])('履歴の上限が %s 件でも、自動と手動のスクラムで止まる（1C-03）', (limit) => {
+    const player = createPlayer(PLANTS.pump, { limit });
+    player.run();
+    settle(player);
+    expect([player.record.state.scram?.reason, secondsOf(player, player.record.state)]).toEqual(['low-flow', 11.13]);
+    const manual = createPlayer(PLANTS.steady, { limit });
+    manual.run();
+    pass(manual, 0.5);
+    manual.control({ scram: true });
+    expect([manual.motion, manual.record.state.scram?.reason, manual.oldest === manual.latest]).toEqual(['still', 'manual', limit === 1]);
   });
 
   it('切れば、スクラムでは止まらず、記録は同じ', () => {
@@ -318,6 +366,19 @@ describe('Step（STP-03・05・06）', () => {
     expect(listOf(player)).toEqual(direct(PLANTS.rod, times(5, 1)));
   });
 
+  it('描画の間隔をどう区切っても、図は 0.4 秒で追いつく（1C-04）', () => {
+    for (let parts = 1; parts <= 60; parts += 1) {
+      const player = createPlayer(PLANTS.rod);
+      player.step();
+      for (let i = 1; i < parts; i += 1) {
+        player.advance(0.4 / parts, FAST);
+        expect([parts, i, player.motion]).toEqual([parts, i, 'follow']);
+      }
+      player.advance(0.4 / parts, FAST);
+      expect([parts, player.motion]).toEqual([parts, 'still']);
+    }
+  });
+
   it('長い計算は、描画の間に進める。長くかかれば、いまの時刻を知らせ、「止める」で途中の区間を捨てる', () => {
     const player = createPlayer(PLANTS.rod);
     player.setLength(600);
@@ -325,7 +386,7 @@ describe('Step（STP-03・05・06）', () => {
     expect([player.motion, player.latest, player.working, player.shown.state.tick]).toEqual(['work', 0, null, 0]);
     for (let i = 0; i < 4; i += 1) player.advance(LONG_SECONDS / 4, SLOW);
     expect(player.working?.tick).toBeGreaterThan(0);
-    // 計算の間は、「止める」と Reset のほかは、何もしない
+    // 長くなった後は、「止める」と Reset のほかは、何もしない。覚えてもおかない
     for (const go of [player.run, player.step, player.stepBack, player.nextEvent, () => player.seek(0), () => player.control({ load: 0.5 }), () => player.adjust('load', 0.5, false)]) {
       go();
       expect([player.motion, player.draft, player.record.position]).toEqual(['work', null, 0]);
@@ -360,6 +421,239 @@ describe('Step（STP-03・05・06）', () => {
     player.pause();
     expect(listOf(player)).toEqual(direct(PLANTS.steady, [600]));
     expect(player.shown.state).toBe(player.record.state);
+  });
+});
+
+describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
+  /** 1 分の記録を 2 件作り、10 分の計算を始めて、`seconds` 秒たったところ */
+  function working(seconds = 0.1): Player {
+    const player = createPlayer(PLANTS.steady);
+    player.setLength(60);
+    for (let count = 0; count < 2; count += 1) {
+      player.step();
+      settle(player);
+    }
+    player.setLength(600);
+    player.step();
+    player.advance(seconds, SLOW);
+    expect([player.motion, player.latest]).toEqual(['work', 2]);
+    return player;
+  }
+  const BEFORE = [60, 60, 600] as const;
+  const PRESSED: readonly (readonly [string, (player: Player) => void, Parameters<typeof direct>[1], position: number | null])[] = [
+    ['Step', (p) => p.step(), [...BEFORE, 600], null],
+    ['Step Back', (p) => p.stepBack(), BEFORE, 2],
+    ['履歴', (p) => p.seek(1), BEFORE, 1],
+    ['次のできごとまで', (p) => p.nextEvent(), [...BEFORE, (s) => void s.nextEvent()], null],
+    ['入り切り', (p) => p.control({ autoScram: false }), [...BEFORE, { autoScram: false }], null],
+    ['手動のスクラム', (p) => p.control({ scram: true }), [...BEFORE, { scram: true }], null],
+    ['つまみをキーで', (p) => p.adjust('load', 0.9, false), [...BEFORE, { load: 0.9 }], null],
+    ['つまみをつかんで離す', (p) => (p.adjust('load', 0.95, true), p.adjust('load', 0.9, true), p.release()), [...BEFORE, { load: 0.9 }], null],
+    ['つまみを 2 つ', (p) => (p.adjust('load', 0.9, false), p.adjust('pumpSpeed', 0.95, false)), [...BEFORE, { load: 0.9 }, { pumpSpeed: 0.95 }], null],
+    ['3 つ続けて', (p) => (p.control({ load: 0.9 }), p.stepBack(), p.control({ load: 0.8 })), [...BEFORE, { load: 0.8 }], null],
+    ['「直前へ」', (p) => (p.control({ scram: true }), p.seekBefore('scram')), [...BEFORE, { scram: true }], 3],
+    ['「前」にする', (p) => p.pickBaseline(), BEFORE, null],
+  ];
+  it.each(PRESSED)('%s: 計算が終わってから、終わった後に押したのと同じことをする', (_, press, moves, position) => {
+    const player = working();
+    press(player);
+    expect([player.motion, player.latest, player.record.position]).toEqual(['work', 2, 2]); // まだ何もしない
+    settle(player);
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, moves));
+    expect(player.record.position).toBe(position ?? player.latest);
+    expect(player.shown.state).toBe(player.record.state);
+    // 終わってから押したものとも同じ
+    const later = working();
+    settle(later);
+    press(later);
+    settle(later);
+    expect([listOf(player), player.record, player.baseline]).toEqual([listOf(later), later.record, later.baseline]);
+  });
+  it('Run は、終わってから始まり、動き続ける', () => {
+    const player = working();
+    player.run();
+    while (player.motion === 'work') player.advance(1 / 64, SLOW);
+    expect(player.motion).toBe('run');
+    pass(player, 0.5);
+    player.pause();
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, [...BEFORE, ...times(player.latest - 3, 1 as const)]));
+  });
+  it('Step は、押したときの長さで進む。待つ間に替えた長さは、次から', () => {
+    const player = working();
+    player.setLength(1);
+    player.step();
+    player.setLength(60);
+    settle(player);
+    player.step();
+    settle(player);
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, [...BEFORE, 1, 60]));
+  });
+
+  it('つまみには、動かした値を出しておく。つかんでいる間に長くなって押せなくなっても、最後の値を決める', () => {
+    const player = working();
+    player.adjust('load', 0.95, true);
+    expect([player.draft, player.record.state.controls.load]).toEqual([{ key: 'load', value: 0.95 }, 1]);
+    player.adjust('load', 0.9, true);
+    player.control({ autoScram: false });
+    expect(player.draft).toEqual({ key: 'load', value: 0.9 });
+    const held = working();
+    held.adjust('load', 0.9, true);
+    held.advance(LONG_SECONDS, SLOW);
+    expect([held.working !== null, held.draft?.value]).toEqual([true, 0.9]);
+    held.release(); // つまみが押せないので、届かないこともある
+    while (held.motion === 'work') held.advance(1 / 64, FAST);
+    expect(held.draft?.value).toBe(0.9);
+    settle(held);
+    expect([listOf(held), held.draft]).toEqual([direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]), null]);
+  });
+  it('短く終われば、つかんでいるつまみは、離すまで待つ', () => {
+    const player = working();
+    player.adjust('load', 0.9, true);
+    settle(player);
+    pass(player, 2);
+    expect([player.draft?.value, player.latest]).toEqual([0.9, 3]);
+    player.release();
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]));
+    // 長い計算の後に、改めてつかんだものも、離すまで待つ
+    const long = working(1);
+    settle(long, SLOW);
+    long.adjust('load', 0.9, true);
+    pass(long, 2);
+    expect([long.draft?.value, long.latest]).toEqual([0.9, 3]);
+  });
+  it('計算の間にスクラムしたら、待っていた制御棒の値は取り消す', () => {
+    const player = createPlayer(PLANTS.pump);
+    player.nextEvent();
+    settle(player);
+    player.nextEvent(); // 11.13 秒にスクラムする
+    expect(player.motion).toBe('work');
+    player.adjust('rod', 0.3, false);
+    player.adjust('load', 0.9, false);
+    expect(player.draft?.key).toBe('load');
+    settle(player);
+    expect([player.record.state.scram?.reason, player.record.cause]).toEqual(['low-flow', { kind: 'control', change: { load: 0.9 } }]);
+    expect(player.recordAt(player.latest - 1).cause.kind).toBe('section');
+  });
+
+  it('「止める」と Reset は、覚えたことも捨てる', () => {
+    for (const discard of [(p: Player) => p.pause(), (p: Player) => p.reset()]) {
+      const player = working();
+      player.step();
+      player.adjust('load', 0.9, false);
+      discard(player);
+      expect([player.motion, player.draft]).toEqual(['still', null]);
+      const { latest } = player;
+      pass(player, 2);
+      expect(player.latest).toBe(latest);
+      // 捨てた後は、また覚える
+      player.setLength(600);
+      player.step();
+      player.step();
+      settle(player);
+      expect(player.latest).toBe(latest + 2);
+    }
+  });
+  it('覚えたことを続けて行う間は、1 つの長い計算とみなす。押し続けても、増え続けない', () => {
+    const player = working();
+    player.setLength(60);
+    for (let count = 0; count < 3; count += 1) player.step();
+    let [frames, kept] = [0, 0];
+    while (player.isBusy) {
+      const { length } = listOf(player);
+      if (player.motion === 'work') player.step(); // キーを押し続ける。描画は 1/64 秒ごと
+      player.advance(1 / 64, SLOW);
+      frames += 1;
+      if (listOf(player).length > length && player.motion === 'work') {
+        expect(player.working).not.toBeNull();
+        kept += 1;
+      }
+      if (frames > 100_000) throw new Error('終わりません');
+    }
+    // 初めの 0.1 秒の後、0.3 秒までの 13 回ぶんと、先に押した 3 件
+    expect([player.latest, kept]).toEqual([2 + 1 + 3 + 13, 3 + 13]);
+  });
+  it('`whenFree()`: 計算していなければ、その場で行う。長くなった後は、行わない', () => {
+    const order: string[] = [];
+    const still = createPlayer(PLANTS.steady);
+    still.whenFree(() => order.push('止まっている'));
+    const player = working();
+    player.whenFree(() => order.push(`待った ${player.latest}`));
+    player.advance(LONG_SECONDS, SLOW);
+    player.whenFree(() => order.push('長い'));
+    expect(order).toEqual(['止まっている']);
+    settle(player);
+    expect(order).toEqual(['止まっている', '待った 3']);
+  });
+  it('待っていたことの中で「止める」を押したら、残りは行わない', () => {
+    const player = working();
+    player.whenFree(() => player.pause()); // 組み替えは、古い原子炉を止める
+    player.step();
+    settle(player);
+    expect(player.latest).toBe(3);
+  });
+
+  it('解説の相手は、計算を始めた記録。ほかは、いまの記録', () => {
+    const player = createPlayer(PLANTS.steady);
+    player.setLength(600);
+    player.step();
+    expect(player.subject).toBe(player.recordAt(0));
+    settle(player);
+    expect(player.subject).toBe(player.record);
+    const from = player.record;
+    player.adjust('load', 0.9, true);
+    player.nextEvent(); // 先に、つまみの値を記録にする
+    while (player.motion === 'work' && player.latest < 4) player.advance(1 / 64, SLOW);
+    expect([player.motion, player.subject === player.recordAt(2), from.position]).toEqual(['work', true, 1]);
+    player.pause();
+    expect(player.subject).toBe(player.record);
+  });
+});
+
+describe('途中の状態から始めた再生（5.3 の 4、5.8・5.9。1C-02）', () => {
+  /** 10 分の記録 2 件。山は、1 件目の途中にある */
+  const normal = createPlayer(PLANTS.rod);
+  normal.setLength(600);
+  for (let count = 0; count < 2; count += 1) {
+    normal.step();
+    settle(normal);
+  }
+  const [first, second] = [normal.recordAt(1), normal.recordAt(2)];
+  it('直前の記録とつながれば、計算し直した区間の線と要約を、いまの記録に付ける', () => {
+    const player = createPlayer(PLANTS.rod, { opening: { state: second.state, before: first.state } });
+    expect([player.oldest, player.latest, player.record.cause.kind]).toEqual([0, 1, 'section']);
+    const { points, reach } = player.lineOf(player.record);
+    expect([points, reach]).toEqual([normal.lineOf(second).points, normal.lineOf(second).reach]);
+    expect(points.length).toBeGreaterThan(2);
+    // 落ち着いた条件がいつから続くかだけは、履歴の無いところは分からないので、開いた所から数える
+    const [{ calm, ...digest }, { calm: known, ...expected }] = [player.digestOf(player.record)!, normal.digestOf(second)!];
+    expect(digest).toEqual(expected);
+    expect(calm === null || known === null || calm >= known).toBe(true);
+    // 続けて進めても、同じ記録になる
+    player.setLength(600);
+    player.step();
+    settle(player);
+    normal.seek(2);
+    normal.step();
+    settle(normal);
+    expect(player.record.state).toEqual(normal.record.state);
+    expect(player.lineOf(player.record).points).toEqual(normal.lineOf(normal.record).points);
+  });
+  it('つながらなければ、いまの記録だけで始まり、線も要約も無い。上限が 1 件でも同じ', () => {
+    const apart = createPlayer(PLANTS.rod, { opening: { state: second.state, before: { ...first.state, controls: { ...first.state.controls, load: 0.9 } } } }); // 最後まで計算してから、負荷が合わない
+    const alone = createPlayer(PLANTS.rod, { opening: { state: second.state, before: null } });
+    const one = createPlayer(PLANTS.rod, { limit: 1, opening: { state: second.state, before: first.state } });
+    for (const player of [apart, alone, one]) {
+      expect([player.oldest === player.latest, player.record.state.tick, player.digestOf(player.record)]).toEqual([true, second.state.tick, null]);
+      expect(player.lineOf(player.record).points).toHaveLength(1);
+      // 前の計算の残りが、次の区間に混ざらない
+      player.setLength(1);
+      player.step();
+      settle(player);
+      const plain = createPlayer(PLANTS.rod, { opening: { state: second.state, before: null } });
+      plain.step();
+      settle(plain);
+      if (player.oldest < player.latest) expect([player.lineOf(player.record), player.digestOf(player.record)]).toEqual([plain.lineOf(plain.record), plain.digestOf(plain.record)]);
+    }
   });
 });
 

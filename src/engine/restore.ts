@@ -44,8 +44,12 @@ function readScram(value: unknown, tick: number): Scram | null | undefined {
   return REASONS.includes(reason) && isWithin(at, 0, tick) ? { reason: reason as ScramReason, tick: at } : undefined;
 }
 
-/** `length` 個の、0 より大きく 10 以下の数 */
-const readGroups = (value: unknown, length: number): number[] | null => (Array.isArray(value) && value.length === length && value.every((amount) => isPositive(amount, 10)) ? [...(value as number[])] : null);
+/** `length` 個の、0 より大きく 10 以下の数。`every()` は抜けた要素を飛ばすので、先に写して埋める */
+function readGroups(value: unknown, length: number): number[] | null {
+  if (!Array.isArray(value) || value.length !== length) return null;
+  const amounts: unknown[] = [...value];
+  return amounts.every((amount): amount is number => isPositive(amount, 10)) ? amounts : null;
+}
 
 /** 読み出した値に、有限でない数が無いか */
 const isFiniteAll = (value: unknown): boolean => (typeof value === 'object' && value !== null ? Object.values(value).every(isFiniteAll) : typeof value !== 'number' || Number.isFinite(value));

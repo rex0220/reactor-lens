@@ -49,6 +49,7 @@ export function HistoryPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
               type="button"
               aria-current={note.position === record.position || undefined}
               aria-disabled={player.working !== null || undefined}
+              title={player.working === null ? undefined : text.controls.locked}
               onClick={player.working === null ? () => act((p) => p.seek(note.position)) : undefined}
               className={`w-full border-b border-raised text-left focus-visible:-outline-offset-2 ${note.position === record.position ? 'text-here' : ''} ${player.working === null ? 'hover:bg-raised' : 'cursor-not-allowed'}`}
             >

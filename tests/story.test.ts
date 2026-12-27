@@ -80,7 +80,7 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [{ kind: 'calm', readings, share: 1 }, '落ち着いています。熱出力は 100.0%、反応度は ±0.0 pcm です。出る熱の 3,000 MW と、タービンが使う熱の 3,000 MW が、釣り合っています。そのうち 1,000 MW が電気に、2,000 MW が捨てる熱になります。'],
   [{ kind: 'calm', readings: { ...readings, power: 2000e6, turbine: 1500e6, dump: 500e6, electric: 500e6 }, share: 2 / 3 }, '落ち着いています。熱出力は 66.7%、反応度は ±0.0 pcm です。出る熱の 2,000 MW と、出ていく熱（タービン 1,500 MW、2 次系の弁 500 MW）が、釣り合っています。そのうち 500 MW が電気に、1,500 MW が捨てる熱になります。'],
   [{ kind: 'since', differences: [{ key: 'fuel', from: degrees(650), to: degrees(655) }, { key: 'water', from: degrees(308), to: degrees(313.2) }], power: 1, reactivity, lesson: 'rods' }, '制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ 100.0% です。変わったのは温度です。始めと比べて、燃料は 650.0 ℃ から 655.0 ℃、1 次系の水は 308.0 ℃ から 313.2 ℃ に変わりました。反応度は、制御棒 +120.0、ドップラー −20.0、減速材 −100.0 pcm が打ち消し合っています。'],
-  [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'load' }, '制御棒は動かしていませんが、負荷に合わせて、熱出力が変わりました。始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
+  [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'load' }, '制御棒の位置は始めと同じですが、熱出力は、負荷に見合う大きさに変わりました。始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
   [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: null }, '始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
   [{ kind: 'unsettled', place: 'steamSide', rate: 18.23e6 }, 'まだ落ち着いていません。2 次側に、毎秒 18.2 MJ の熱がたまっています。'],
   [{ kind: 'unsettled', place: 'fuel', rate: -0.6e6 }, 'まだ落ち着いていません。燃料にたまっていた熱が、毎秒 0.6 MJ ずつ減っています。'],

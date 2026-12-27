@@ -5,6 +5,8 @@ import { createDigester, type Digest, type Digester } from '../../explain';
 // 番号でなく、記録に結び付ける。過去位置で操作した後の新しい記録が、捨てた記録の要約を使わないように（1A-07）。
 
 export interface Digests {
+  /** 次に受け取る区間は、履歴の外の状態 `from` から始まる。共有 URL の、直前の記録（5.3 の 4） */
+  open(from: State): void;
   /** 計算の途中の数値と状態を受け取る。区間の初めから、時刻の順に渡す */
   tick(glance: Glance): void;
   mark(state: State): void;
@@ -28,6 +30,9 @@ export function createDigests(plant: Plant, current: () => HistoryRecord): Diges
     return (digester = createDigester(plant, from.state, calmOf(from)));
   };
   return {
+    open(from) {
+      digester = createDigester(plant, from, null); // 落ち着いた条件は、開いた所から数える
+    },
     tick: (glance) => now().tick(glance),
     mark: (state) => now().mark(state.tick, inspect(plant, state)),
     attach(record, oldest) {

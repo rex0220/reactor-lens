@@ -60,6 +60,9 @@ export const en: Text = {
     autoScram: 'Auto scram',
     scram: 'Scram',
     scramNote: 'Drops all the control rods and stops fission.',
+    locked: 'A calculation is running. Wait until it ends, or press “Stop”.',
+    atOldest: 'You are at the oldest record kept.',
+    single: 'There is only one record so far.',
     scrammed: 'The rods cannot be moved after a scram. Step Back, or Reset to start again.',
     on: 'on',
     off: 'off',
@@ -155,7 +158,7 @@ export const en: Text = {
     since: {
       lessons: {
         rods: (power) => `The rods have moved, but the load is the same, so thermal power is ${power}, the same as at the start. What changed is the temperature.`,
-        load: () => 'The rods have not moved, but thermal power followed the load.',
+        load: () => 'The rods are where they were at the start, yet thermal power has changed to match the load.',
       },
       main: (list) => `Since the start, ${series(list.map(([key, from, to]) => `${COMPARED[key]} went from ${from} to ${to}`))}.`,
       parts: (list) => `Reactivity cancels out: ${list.map(([part, value]) => `${part} ${value}`).join(', ')} pcm.`,
@@ -318,6 +321,8 @@ export const en: Text = {
     lesson: 'Set a coefficient to 0, or turn decay heat off, to see how the reactor behaves without that effect.',
     range: (min, max) => `${min} to ${max}`,
     wrong: (min, max) => `Enter a number from ${min} to ${max}`,
+    same: 'These are the values the reactor already has. Change one of them first.',
+    outside: 'One of the values is not a number, or is out of range.',
     decay: 'Produce decay heat',
   },
   compare: {
@@ -342,6 +347,7 @@ export const en: Text = {
     kinds: { picked: '“Before” is the record you chose.', scheduled: '“Before” is the record just before the scheduled operation.', start: '“Before” is the starting record.' },
     noBefore: 'This history has no record from before the operation. Press “Use this record as ‘before’” to compare the current record with what follows.',
     noEarlier: 'After you rebuild, this panel shows the earlier reactor and the new one at the same time. Before rebuilding, run the reactor as far as you want to compare.',
+    pending: 'Calculating.',
     lost: (time, limit) => `The records before ${time} are gone, so the two cannot be compared. The history keeps the latest ${limit} records.`,
     unchanged: { name: 'Changed values', value: 'none' },
     highest: 'Highest thermal power',

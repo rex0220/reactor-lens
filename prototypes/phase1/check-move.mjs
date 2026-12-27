@@ -1,4 +1,4 @@
-// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ
+// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare / back] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ。back は、「前と後」を開いたまま、10 分の区間の途中へ戻る
 import { launch } from './chrome.mjs';
 const part = process.argv[2];
 const page = await launch();
@@ -65,6 +65,12 @@ if (part === 'run' || part === 'wave' || part === 'compare') for (const speed of
   const r = await page.run(`new Promise((ok) => { const gaps = []; let before = performance.now(); const start = before; const long = []; const o = new PerformanceObserver((l) => long.push(...l.getEntries().map((e) => e.duration))); o.observe({ entryTypes: ['longtask'] }); const f = (now) => { gaps.push(performance.now() - before); before = performance.now(); if (before - start < 8000) requestAnimationFrame(f); else { gaps.sort((a, b) => a - b); ok({ frames: gaps.length, median: gaps[gaps.length >> 1], p99: gaps[Math.floor(gaps.length * 0.99)], max: gaps.at(-1), long }); } }; requestAnimationFrame(f); })`);
   console.log(`${speed}: 8 秒で ${r.frames} 回、間隔の中央値 ${r.median.toFixed(1)} ms、99% ${r.p99.toFixed(1)}、最大 ${r.max.toFixed(1)}、50 ms を超えた仕事 ${r.long.length} 回 ${r.long.join(' ')}`, await history());
   await click('⏸ Pause'); if (part === 'compare') { await sleep(100); console.log(await page.run(`document.querySelector('.compare thead').innerText + ' ' + document.querySelectorAll('.compare tbody tr')[1].innerText`)); }
+}
+if (part === 'back') {
+  await rebuild(); await click('1 分'); for (let i = 0; i < 10; i += 1) { await click('Step ▶'); await sleep(700); }
+  // 押してから、表の時刻が履歴の時刻に追いつくまで。その間の、描画の間隔の最大と、50 ms を超えた仕事
+  const back = () => page.run(`new Promise((ok) => { const long = []; const o = new PerformanceObserver((l) => long.push(...l.getEntries().map((e) => Math.round(e.duration)))); o.observe({ entryTypes: ['longtask'] }); const start = performance.now(); let [before, most] = [start, 0]; [...document.querySelectorAll('button')].find((b) => b.textContent === '◀ Step Back').click(); const f = () => { const now = performance.now(); most = Math.max(most, now - before); before = now; const at = document.querySelector('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext').split('、')[0]; if (document.querySelector('.compare thead').innerText.includes('後 ' + at) || now - start > 5000) setTimeout(() => ok({ at, time: Math.round(now - start), most: Math.round(most), long }), 100); else requestAnimationFrame(f); }; requestAnimationFrame(f); })`);
+  for (let i = 0; i < 9; i += 1) { console.log(JSON.stringify(await back())); await sleep(300); }
 }
 if (part === 'step') {
   // 押してから記録が進むまでと、「止める」が出たか

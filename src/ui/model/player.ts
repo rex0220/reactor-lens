@@ -1,4 +1,4 @@
-import { type Change, type Computation, createSession, type HistoryRecord, isMajor, type Plant, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
+import { type Change, type Computation, createSession, type Done, type HistoryRecord, isMajor, type Opening, type Plant, type PlantEvent, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
 import type { Digest } from '../../explain';
 import { type Before, createMemory } from './before';
 import { createDigests } from './digests';
@@ -21,7 +21,7 @@ const STEP_SECONDS = 0.4;
 const LONGEST_SECONDS = 0.5;
 /** つまみをキーで動かしてから、記録にするまでの秒数 */
 export const KEY_SECONDS = 0.3;
-/** 計算がこれより長くかかったら、「止める」に替える秒数 */
+/** 計算がこれより長くかかったら、「止める」に替え、ほかの操作を押せなくする秒数。それまでに押したことは、覚えておく（P24） */
 export const LONG_SECONDS = 0.3;
 /** 計算が追いつかないときに、次の描画へ持ち越す秒数の上限 */
 const LONGEST_CARRY = 0.1;
@@ -52,6 +52,8 @@ export interface Player {
   readonly plant: Plant;
   /** 操作と共有 URL の相手になる、いまの記録 */
   readonly record: HistoryRecord;
+  /** 解説と「前と後」の相手。長い計算の途中は、計算を始めた記録。ほかは、いまの記録 */
+  readonly subject: HistoryRecord;
   readonly oldest: number;
   readonly latest: number;
   /** 残っている記録を読む。位置は動かさない。範囲の外なら例外 */
@@ -70,6 +72,7 @@ export interface Player {
   readonly working: { readonly tick: number } | null;
   /** 「次のできごとまで」が止まったわけか、進めなかったわけ。次の操作で消える */
   readonly stop: Stop | null;
+  /** まだ記録にしていない、つまみの値。計算の間に動かしたものなら、終わってから待ち始める */
   readonly draft: Draft | null;
   /** 時間を進める必要があるか */
   readonly isBusy: boolean;
@@ -97,6 +100,8 @@ export interface Player {
   nextEvent(): void;
   /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
   seek(position: number): void;
+  /** 「直前へ」。無ければ、何もしない（UI-09） */
+  seekBefore(kind: Landmark): void;
   /** 操作の値を変えて、記録にする。`Run` は続ける */
   control(change: Change): void;
   /** つまみを動かす。`isHeld` は、つかんでいる間。キーで動かしたときは、少し待って記録にする */
@@ -106,6 +111,11 @@ export interface Player {
   /** いまの記録を「前」にする（5.11） */
   pickBaseline(): void;
   reset(): void;
+  /**
+   * すぐに `go` を行う。計算を始めたばかりなら、覚えておき、終わってから押した順に行う。`LONG_SECONDS` を過ぎていれば、行わない（5.5）。
+   * 記録を動かす上の操作は、どれも、これを通る。`pause` と `reset` は通らず、覚えたことも捨てる。
+   */
+  whenFree(go: () => void): void;
 
   /** 速さは、次の 1 件から効く。記録も、つまみの待ち時間も変えない */
   setSpeed(speed: Speed): void;
@@ -115,6 +125,18 @@ export interface Player {
   setAnimated(isAnimated: boolean): void;
   /** `seconds` 秒進める。`hasTime` は、この描画でまだ計算してよいか */
   advance(seconds: number, hasTime: () => boolean): void;
+}
+
+/** 履歴の件数の上限と、途中の状態。途中の値は、再生が自分で見る */
+export interface PlayerOptions extends Pick<SessionOptions, 'limit'> {
+  readonly opening?: Omit<Opening, 'watcher'>;
+}
+
+/** 計算の間に押されたこと */
+interface Waiting {
+  readonly go: () => void;
+  /** つまみを動かしたなら、その値 */
+  readonly draft: Draft | null;
 }
 
 /** 図に見せる 1 区間。`states` は、計算の途中で受け取った状態で、時刻の順 */
@@ -134,16 +156,28 @@ function stateIn({ states, from, to, seconds }: Leg, spent: number): State {
 
 /** 計算の途中。`finish` は、終わったときに 1 回だけ呼ぶ */
 interface Task {
-  readonly computation: Computation<{ readonly kind: 'done' } | Stop>;
+  readonly computation: Computation<Done | Stop>;
   /** 途中の状態 */
   readonly states: State[];
   readonly finish: () => void;
 }
 
-export function createPlayer(plant: Plant, options: SessionOptions = {}): Player {
-  const session = createSession(plant, options);
+export function createPlayer(plant: Plant, { opening, ...options }: PlayerOptions = {}): Player {
   const lines = createLines(plant);
   const digests = createDigests(plant, () => session.current);
+  /** 計算の途中で受け取ったものから、波形の線と、区間の要約を作る */
+  const watch = (state: State): void => {
+    lines.add(state);
+    digests.mark(state);
+  };
+  /** 受け取ったものを、いまの記録に結び付ける */
+  const attach = (): void => {
+    lines.attach(session.current, session.oldest);
+    digests.attach(session.current, session.oldest);
+  };
+  if (opening?.before) digests.open(opening.before);
+  const session = createSession(plant, opening ? { ...options, opening: { ...opening, watcher: { onTick: digests.tick, onState: watch } } } : options);
+  attach(); // 直前の記録とつながっていれば、計算し直した区間のもの。つながらなければ、いまの記録がいちばん古いので、捨てられる
   const notes = createNotes(session);
   const memory = createMemory(session);
   const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
@@ -159,8 +193,13 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
   /** 過ぎたのに、短すぎてまだ見せていない秒数。捨てると、描画の間隔で記録が変わる */
   let carry = 0;
   let task: Task | null = null;
-  /** `Step` か「次のできごとまで」を計算している秒数 */
+  /** `Step` か「次のできごとまで」の計算を始めた記録と、計算している秒数。計算していなければ 0 */
+  let base = session.current;
   let worked = 0;
+  /** 計算の間に押されたこと。押された順 */
+  let waiting: Waiting[] = [];
+  /** 終わったばかりの区間か、たどった記録のできごと */
+  let happened: readonly PlantEvent[] = [];
   /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
   let draft: (Draft & { readonly wait: number | null }) | null = null;
   let shown: Shown = { state: session.current.state, position: session.current.position };
@@ -172,16 +211,11 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     const state = leg !== null && isAnimated ? stateIn(leg, spent) : last;
     if (shown.state !== state || shown.position !== position) shown = { state, position };
   };
-  /** 計算の途中で受け取ったものから、波形の線と、区間の要約を作る */
-  const watch = (state: State): void => {
-    lines.add(state);
-    digests.mark(state);
-  };
   const drop = (): void => {
     lines.drop();
     digests.drop();
   };
-  /** 動きも計算も打ち切り、いまの記録を見せる */
+  /** 動きも計算も打ち切り、いまの記録を見せる。覚えたことは残す */
   const settle = (): void => {
     task?.computation.interrupt();
     task = null;
@@ -195,8 +229,8 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
   const forgetRod = (): void => {
     if (draft?.key === 'rod' && session.current.state.scram !== null) draft = null;
   };
-  /** いまの記録で、`Run` を止めるか。範囲の端では、いつも止まる */
-  const isStop = (): boolean => session.current.events.some((event) => event.kind === 'range-end' || (stopsAtEvents && isMajor(event)));
+  /** 見せ終えた記録で、`Run` を止めるか。範囲の端では、いつも止まる */
+  const isStop = (): boolean => happened.some((event) => event.kind === 'range-end' || (stopsAtEvents && isMajor(event)));
   /** 1 件を見せ終えた */
   const endLeg = (): void => {
     leg = null;
@@ -212,13 +246,13 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       const end = computation.next(chunk);
       // 1 回の `next()` は、区間の終わりを越えない。記録が替わっていれば、1 区間を計算し終えたか、過去の記録をたどった
       if (session.current !== before) {
-        lines.attach(session.current, session.oldest);
-        digests.attach(session.current, session.oldest);
+        attach();
         memory.added();
       }
       if (end !== null) {
         drop();
         task = null;
+        if (end.kind === 'done') happened = end.events;
         stop = end.kind === 'done' ? null : end;
         forgetRod();
         finish();
@@ -247,6 +281,13 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     return { computation: session.startStep(sectionLength, { onTick: digests.tick, onState }), states, finish };
   };
 
+  /** `Run` の、始めた 1 件を計算する。まだ途中なら false */
+  const finishOne = (hasTime: () => boolean): boolean => {
+    if (!compute(hasTime)) return false;
+    if (stop !== null) motion = 'still';
+    else if (leg === null) endLeg(); // 操作の記録には、見せるものが無い
+    return true;
+  };
   /** `Run` の次の 1 件。まだ計算の途中なら false */
   const runOn = (hasTime: () => boolean): boolean => {
     if (task === null) {
@@ -254,10 +295,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       const pace = speed;
       task = stepTask(RUN_LENGTHS[pace], (elapsed, isPast) => (isPast ? Math.min(elapsed / pace, LONGEST_SECONDS) : elapsed / pace));
     }
-    if (!compute(hasTime)) return false;
-    if (stop !== null) motion = 'still';
-    else if (leg === null) endLeg(); // 操作の記録には、見せるものが無い
-    return true;
+    return finishOne(hasTime);
   };
   /** `seconds` 秒ぶん見せる */
   const play = (seconds: number, hasTime: () => boolean): void => {
@@ -273,11 +311,11 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
         continue;
       }
       const left = leg.seconds - spent;
-      if (rest < left) {
+      if (rest < left - SAME_MOMENT) {
         spent += rest;
         return;
       }
-      rest -= left;
+      rest -= left; // 丸めのぶん、わずかに負になることがある。捨てずに、次へ持ち越す
       endLeg();
     }
     if (motion === 'run') carry = rest;
@@ -285,18 +323,18 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
 
   /** 操作の値を記録にする。`Run` は続ける */
   const apply = (change: Change): void => {
+    // 先に始めた 1 件を終えてから、値が変わるかを見る。途中で捨てるか、計算する前の値と比べると、計算の速さで記録が変わる（1C-01）
+    if (motion === 'run' && task !== null) finishOne(() => true);
     if (withControls(session.current.state, change).kind !== 'changed') return;
-    if (motion === 'run') {
-      compute(() => true); // 先に始めた 1 件を終えてから。途中で捨てると、計算の速さで記録が変わる
-      if (leg !== null) endLeg();
-    } else settle();
+    if (motion !== 'run') settle();
+    else if (leg !== null) endLeg();
     stop = null;
     notes.forgetLater();
     memory.forgetLater();
     session.control(change);
     memory.added();
     forgetRod();
-    if (motion === 'run' && isStop()) motion = 'still';
+    if (change.scram === true && stopsAtEvents) motion = 'still';
     look();
   };
   /** つまみの値を記録にする */
@@ -306,13 +344,25 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     draft = null;
     apply({ [key]: value });
   };
-  /** 記録を動かす操作を始める。計算の途中なら、始めない */
-  const begin = (): boolean => {
-    if (motion === 'work') return false;
+  /** 記録を動かす操作を始める */
+  const begin = (): void => {
     settle();
     commit();
     stop = null;
-    return true;
+  };
+  const forgetWaiting = (): void => {
+    waiting = [];
+    worked = 0;
+  };
+  const whenFree = (go: () => void, own: Draft | null = null): void => {
+    if (motion !== 'work') go();
+    else if (worked < LONG_SECONDS) waiting.push({ go, draft: own });
+  };
+  const seek = (position: number): void => {
+    begin();
+    // つまみの値を記録にしたとき、後の記録が捨てられていることがある
+    session.seek(Math.max(session.oldest, Math.min(position, session.latest)));
+    look();
   };
   const workOn = (hasTime: () => boolean): void => {
     if (!compute(hasTime)) return;
@@ -320,8 +370,23 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     else settle();
     look();
   };
+  /** 計算の間に押されたことを、順に行う。続けて計算が始まれば、1 つの長い計算とみなす */
+  const catchUp = (): void => {
+    const already = worked;
+    while (motion !== 'work') {
+      const [next, ...rest] = waiting;
+      if (next === undefined) {
+        worked = 0;
+        return;
+      }
+      waiting = rest;
+      next.go();
+      worked = already;
+    }
+  };
   /** 計算を始める。短ければ、ここで終わる */
   const work = (next: Task): void => {
+    base = session.current;
     task = next;
     motion = 'work';
     worked = 0;
@@ -332,6 +397,9 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     plant,
     get record() {
       return session.current;
+    },
+    get subject() {
+      return motion === 'work' ? base : session.current;
     },
     get oldest() {
       return session.oldest;
@@ -365,7 +433,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       return stop;
     },
     get draft() {
-      return draft;
+      return waiting.reduce<Draft | null>((last, { draft: own }) => own ?? last, draft);
     },
     get isBusy() {
       return motion !== 'still' || (draft !== null && draft.wait !== null);
@@ -384,44 +452,64 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       return memory.firstControl;
     },
 
-    run() {
-      if (begin()) motion = 'run';
+    run: () =>
+      whenFree(() => {
+        begin();
+        motion = 'run';
+      }),
+    pause() {
+      forgetWaiting();
+      settle();
     },
-    pause: settle,
     step() {
-      if (begin()) work(stepTask(length, (_, isPast) => (isPast ? 0 : STEP_SECONDS)));
+      const own = length; // 待つ間に変えても、押したときの長さで進む
+      whenFree(() => {
+        begin();
+        work(stepTask(own, (_, isPast) => (isPast ? 0 : STEP_SECONDS)));
+      });
     },
-    stepBack() {
-      if (!begin()) return;
-      session.stepBack();
-      look();
-    },
-    nextEvent() {
-      if (begin()) work({ computation: session.startNextEvent({ onTick: digests.tick, onState: watch }), states: [], finish: () => undefined });
-    },
-    seek(position) {
-      if (!begin()) return;
-      // つまみの値を記録にしたとき、後の記録が捨てられていることがある
-      session.seek(Math.max(session.oldest, Math.min(position, session.latest)));
-      look();
-    },
-    control(change) {
-      if (motion === 'work') return;
-      commit();
-      apply(change);
-    },
+    stepBack: () =>
+      whenFree(() => {
+        begin();
+        session.stepBack();
+        look();
+      }),
+    nextEvent: () =>
+      whenFree(() => {
+        begin();
+        work({ computation: session.startNextEvent({ onTick: digests.tick, onState: watch }), states: [], finish: () => undefined });
+      }),
+    seek: (position) => whenFree(() => seek(position)),
+    seekBefore: (kind) =>
+      whenFree(() => {
+        const position = notes.before(kind);
+        if (position !== null) seek(position);
+      }),
+    control: (change) =>
+      whenFree(() => {
+        commit();
+        apply(change);
+      }),
     adjust(key, value, isHeld) {
-      if (motion === 'work' || (key === 'rod' && session.current.state.scram !== null)) return;
-      if (draft !== null && draft.key !== key) commit();
-      draft = { key, value, wait: isHeld ? null : KEY_SECONDS };
+      const own = { key, value };
+      whenFree(() => {
+        if (key === 'rod' && session.current.state.scram !== null) return;
+        if (draft !== null && draft.key !== key) commit();
+        // 待つ間に長い計算になると、つまみが押せなくなり、離したことが届かない
+        draft = { ...own, wait: isHeld && worked < LONG_SECONDS ? null : KEY_SECONDS };
+      }, own);
     },
-    release: commit,
-    pickBaseline() {
-      if (begin()) memory.pick();
-    },
+    release: () => whenFree(commit),
+    pickBaseline: () =>
+      whenFree(() => {
+        begin();
+        memory.pick();
+      }),
+    whenFree: (go) => whenFree(go),
     reset() {
       draft = null;
       stop = null;
+      forgetWaiting();
       settle();
       session.reset();
       notes.forgetLater();
@@ -447,6 +535,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       if (motion === 'work') {
         worked += seconds;
         workOn(hasTime);
+        catchUp();
         return;
       }
       // 描画 1 回ごとに、少しは必ず計算する。時間を使い切っていても、止まったままにならない

@@ -12,4 +12,4 @@ export { type ControlResult, withControls } from './controls';
 export { inspect, type Readings } from './inspect';
 export type { Cause, HistoryRecord } from './record';
 export { LAST_TICK, restoreState } from './restore';
-export { type Computation, createSession, DEFAULT_HISTORY_LIMIT, type Halt, type Interrupted, type Opening, type Session, type SessionOptions, type Stop } from './session';
+export { type Computation, createSession, DEFAULT_HISTORY_LIMIT, type Done, type Halt, type Interrupted, type Opening, type Session, type SessionOptions, type Stop } from './session';

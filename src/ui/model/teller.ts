@@ -1,10 +1,10 @@
-import { isMajor } from '../../engine';
+import { type HistoryRecord, isMajor } from '../../engine';
 import { type Digest, explain, joinDigests, type Story } from '../../explain';
 import type { Player } from './player';
 
 // 解説を、いつ書き換えるか（docs/architecture.md 5.9）。何を書くかは src/explain/ が決める。
 //
-// 止まっている間は、いまの記録の解説を出す。`Run` の間は、間を空けて、前に書き換えてからの記録をまとめて書く。
+// 止まっている間は、いまの記録の解説を、長い計算の途中は、計算を始めた記録の解説を出す。`Run` の間は、間を空けて、前に書き換えてからの記録をまとめて書く。
 
 /** `Run` の間に、書いた解説を残しておく秒数。大きなできごとを書いた後は、長くする */
 export const KEEP_SECONDS = 1;
@@ -20,10 +20,12 @@ export interface Teller {
 }
 
 export function createTeller(player: Player): Teller {
+  /** 1 つ前の記録が残っていない記録の解説 */
+  const tellAlone = (record: HistoryRecord): Story => explain({ plant: player.plant, before: null, records: [record], digest: null });
   /** `from` の次から `to` までの記録の解説。`from` が残っていなければ、残っている、いちばん古い記録から */
   const tell = (from: number, to: number): Story => {
     const start = Math.max(from, player.oldest);
-    if (start >= to) return explain({ plant: player.plant, before: null, records: [player.recordAt(to)], digest: null });
+    if (start >= to) return tellAlone(player.recordAt(to));
     const [first, ...rest] = Array.from({ length: to - start }, (_, i) => player.recordAt(start + 1 + i));
     if (first === undefined) throw new RangeError('解説する記録がありません');
     const records = [first, ...rest] as const;
@@ -33,19 +35,18 @@ export function createTeller(player: Player): Teller {
     return explain({ plant: player.plant, before: player.recordAt(start), records, digest: joined });
   };
 
-  /** いまの記録 1 件の解説の控え。いちばん古くなった記録は、履歴が別の値に作り替えるので、記録だけを比べればよい */
-  let kept: { readonly record: Player['record']; readonly story: Story } | null = null;
+  /** 1 件の解説の控え。いちばん古くなった記録は、履歴が別の値に作り替えるので、記録だけを比べればよい */
+  let kept: { readonly record: HistoryRecord; readonly story: Story } | null = null;
   const tellNow = (): Story => {
-    const { record } = player;
-    if (kept?.record !== record) kept = { record, story: tell(record.position - 1, record.position) };
+    const { subject } = player;
+    // 長い計算の途中で、始めた記録が上限で捨てられていることがある
+    if (kept?.record !== subject) kept = { record: subject, story: subject.position > player.oldest ? tell(subject.position - 1, subject.position) : tellAlone(subject) };
     return kept.story;
   };
 
   /** `Run` の間に書いた解説。`to` は、書いた、いちばん新しい記録。`keep` は、残しておく秒数 */
   let written: { readonly to: number; readonly story: Story; readonly keep: number } | null = null;
   let age = 0;
-  /** 止まっている間に、最後に出した解説。長い計算の途中で出しておく */
-  let resting = tellNow();
   const write = (to: number, keep: number): void => {
     written = { to, story: tell(written?.to ?? to - 1, to), keep };
     age = 0;
@@ -58,14 +59,12 @@ export function createTeller(player: Player): Teller {
 
   return {
     get story() {
-      if (player.motion === 'work') return resting;
       return written?.story ?? tellNow();
     },
     advance(seconds) {
       const { motion, record } = player;
       if (motion !== 'run') {
         written = null;
-        if (motion !== 'work') resting = tellNow();
         return;
       }
       if (written === null) {

@@ -10,10 +10,12 @@ import type { Text } from './index';
 export const COEFFICIENT_UNIT = 'pcm/K';
 
 /** 数を、丸めず、指数の形にもせずに書く。桁は、読み戻すと同じ値になる、いちばん短いもの。負の符号は「−」 */
-export function writeNumber(value: number): string {
+export const writeNumber = (value: number): string => writeShifted(value, 0);
+/** `writeNumber()` と同じ。ただし、小数点を右へ `shift` 桁動かす */
+function writeShifted(value: number, shift: number): string {
   const [mantissa = '', exponent] = Math.abs(value).toExponential().split('e');
   const digits = mantissa.replace('.', '');
-  const point = Number(exponent) + 1; // 小数点の左の桁の数
+  const point = Number(exponent) + 1 + shift; // 小数点の左の桁の数
   const whole = point > 0 ? digits.slice(0, point).padEnd(point, '0') : '0';
   const rest = point > 0 ? digits.slice(point) : digits.padStart(digits.length - point, '0');
   return `${value < 0 ? '−' : ''}${whole}${rest === '' ? '' : `.${rest}`}`;
@@ -39,7 +41,10 @@ export function readNumber(key: NumberKey, written: string): number | null {
 export function differenceText({ kind, key }: Difference, text: Text, settings: Settings, controls: Controls): { readonly name: string; readonly value: string; readonly standard: string } {
   if (kind === 'setting') return { name: text.settings.names[key], value: settingText(key, settings, text), standard: settingText(key, STANDARD, text) };
   const write = (value: number | boolean): string => (typeof value === 'number' ? knobPercent(value) : value ? text.controls.on : text.controls.off);
-  return { name: text.controls[key], value: write(controls[key]), standard: write(STANDARD_CONTROLS[key]) };
+  const [now, standard] = [controls[key], write(STANDARD_CONTROLS[key])];
+  // 共有 URL からは、標準とわずかに違う値も入る。同じ数字が並ばないように、そのときだけ、丸めずに書く（1E-08）
+  const isSame = parseFloat(write(now)) === parseFloat(standard); // 「20.00%」と「20%」も、同じ数字
+  return { name: text.controls[key], value: typeof now === 'number' && isSame ? `${writeShifted(now, 2)}%` : write(now), standard };
 }
 /** 組み替える値 1 つ。数には、単位を付ける */
 export function settingText(key: SettingKey, settings: Settings, { settings: { decay }, controls }: Text): string {

@@ -94,10 +94,10 @@ describe('色と水面と印（UI-03）', () => {
     expect(count).toBe(300 * plant.ticksPerSecond);
   });
 
-  it('印の長さは、流れに比例して伸びる。流れていなければ、印を付けない', () => {
-    expect([0, 0.001, 1].map(dashFor)).toEqual([0, 0, 21]);
-    expect(dashFor(0.5)).toBe(12);
-    expect(dashFor(100)).toBeLessThan(PITCH);
+  it('印の長さは、少しでも流れていれば、流れに比例する。頭打ちにして、印どうしはつながらない（1D-02）', () => {
+    for (const [flow, dash] of [[0, 0], [0.001, 0.021], [0.013, 0.273], [0.04, 0.84], [0.5, 10.5], [1, 21], [1.5, 31.5]] as const) expect(dashFor(flow)).toBeCloseTo(dash, 12);
+    expect([2, 100].map(dashFor)).toEqual([36, 36]);
+    expect(PITCH).toBeGreaterThan(36);
   });
 
   it('印は、図が時間を追って動いている間だけ、流れの速さで進む（1B-10）', () => {

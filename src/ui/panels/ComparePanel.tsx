@@ -110,6 +110,7 @@ function OperationTable({ operation: { before, after }, plant, text }: { readonl
 function RebuildTable({ rebuild, text }: { readonly rebuild: Rebuild | null; readonly text: Text }) {
   const { compare: t, events } = text;
   if (rebuild === null) return <p className="text-muted">{t.noEarlier}</p>;
+  if (rebuild.kind === 'pending') return <p className="text-muted">{t.pending}</p>;
   if (rebuild.kind === 'lost') return <p className="text-changed">{t.lost(timeOf(rebuild.plant, rebuild.since, text), fixed(DEFAULT_HISTORY_LIMIT, 0))}</p>;
   const { tick, since, isShort, before, after } = rebuild;
   const sides = [before, after] as const;
@@ -149,7 +150,7 @@ export function ComparePanel({ player, comparer, act, comparison, compare, text 
       <div className="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <Segments label={t.title} current={comparison} choices={COMPARISONS.map((key) => ({ key, label: t.names[key] }))} onChoose={compare} />
         {comparison === 'operation' ? (
-          <Button disabled={player.working !== null} className="py-0! text-[0.8125rem]!" onClick={() => act((p) => p.pickBaseline())}>
+          <Button disabled={player.working !== null} note={player.working === null ? undefined : text.controls.locked} className="py-0! text-[0.8125rem]!" onClick={() => act((p) => p.pickBaseline())}>
             {t.pick}
           </Button>
         ) : null}

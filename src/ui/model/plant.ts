@@ -70,12 +70,13 @@ function between(kelvin: number, low: number, high: number): string {
 export const waterColor = (kelvin: number): string => between(kelvin, 275, 345);
 export const fuelColor = (kelvin: number): string => between(kelvin, 300, 1000);
 
-/** 流れの印。`dash` は長さで、`PITCH` ごとに 1 つ並ぶ */
+/** 流れの印の間隔。印は、この長さごとに 1 つ並ぶ */
 export const PITCH = 44;
-/** これより遅い流れには、印を付けない。定格を 1 とする */
-const LEAST_FLOW = 0.005;
-/** 流れの大きさ `flow`（定格を 1 とする）に比例した、印の長さ。流れていなければ 0 */
-export const dashFor = (flow: number): number => (flow < LEAST_FLOW ? 0 : Math.min(3 + 18 * flow, PITCH - 8));
+/** 定格の流れの印の長さと、頭打ちにする長さ。隣の印とつながると、流れに見えない */
+const RATED_DASH = 21;
+const LONGEST_DASH = 36;
+/** 流れの大きさ `flow`（定格を 1 とする）に比例した、印の長さ。下駄を履かせると、少ない流れを多く見せる（1D-02） */
+export const dashFor = (flow: number): number => Math.min(RATED_DASH * flow, LONGEST_DASH);
 
 /** 流れの大きさ。定格を 1 とする。2 次系は、運ぶ熱で表す */
 export interface Flows {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Controls } from '../src/engine';
 import { BUILD_RANGES, NUMBER_KEYS, type Settings, STANDARD, STANDARD_CONTROLS } from '../src/share/experiment';
 import { differenceText, longestOf, rangeOf, readNumber, settingText, TEXTS, writeNumber } from '../src/text';
-import { subtract } from '../src/text/format';
+import { fixed, signed, subtract } from '../src/text/format';
 import { randomNumbers } from './helpers';
 
 // 組み替える値の書き方と読み方（UI-10。設計書 5.11）
@@ -57,7 +57,51 @@ describe('標準と違う値の書き方（UI-10）', () => {
   });
 });
 
+describe('標準とわずかに違う値（1E-08）', () => {
+  const controls: Controls = { rod: 0.2, load: 1, pump: true, pumpSpeed: 1, autoScram: true };
+  const tell = (key: keyof Controls, value: number): readonly string[] => {
+    const { value: now, standard } = differenceText({ kind: 'control', key }, TEXTS.ja, STANDARD, { ...controls, [key]: value });
+    return [now, standard];
+  };
+  it('書くと標準と同じ数字になるときだけ、丸めずに書く', () => {
+    expect([tell('rod', 0.2000001), tell('rod', 0.19999999), tell('rod', 0.2 + 1e-15), tell('load', 1 - 2 ** -53), tell('pumpSpeed', 0.9999999)]).toEqual([
+      ['20.00001%', '20%'],
+      ['19.999999%', '20%'],
+      ['20.0000000000001%', '20%'],
+      ['99.99999999999999%', '100%'],
+      ['99.99999%', '100%'],
+    ]);
+    // 「20.00%」と「20%」も、同じ数字とみなす
+    expect([tell('rod', 0.20001), tell('rod', 0.20004), tell('rod', 0.2001), tell('rod', 0.205), tell('load', 0.29)].map(([now]) => now)).toEqual(['20.001%', '20.004%', '20.01%', '20.5%', '29%']);
+    // 数字が違えば、つまみと同じ桁に丸める
+    expect([tell('rod', 0.123456), tell('load', 0.07 * 1.1)].map(([now]) => now)).toEqual(['12.35%', '7.7%']);
+  });
+  it('標準と違えば、いつも、標準と違う数字になる', () => {
+    const random = randomNumbers(8);
+    for (let count = 0; count < 2000; count += 1) {
+      const value = 0.2 * (1 + (random() - 0.5) * 10 ** -Math.floor(random() * 17));
+      const [now, standard] = tell('rod', value);
+      if (value !== 0.2) expect(parseFloat(now!), String(value)).not.toBe(parseFloat(standard!));
+      // 0.0001% に丸めてから、0.01% に丸める
+      expect(Math.abs(parseFloat(now!) / 100 - value)).toBeLessThanOrEqual(0.0000506);
+    }
+  });
+});
+
 describe('差（UI-11）', () => {
+  it('書いた数字と、必ず合う。ちょうど境目の値でも（1E-01）', () => {
+    expect([fixed(100.05, 1), subtract(100, 100.05, 1)]).toEqual(['100.0', '±0.0']);
+    expect([fixed(15.545, 2), fixed(15.532122380837693, 2), subtract(15.545, 15.532122380837693, 2)]).toEqual(['15.54', '15.53', '−0.01']);
+    const numberIn = (written: string): number => Number(written.replace(/[±+,]/g, '').replace('−', '-'));
+    const random = randomNumbers(3);
+    for (let count = 0; count < 5000; count += 1) {
+      const n = Math.floor(random() * 3);
+      // 境目（末尾が 5）と、そのごく近く
+      const [a, b] = [0, 1].map(() => (Math.round((random() - 0.5) * 4000) + 0.5) / 10 ** n + (random() < 0.5 ? 0 : (random() - 0.5) * 1e-12)) as [number, number];
+      expect(numberIn(subtract(a, b, n)), `${a} → ${b}（${n} 桁）`).toBeCloseTo(numberIn(fixed(b, n)) - numberIn(fixed(a, n)), 9);
+      expect(numberIn(signed(a, n)), `${a}（${n} 桁）`).toBe(numberIn(fixed(a, n)));
+    }
+  });
   it('書いた桁の数字で引く', () => {
     expect([subtract(100.04, 100.06, 1), subtract(100.06, 100.14, 1), subtract(100, 108.6, 1), subtract(108.6, 100, 1), subtract(-0.04, 0.04, 1), subtract(15.5, 15.514, 2), subtract(1000.4, 999.6, 0), subtract(-63.84, -10.04, 1)]).toEqual(['+0.1', '±0.0', '+8.6', '−8.6', '±0.0', '+0.01', '±0', '+53.8']);
   });

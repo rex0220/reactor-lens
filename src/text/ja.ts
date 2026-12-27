@@ -67,6 +67,10 @@ export const ja = {
     autoScram: '自動スクラム',
     scram: 'スクラム',
     scramNote: '全部の制御棒を落として、核分裂を止めます。',
+    /** 押せないわけ */
+    locked: '計算の途中です。終わるまで待つか、「止める」を押してください。',
+    atOldest: 'いま、残っている、いちばん古い記録にいます。',
+    single: '記録は、まだ 1 つだけです。',
     scrammed: 'スクラムした後は、動かせません。Step Back で戻るか、Reset でやり直してください。',
     on: '入',
     off: '切',
@@ -164,7 +168,7 @@ export const ja = {
     since: {
       lessons: {
         rods: (power: string) => `制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ ${power} です。変わったのは温度です。`,
-        load: () => '制御棒は動かしていませんが、負荷に合わせて、熱出力が変わりました。',
+        load: () => '制御棒の位置は始めと同じですが、熱出力は、負荷に見合う大きさに変わりました。',
       },
       main: (list: readonly (readonly [key: Compared, from: string, to: string])[]) => `始めと比べて、${list.map(([key, from, to]) => `${COMPARED[key]}は ${from} から ${to}`).join('、')} に変わりました。`,
       parts: (list: readonly (readonly [part: string, value: string])[]) => `反応度は、${list.map(([part, value]) => `${part} ${value}`).join('、')} pcm が打ち消し合っています。`,
@@ -330,6 +334,9 @@ export const ja = {
     lesson: '係数を 0 にするか、崩壊熱を無しにすると、その働きが無いときの動きを見られます。',
     range: (min: string, max: string) => `${min}〜${max}`,
     wrong: (min: string, max: string) => `${min} から ${max} までの数にしてください`,
+    /** 押せないわけ */
+    same: 'いまの原子炉と同じ値です。どれかを変えると、押せます。',
+    outside: '数でないか、範囲の外の値があります。',
     decay: '崩壊熱を出す',
   },
   compare: {
@@ -355,6 +362,7 @@ export const ja = {
     kinds: { picked: '「前」は、選んだ記録です。', scheduled: '「前」は、予定の操作が入る直前の記録です。', start: '「前」は、始まりの記録です。' },
     noBefore: 'この履歴には、操作の前の記録がありません。「この記録を『前』にする」を押すと、いまの記録を「前」にして、その後と比べられます。',
     noEarlier: '組み替えると、組み替える前の原子炉と、同じ時刻の値を並べます。組み替える前に、比べたい時刻まで動かしてください。',
+    pending: '計算しています。',
     lost: (time: string, limit: string) => `${time}より前の記録が残っていないので、比べられません。履歴に残るのは、新しい ${limit} 件までです。`,
     unchanged: { name: '変えた値', value: 'なし' },
     highest: '熱出力の最大',

@@ -29,8 +29,8 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
         const { kind, key } = change;
         const { name, value, standard } = differenceText(change, text, settings, controls);
         const label = kind === 'control' ? t.restore : t.restart;
-        const reason = kind === 'control' && key === 'rod' && scram !== null ? text.controls.scrammed : undefined;
-        const isOff = player.working !== null || reason !== undefined;
+        const reason = player.working !== null ? text.controls.locked : kind === 'control' && key === 'rod' && scram !== null ? text.controls.scrammed : undefined;
+        const isOff = reason !== undefined;
         return (
           <span key={key} data-change={key}>
             {name} <b className="font-semibold text-changed">{value}</b>

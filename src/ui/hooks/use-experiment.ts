@@ -40,11 +40,12 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   };
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {
     const { player, comparer } = handle;
-    if (player.motion === 'work') return;
-    const settings = { ...settingsOf(player.plant.definition), auto: player.record.state.controls.autoScram, ...changes };
-    setDrafts((now) => Object.fromEntries(Object.entries(now).filter(([key]) => changes[key as BuildKey] === undefined)));
-    compare('rebuild');
-    handle.open(createPlayer(plantOf(sample, settings)), hasMoved(player) ? player : comparer.earlier);
+    player.whenFree(() => {
+      const settings = { ...settingsOf(player.plant.definition), auto: player.record.state.controls.autoScram, ...changes };
+      setDrafts((now) => Object.fromEntries(Object.entries(now).filter(([key]) => changes[key as BuildKey] === undefined)));
+      compare('rebuild');
+      handle.open(createPlayer(plantOf(sample, settings)), hasMoved(player) ? player : comparer.earlier);
+    });
   };
   const write: ExperimentHandle['write'] = (changes) => setDrafts((now) => ({ ...now, ...changes }));
   return [handle, { sample, drafts, comparison, write, compare, choose, rebuild }];

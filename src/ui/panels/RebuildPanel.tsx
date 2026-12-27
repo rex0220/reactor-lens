@@ -55,16 +55,22 @@ export function RebuildPanel({ player, drafts, write, rebuild, text }: RebuildPa
   /** 書いてある値。読めない数は null */
   const values = { doppler: readNumber('doppler', writtenOf('doppler')), moderator: readNumber('moderator', writtenOf('moderator')), decay };
   const changed = BUILD_KEYS.filter((key) => values[key] !== now[key]);
-  const canApply = player.working === null && changed.length > 0 && changed.every((key) => values[key] !== null);
+  /** 押せないわけ。押せるなら無い */
+  const reasonFor = (): string | undefined => {
+    if (player.working !== null) return text.controls.locked;
+    if (changed.length === 0) return t.same;
+    return changed.some((key) => values[key] === null) ? t.outside : undefined;
+  };
+  const reason = reasonFor();
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (canApply) rebuild(Object.fromEntries(changed.map((key) => [key, values[key]])) as Partial<BuildSettings>);
+    if (reason === undefined) rebuild(Object.fromEntries(changed.map((key) => [key, values[key]])) as Partial<BuildSettings>);
   };
   return (
     <form onSubmit={submit}>
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Button isSubmit disabled={!canApply} className="py-0.5">
+        <Button isSubmit disabled={reason !== undefined} note={reason} className="py-0.5">
           {t.apply}
         </Button>
         <p className="min-w-0 flex-[1_1_14rem] text-muted">{t.note}</p>

@@ -4,6 +4,7 @@ import { type Digest, joinDigests } from '../src/explain';
 import { type Band, createDigester, isCalm, written } from '../src/explain/digest';
 import { courseOf, type Part, type Reason } from '../src/explain/leg';
 import { SAMPLES } from '../src/samples';
+import { fixed } from '../src/text/format';
 import { plantOf, randomNumbers } from './helpers';
 
 // 区間の要約と、熱出力の動きの分け方（UI-05・GEN-04。設計書 5.9、AD-28、付録 B.6）。値の並びをじかに渡して、数え上げた答えと比べる。
@@ -30,6 +31,18 @@ function counted(list: readonly Glance[]): Omit<Digest, 'calm'> {
   const turnAt = (index: number) => ({ at: list[index] as Glance, before: bandOf(list.slice(0, index + 1)), after: bandOf(list.slice(index)) });
   return { first: list[0] as Glance, last: list.at(-1) as Glance, all: bandOf(list), top: turnAt(powers.indexOf(Math.max(...powers))), bottom: turnAt(powers.indexOf(Math.min(...powers))) };
 }
+
+describe('書いた桁の数字（1RB-07・1E-01）', () => {
+  it('画面に書く数字と、いつも同じ。ちょうど境目の値でも', () => {
+    const numberIn = (value: number): number => Number(fixed(value, 1).replaceAll(',', '').replace('−', '-'));
+    expect([written(100.05), fixed(100.05, 1), written(-0.04), written(0.05), written(-63.85)]).toEqual([1000, '100.0', 0, 1, -639]);
+    const random = randomNumbers(6);
+    for (let count = 0; count < 5000; count += 1) {
+      const value = (Math.round((random() - 0.5) * 40_000) + 0.5) / 10 + (random() < 0.5 ? 0 : (random() - 0.5) * 1e-11);
+      expect(written(value) / 10, String(value)).toBeCloseTo(numberIn(value), 9);
+    }
+  });
+});
 
 describe('区間の要約（AD-28・AD-29）', () => {
   it('書いた桁の数字は、画面と同じく、0 から離れるほうへ丸める', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { advance, type Change, inspect, type Plant, type SectionLength, type SessionOptions, type State, stateAt } from '../src/engine';
 import type { SampleId } from '../src/samples';
 import { plantOf, type Settings, STANDARD } from '../src/share/experiment';
-import { createComparer, hasMoved, type Rebuild, type Side, TABLE_SECONDS } from '../src/ui/model/compare';
+import { type Comparer, createComparer, hasMoved, type Rebuild, type Side, TABLE_SECONDS } from '../src/ui/model/compare';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { randomNumbers } from './helpers';
 
@@ -79,8 +79,17 @@ function check(earlier: Player, player: Player, found: Rebuild | null): boolean 
   verify(found.after, player, player.record.position);
   return true;
 }
+/** 表を開いて、できあがるまで待つ */
+function read(comparer: Comparer): Rebuild | null {
+  void comparer.rebuild;
+  for (let count = 0; comparer.isBusy; count += 1) {
+    if (count > 10_000) throw new Error('終わりません');
+    comparer.advance(0, FAST);
+  }
+  return comparer.rebuild;
+}
 const compare = (earlier: Player, player: Player): Extract<Rebuild, { kind: 'compared' }> => {
-  const { rebuild } = createComparer(player, earlier);
+  const rebuild = read(createComparer(player, earlier));
   if (rebuild?.kind !== 'compared') throw new Error('比べられません');
   check(earlier, player, rebuild);
   return rebuild;
@@ -98,9 +107,8 @@ describe('同じ時刻で比べる（UI-11）', () => {
     const comparer = createComparer(player, earlier);
     const seen: (number | boolean)[][] = [];
     const look = (): void => {
-      comparer.advance(0);
-      expect(check(earlier, player, comparer.rebuild)).toBe(true);
-      const { rebuild } = comparer;
+      const rebuild = read(comparer);
+      expect(check(earlier, player, rebuild)).toBe(true);
       if (rebuild?.kind === 'compared') seen.push([rebuild.tick / 200, rebuild.isShort]);
     };
     look();
@@ -163,8 +171,7 @@ describe('熱出力の最大（1RA-03・1RB-05）', () => {
     const comparer = createComparer(player, earlier);
     for (const move of [60, 0.1, 0.1, 1, 1, 1, 1, 1, 1, 1, 60, 60, 600] as const) {
       go(player, move);
-      comparer.advance(0);
-      check(earlier, player, comparer.rebuild);
+      check(earlier, player, read(comparer));
     }
     // 山を越えた後も、山の値が残る
     const { rebuild } = comparer;
@@ -180,8 +187,7 @@ describe('熱出力の最大（1RA-03・1RB-05）', () => {
     for (let count = 0; count < 60; count += 1) {
       go(player, 1);
       if (count % 7 !== 0 && count < 55) continue;
-      comparer.advance(0);
-      check(earlier, player, comparer.rebuild);
+      check(earlier, player, read(comparer));
       if (comparer.rebuild?.kind === 'compared') sinces.push(comparer.rebuild.since / 200);
     }
     expect(sinces).toEqual([0, 0, 0, 0, 0, 7, 14, 21, 27, 28, 29, 30, 31]);
@@ -212,7 +218,7 @@ describe('熱出力の最大（1RA-03・1RB-05）', () => {
     const comparer = createComparer(player, earlier);
     expect(comparer.rebuild).toEqual({ kind: 'lost', plant: player.plant, since: at(12) });
     go(player, 60, 1, 1);
-    expect(check(earlier, player, comparer.rebuild)).toBe(true);
+    expect(check(earlier, player, read(comparer))).toBe(true);
     // 逆に、いまの原子炉のほうが捨てられている
     const short = go(start('rod-out-1'), 1);
     expect(createComparer(go(start('rod-out-1', { doppler: 0 }, { limit: 2 }), 1, 1, 1), short).rebuild).toMatchObject({ kind: 'lost', since: at(2) });
@@ -233,8 +239,7 @@ describe('熱出力の最大（1RA-03・1RB-05）', () => {
     })();
     const count = (): number => {
       spy.mockClear();
-      comparer.advance(0);
-      expect(comparer.rebuild?.kind).toBe('compared');
+      expect(read(comparer)?.kind).toBe('compared');
       return Math.round(spy.mock.calls.length / perTick / 200);
     };
     expect(count()).toBe(50); // 10 秒 → 1 分
@@ -244,9 +249,9 @@ describe('熱出力の最大（1RA-03・1RB-05）', () => {
     go(player, 1);
     expect(count()).toBe(1);
     go(player, 'back');
-    expect(count()).toBe(110); // 控えより前へ戻ったので、状態だけを計算し直す
+    expect(count()).toBe(110); // 控えより前へ戻ったので、計算し直す
     go(player, 1);
-    expect(count()).toBe(0); // 控えと同じ時刻
+    expect(count()).toBe(1);
     go(player, 600);
     expect(count()).toBe(0); // 記録と同じ時刻なので、計算は要らない
     go(player, 'back');
@@ -262,7 +267,7 @@ describe('Run の間の、先回りの計算（5.11）', () => {
     const list = Array.from({ length: frames }, (_, i) => {
       player.advance(1 / 64, FAST);
       spy.mockClear();
-      comparer.advance(1 / 64);
+      comparer.advance(1 / 64, FAST);
       if (isWatched(i)) void comparer.rebuild;
       return spy.mock.calls.length;
     });
@@ -281,15 +286,13 @@ describe('Run の間の、先回りの計算（5.11）', () => {
     const most = Math.max(...watched);
     expect(watched.reduce((sum, count) => sum + count, 0)).toBeGreaterThan(10 * most);
     player.pause();
-    comparer.advance(0);
-    expect(check(earlier, player, comparer.rebuild)).toBe(true);
+    expect(check(earlier, player, read(comparer))).toBe(true);
     // 見なくなって 0.5 秒たてば、もう計算しない
     player.run();
     expect(costs(player, comparer, 192, () => false).slice(34)).toEqual(Array.from({ length: 158 }, () => 0));
     expect(player.record.state.tick).toBeLessThan(earlier.record.state.tick);
     player.pause();
-    comparer.advance(0);
-    expect(check(earlier, player, comparer.rebuild)).toBe(true);
+    expect(check(earlier, player, read(comparer))).toBe(true);
     const direct = vi.spyOn(Math, 'exp');
     stateAt(earlier.plant, earlier.recordAt(2).state, earlier.recordAt(2).state.tick + at(60));
     expect(most).toBeLessThanOrEqual(direct.mock.calls.length * 1.1);
@@ -316,6 +319,116 @@ describe('Run の間の、先回りの計算（5.11）', () => {
   });
 });
 
+describe('描画の間に分ける計算（1E-03）', () => {
+  const SLOW = (): boolean => false;
+  /** `job` の間に計算した刻みの数 */
+  function ticksIn(plant: Plant, state: State, job: () => void): number {
+    const spy = vi.spyOn(Math, 'exp');
+    stateAt(plant, state, state.tick + 1000);
+    const perTick = spy.mock.calls.length / 1000;
+    spy.mockClear();
+    job();
+    const count = spy.mock.calls.length / perTick;
+    spy.mockRestore();
+    return count;
+  }
+  it('10 分の区間の途中へ戻っても、描画 1 回に計算するのは 1 秒ぶんまで。できるまでは、前の表を出しておく', () => {
+    const earlier = go(start('rod-out-1'), 600, 600, 600);
+    const player = go(start('rod-out-1', { doppler: -1 }), 60, 60, 60, 60, 60, 600);
+    const comparer = createComparer(player, earlier);
+    const before = read(comparer);
+    expect([before?.kind, comparer.isBusy]).toEqual(['compared', false]);
+    go(player, 'back'); // 4 分。組み替える前は、10 秒の記録から計算し直す
+    const costs: number[] = [];
+    const frame = (job: () => void): void => void costs.push(ticksIn(earlier.plant, earlier.recordAt(1).state, job));
+    frame(() => comparer.advance(0, SLOW));
+    while (comparer.isBusy) {
+      frame(() => {
+        const { rebuild } = comparer;
+        if (comparer.isBusy) expect(rebuild).toBe(before);
+      });
+      frame(() => comparer.advance(1 / 64, SLOW));
+      if (costs.length > 2000) throw new Error('終わりません');
+    }
+    // 1 秒（200 刻み）と、値の読み出しのぶん。4 分 − 10 秒 = 230 秒ぶんを、230 回に分ける
+    expect([Math.max(...costs) < 230, costs.filter((count) => count > 100).length]).toEqual([true, 230]);
+    expect(check(earlier, player, comparer.rebuild)).toBe(true);
+    // 速い機械なら、1 回で終わる
+    go(player, 'back');
+    comparer.advance(1 / 64, FAST);
+    expect(comparer.isBusy).toBe(false);
+    expect(check(earlier, player, comparer.rebuild)).toBe(true);
+  });
+  it('開いたばかりで、出しておく表が無ければ、途中だと知らせる。短い計算なら、すぐ出す', () => {
+    const earlier = go(start('rod-out-1'), 600, 600);
+    const player = go(start('rod-out-1', { doppler: -1 }), 60, 60);
+    const comparer = createComparer(player, earlier);
+    expect(comparer.isBusy).toBe(false); // まだ欄を見ていない
+    expect([comparer.rebuild, comparer.isBusy]).toEqual([{ kind: 'pending' }, true]);
+    expect(check(earlier, player, read(comparer))).toBe(true);
+    // 欄を閉じて 0.5 秒たてば、計算をやめる。また開いても、閉じる前の表は出さない
+    go(player, 60);
+    comparer.advance(0.4, SLOW);
+    expect(comparer.isBusy).toBe(true);
+    comparer.advance(0.2, SLOW);
+    expect(comparer.isBusy).toBe(false);
+    expect(ticksIn(earlier.plant, earlier.recordAt(1).state, () => comparer.advance(1 / 64, FAST))).toBeLessThan(10);
+    expect(comparer.rebuild).toEqual({ kind: 'pending' });
+    const near = go(start('rod-out-1', { doppler: -1 }), 0.1, 0.1);
+    const quick = createComparer(near, go(start('rod-out-1'), 60));
+    expect(quick.rebuild?.kind).toBe('compared');
+  });
+  it('計算が追いつかない機械の Run でも、表はできる。相手を、できるまで替えない', () => {
+    const earlier = go(start('rod-out-1'), 600, 600, 600, 600, 600, 600, 600);
+    const player = start('rod-out-1', { doppler: -1 });
+    player.setSpeed(1000);
+    const comparer = createComparer(player, earlier);
+    void comparer.rebuild;
+    player.run();
+    const seen: { readonly time: number; readonly tick: number }[] = [];
+    let last = comparer.rebuild;
+    for (let count = 1; count <= 64 * 4; count += 1) {
+      player.advance(1 / 64, FAST);
+      let left = 10; // 1 回に 10 秒ぶん。1 秒では 640 秒ぶんで、Run の 1,000 秒ぶんに足りない
+      comparer.advance(1 / 64, () => (left -= 1) > 0);
+      const { rebuild } = comparer;
+      if (rebuild === last) continue;
+      last = rebuild;
+      if (rebuild?.kind !== 'compared') throw new Error('比べられません');
+      seen.push({ time: count / 64, tick: rebuild.tick });
+      // 出した表は、いつも、ある記録の表として正しい
+      const position = Array.from({ length: player.latest + 1 }, (_, i) => i).find((i) => player.recordAt(i).state.tick === rebuild.tick)!;
+      const { state } = replay(earlier, earlier.latest, rebuild.tick, () => undefined);
+      expect([rebuild.before.state, rebuild.after.state]).toEqual([state, player.recordAt(position).state]);
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    seen.slice(1).forEach(({ time, tick }, i) => expect([time - seen[i]!.time >= TABLE_SECONDS - 1 / 64, time - seen[i]!.time < 2.2, tick > seen[i]!.tick]).toEqual([true, true, true]));
+  });
+});
+
+describe('とても遅い機械の Run（1E-03）', () => {
+  it('100 倍で、計算が Run に追いつかなくても、表が 5 秒より長く止まらない', () => {
+    const earlier = go(start('rod-out-1'), 600, 600, 600);
+    const player = start('rod-out-1', { doppler: -1 });
+    player.setSpeed(100);
+    const comparer = createComparer(player, earlier);
+    void comparer.rebuild;
+    player.run();
+    // 描画 1 回に 1 秒ぶん。毎秒 64 秒ぶんで、Run の 100 秒ぶんに足りない。画面は、毎秒 10 回ほど表を読む
+    const times = [0];
+    let last = comparer.rebuild;
+    for (let count = 1; count <= 64 * 16; count += 1) {
+      player.advance(1 / 64, FAST);
+      comparer.advance(1 / 64, () => false);
+      if (count % 6 > 0 || comparer.rebuild === last) continue;
+      last = comparer.rebuild;
+      times.push(count / 64);
+    }
+    const waits = [...times.slice(1), 16].map((time, i) => time - times[i]!);
+    expect(Math.max(...waits)).toBeLessThan(5);
+  });
+});
+
 describe('手の操作をしたか（5.11）', () => {
   it('比べる時刻までの操作だけを数え、記録が捨てられた後も覚えている', () => {
     const earlier = go(start('steady-1', {}, { limit: 4 }), 1, 1, { load: 0.95 }, 1, 1, 1);
@@ -323,7 +436,7 @@ describe('手の操作をしたか（5.11）', () => {
     const seen: (boolean | string)[] = [];
     for (let count = 0; count < 5; count += 1) {
       go(player, 1);
-      const { rebuild } = createComparer(player, earlier);
+      const rebuild = read(createComparer(player, earlier));
       check(earlier, player, rebuild);
       seen.push(rebuild?.kind === 'compared' ? rebuild.before.isOperated : 'lost');
     }
@@ -341,7 +454,7 @@ describe('いつ書き換えるか（5.11）', () => {
   const pass = (player: Player, comparer: ReturnType<typeof createComparer>, frames: number): void => {
     for (let count = 0; count < frames; count += 1) {
       player.advance(1 / 64, FAST);
-      comparer.advance(1 / 64);
+      comparer.advance(1 / 64, FAST);
     }
   };
   it('Run の間は 1 秒に 1 回。止めれば、すぐいまの記録のものになる', () => {
@@ -350,7 +463,7 @@ describe('いつ書き換えるか（5.11）', () => {
     const comparer = createComparer(player, earlier);
     const [first] = [comparer.rebuild, comparer.operation];
     player.run();
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     const seen = new Map<unknown, number>();
     const operations = new Set<unknown>();
     for (let count = 1; count <= 64 * 5; count += 1) {
@@ -364,7 +477,7 @@ describe('いつ書き換えるか（5.11）', () => {
     pass(player, comparer, 20);
     expect(comparer.operation.after).not.toBe(player.record);
     player.pause();
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     expect(comparer.operation).toEqual({ before: player.baseline, after: player.record });
     expect(check(earlier, player, comparer.rebuild)).toBe(true);
   });
@@ -385,10 +498,10 @@ describe('いつ書き換えるか（5.11）', () => {
       const comparer = createComparer(player, null);
       const { operation } = comparer;
       player.run();
-      comparer.advance(0);
+      comparer.advance(0, FAST);
       const changed = Array.from({ length: rate }, () => {
         player.advance(1 / rate, FAST);
-        comparer.advance(1 / rate);
+        comparer.advance(1 / rate, FAST);
         return comparer.operation !== operation;
       });
       expect(changed.indexOf(true), `毎秒 ${rate} 回`).toBe(rate - 1);
@@ -399,10 +512,10 @@ describe('いつ書き換えるか（5.11）', () => {
     const comparer = createComparer(player, null);
     void comparer.operation;
     player.step();
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     settle(player);
     player.run();
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     pass(player, comparer, 5);
     expect(comparer.operation.after).toBe(player.record);
   });
@@ -410,34 +523,73 @@ describe('いつ書き換えるか（5.11）', () => {
     const player = go(start('rod-out-1', { doppler: -1 }), 60);
     const comparer = createComparer(player, go(start('rod-out-1'), 60));
     const { rebuild } = comparer;
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     expect(comparer.rebuild).toBe(rebuild);
     go(player, 1);
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     expect(comparer.rebuild).not.toBe(rebuild);
   });
   it('長い計算の途中は、始める前の表を出しておく', () => {
     const player = go(start('steady-1'), 1);
     const comparer = createComparer(player, go(start('steady-1'), 60));
-    const before = [comparer.operation, comparer.rebuild];
+    const before = [comparer.operation, read(comparer)];
     player.nextEvent();
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     for (let count = 0; count < 2000 && player.record.position < 3; count += 1) {
       player.advance(1 / 64, () => false);
-      comparer.advance(1 / 64);
+      comparer.advance(1 / 64, FAST);
     }
     expect([player.motion, player.record.position]).toEqual(['work', 3]);
     expect([comparer.operation, comparer.rebuild]).toEqual(before);
     settle(player);
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     expect(comparer.operation.after).toBe(player.record);
+  });
+  it('長い計算の途中で初めて欄を開いても、計算を始めた記録の表。途中の記録は出さない（1E-02）', () => {
+    const earlier = go(start('rod-out-1'), 600, 600, 600);
+    const player = go(start('rod-out-1', { doppler: -1 }), 60, 60);
+    const { record: from, baseline } = player;
+    const expected = compare(earlier, player);
+    const comparer = createComparer(player, earlier);
+    player.nextEvent();
+    for (let count = 0; player.record.position < from.position + 2; count += 1) {
+      if (count > 5000) throw new Error('進みません');
+      player.advance(1 / 64, () => false);
+      comparer.advance(1 / 64, FAST);
+    }
+    expect([player.motion, player.subject === from]).toEqual(['work', true]);
+    expect(comparer.operation).toEqual({ before: baseline, after: from });
+    expect(read(comparer)).toEqual(expected);
+    settle(player);
+    comparer.advance(1 / 64, FAST);
+    expect(comparer.operation.after).toBe(player.record);
+    expect(check(earlier, player, read(comparer))).toBe(true);
+  });
+  it('長い計算の後に続けて Run が始まったら、計算の前の表は、すぐ替わる（P24）', () => {
+    const earlier = go(start('rod-out-1'), 600, 600, 600);
+    const player = go(start('rod-out-1', { doppler: -1 }), 60);
+    const comparer = createComparer(player, earlier);
+    void [comparer.operation, read(comparer)];
+    player.setLength(600);
+    player.step();
+    player.run(); // 計算の後で始まる
+    while (player.motion === 'work') {
+      player.advance(1 / 64, () => false);
+      comparer.advance(1 / 64, FAST);
+      void [comparer.operation, comparer.rebuild];
+    }
+    expect(player.motion).toBe('run');
+    pass(player, comparer, 1);
+    expect(comparer.operation.after.position).toBeGreaterThanOrEqual(2);
+    const { rebuild } = comparer;
+    expect(rebuild?.kind === 'compared' && rebuild.tick).toBeGreaterThanOrEqual(at(600));
   });
   it('止まっている間に「前」を選び直せば、すぐ替わる', () => {
     const player = go(start('steady-1'), 1);
     const comparer = createComparer(player, null);
     expect(comparer.operation.before?.kind).toBe('start');
     player.pickBaseline();
-    comparer.advance(0);
+    comparer.advance(0, FAST);
     expect(comparer.operation.before).toEqual({ kind: 'picked', record: player.record });
   });
 });
@@ -464,8 +616,8 @@ describe('でたらめな組み替えと操作（UI-11）', () => {
     let compared = 0;
     for (let count = 0; count < 25; count += 1) {
       move(player);
-      comparer.advance(0);
-      if (random() < 0.7 && check(earlier, player, comparer.rebuild)) compared += 1;
+      comparer.advance(0, FAST);
+      if (random() < 0.7 && check(earlier, player, read(comparer))) compared += 1;
     }
     expect(compared + Number(limit < 1000)).toBeGreaterThan(0);
   });
@@ -473,11 +625,11 @@ describe('でたらめな組み替えと操作（UI-11）', () => {
     const earlier = go(start('rod-out-1'), 60, 60);
     const player = go(start('rod-out-1', { doppler: -1 }, { limit: 5 }), 1, 1, 1, 1);
     const comparer = createComparer(player, earlier);
-    expect(comparer.rebuild).toMatchObject({ since: 0 });
+    expect(read(comparer)).toMatchObject({ since: 0 });
     go(player, 1, 'back');
-    comparer.advance(0);
-    expect(comparer.rebuild).toMatchObject({ tick: at(4), since: at(1) });
-    check(earlier, player, comparer.rebuild);
+    comparer.advance(0, FAST);
+    expect(read(comparer)).toMatchObject({ tick: at(4), since: at(1) });
+    check(earlier, player, read(comparer));
   });
   it('求め直した答えは、1 刻みずつ進めたものとも同じ', () => {
     const player = go(start('rod-out-1', { doppler: -1 }), 60, 60);

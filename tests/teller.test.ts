@@ -140,6 +140,48 @@ describe('止まっている間の解説（UI-05、AD-24）', () => {
   });
 });
 
+describe('長い計算の途中の解説の相手（5.9）', () => {
+  const working = (at: Stage): void => {
+    for (let count = 0; count < 20; count += 1) at.advance(SLOW);
+    expect(at.player.motion).toBe('work');
+  };
+  it('Run から始めても、計算を始めた記録の解説。Run の前の解説には戻らない', () => {
+    const at = stage('steady-1');
+    at.run(10);
+    at.pass(2.5);
+    at.act((player) => player.nextEvent());
+    const { subject } = at.player;
+    expect(subject.position).toBeGreaterThan(20);
+    working(at);
+    expect(spanOf(at.teller.story)).toEqual([at.player.recordAt(subject.position - 1).state.tick, subject.state.tick]);
+  });
+  it('つまみの値を決めてから始めた計算なら、その操作の解説', () => {
+    const at = stage('steady-1');
+    at.act((player) => player.step());
+    at.settle();
+    at.act((player) => player.adjust('load', 0.9, true));
+    at.act((player) => player.nextEvent());
+    working(at);
+    expect(at.teller.story).toMatchObject({ headline: { kind: 'control', tick: 200 }, topics: [{ kind: 'changed' }, { kind: 'pending' }] });
+    readable(at.teller.story);
+  });
+  it('計算を始めた記録が、上限で捨てられても、書ける', () => {
+    for (const limit of [1, 2]) {
+      const at = stage('steady-1', undefined, limit);
+      at.act((player) => player.nextEvent());
+      const late = createTeller(at.player);
+      while (at.player.oldest === 0) at.advance(SLOW);
+      expect([at.player.motion, at.player.subject.position]).toEqual(['work', 0]);
+      for (const { story } of [at.teller, late]) {
+        expect(story.headline).toEqual({ kind: 'start', tick: 0 });
+        readable(story);
+      }
+      at.settle();
+      expect(at.teller.story.headline.kind).toBe(limit === 1 ? 'oldest' : 'section');
+    }
+  });
+});
+
 describe('計算を区切ったときの要約（1A-07・1RA-04）', () => {
   /** 記録 1 件の解説を、すべての刻みの値と比べる。要約が無ければ、上がり下がりを書けない */
   const checkAll = (at: Stage): void => {

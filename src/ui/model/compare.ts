@@ -1,4 +1,5 @@
 import { type HistoryRecord, inspect, type Plant, type State, stateAt } from '../../engine';
+import type { Digest } from '../../explain';
 import type { Before } from './before';
 import type { Player } from './player';
 
@@ -10,6 +11,8 @@ export const TABLE_SECONDS = 1;
 const WATCHED_SECONDS = 0.5;
 /** これより短い差は、同時とみなす秒数。描画の間隔を足した丸めで、1 回ぶん遅らせないため */
 const SAME_MOMENT = 1e-9;
+/** 描画の時間が残っているかを見るまでに、続けて計算する長さ（秒） */
+const CHUNK_SECONDS = 1;
 
 /** 操作の前と、いま */
 export interface Operation {
@@ -41,153 +44,195 @@ export type Rebuild =
       readonly after: Side;
     }
   /** 比べる時刻の記録が、どちらかに残っていない。`since` より前では比べられない */
-  | { readonly kind: 'lost'; readonly plant: Plant; readonly since: number };
+  | { readonly kind: 'lost'; readonly plant: Plant; readonly since: number }
+  /** 開いたばかりで、まだ計算の途中。出しておく表も無い */
+  | { readonly kind: 'pending' };
 
-/** 記録 `from` からの、途中までの区間。比べる時刻が進んだら、前に計算した所から続ける */
+/** 計算し直す区間。記録の状態 `from` から、その次の記録までの間の `to`（刻み）まで */
+interface Part {
+  readonly plant: Plant;
+  readonly from: State;
+  readonly to: number;
+}
+/** その区間の、途中まで計算した控え。比べる時刻が進んだら、続きから計算する */
 interface Trace {
   last: State;
   /** 刻みごとの熱出力（W）。0 番目が、`from` の時刻 */
   readonly powers: number[];
 }
 
-/** 区間を途中まで計算する。控えておくのは、いちばん新しい表に使った区間だけ。10 分の区間は 12 万刻みあり、溜めると大きくなるため */
+/** 計算し直す区間の控え。残すのは、いま作る表の区間だけ。10 分の区間は 12 万刻みあり、溜めると大きくなるため */
 function createTraces() {
   let kept = new Map<State, Trace>();
-  let used = new Map<State, Trace>();
-  /** `from` から、同じ区間の中の `tick` まで計算した控え */
-  const reach = (plant: Plant, from: State, tick: number): Trace => {
-    const trace = used.get(from) ?? kept.get(from) ?? { last: from, powers: [] };
-    used.set(from, trace);
-    if (tick > trace.last.tick) {
-      trace.last = stateAt(plant, trace.last, tick, { onTick: (now) => void (trace.powers[now.tick - from.tick] = now.power) });
-    }
-    return trace;
-  };
+  const of = ({ from }: Part): Trace => kept.get(from) ?? { last: from, powers: [] };
   return {
-    reach,
-    stateAt(plant: Plant, from: State, tick: number): State {
-      if (tick === from.tick) return from;
-      const { last } = reach(plant, from, tick);
-      return last.tick === tick ? last : stateAt(plant, from, tick); // 控えより前へ戻った
-    },
-    /** `since` から `until` までの、熱出力の最大 */
-    highest(plant: Plant, from: State, since: number, until: number): number {
-      const { powers } = reach(plant, from, until);
-      let highest = 0;
-      for (let at = since - from.tick; at <= until - from.tick; at += 1) highest = Math.max(highest, powers[at] as number);
-      return highest;
-    },
-    /** 表を 1 つ作り終えた。使わなかった控えを捨てる */
-    finish(): void {
-      kept = used;
-      used = new Map();
+    of,
+    /** どの区間も、終わりまで計算する。まだ途中なら false。途中でも、1 回に少なくとも `CHUNK_SECONDS` は進む */
+    reach(parts: readonly Part[], hasTime: () => boolean): boolean {
+      kept = new Map(parts.map((part) => [part.from, of(part)]));
+      let may = true;
+      for (const part of parts) {
+        const { plant, from, to } = part;
+        const trace = of(part);
+        if (trace.last.tick > to) trace.last = from; // 控えより前へ戻った
+        while (trace.last.tick < to) {
+          if (!may) return false;
+          const next = Math.min(trace.last.tick + CHUNK_SECONDS * plant.ticksPerSecond, to);
+          trace.last = stateAt(plant, trace.last, next, { onTick: (now) => void (trace.powers[now.tick - from.tick] = now.power) });
+          may = hasTime();
+        }
+      }
+      return true;
     },
   };
 }
-type Traces = ReturnType<typeof createTraces>;
 
-/** `upTo` までの記録のうち、時刻 `tick` 以前の、いちばん新しいものの番号。同じ時刻にいくつもあれば、最後のもの */
-function lastAt({ recordAt }: Player, upTo: number, tick: number): number {
-  let position = upTo;
-  while (recordAt(position).state.tick > tick) position -= 1;
-  return position;
+/** `upTo` までの記録のうち、時刻 `tick` 以前の、いちばん新しいものの番号。同じ時刻にいくつもあれば、最後のもの。いちばん古い記録は、`tick` 以前とする */
+function lastAt({ oldest, recordAt }: Player, upTo: number, tick: number): number {
+  let [low, high] = [oldest, upTo];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (recordAt(middle).state.tick <= tick) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 const endOf = ({ latest, recordAt }: Player): number => recordAt(latest).state.tick;
 
-/** 時刻 `tick` の、片方の原子炉。`upTo` は、見てよい、いちばん新しい記録の番号 */
-function sideAt(player: Player, upTo: number, tick: number, since: number, traces: Traces): Side {
-  const { plant, oldest, recordAt, digestOf, firstControl } = player;
+/** 比べるために、片方の原子炉から取るもの */
+interface Plan {
+  readonly player: Player;
+  /** 比べる時刻以前の、いちばん新しい記録の番号 */
+  readonly base: number;
+  /** この記録から `base` までの区間は、範囲に丸ごと入る */
+  readonly whole: number;
+  /** 範囲に一部だけ入る区間。`base` の先と、範囲の始まりをまたぐもの */
+  readonly parts: readonly Part[];
+}
+/** `upTo` は、見てよい、いちばん新しい記録の番号 */
+function planFor(player: Player, upTo: number, tick: number, since: number): Plan {
+  const { plant, recordAt } = player;
   const base = lastAt(player, upTo, tick);
-  const from = recordAt(base).state;
-  const state = traces.stateAt(plant, from, tick);
+  const edge = lastAt(player, base, since);
+  const [{ state: from }, { state: start }] = [recordAt(base), recordAt(edge)];
+  const ahead: readonly Part[] = from.tick < tick ? [{ plant, from, to: tick }] : [];
+  if (edge === base || start.tick === since) return { player, base, whole: edge, parts: ahead };
+  return { player, base, whole: edge + 1, parts: [...ahead, { plant, from: start, to: recordAt(edge + 1).state.tick }] };
+}
+
+/** `parts` は、計算し終えていること */
+function sideOf({ player, base, whole, parts }: Plan, tick: number, since: number, traces: Traces): Side {
+  const { plant, recordAt, digestOf, firstControl } = player;
+  const { state: from } = recordAt(base);
+  const state = from.tick === tick ? from : traces.of(parts[0] as Part).last;
   let highest = inspect(plant, state).power;
-  if (from.tick < tick) highest = Math.max(highest, traces.highest(plant, from, Math.max(from.tick, since), tick));
-  for (let position = base; position > oldest && recordAt(position).state.tick > since; position -= 1) {
+  for (const part of parts) {
+    const { powers } = traces.of(part);
+    for (let at = Math.max(part.from.tick, since); at <= part.to; at += 1) highest = Math.max(highest, powers[at - part.from.tick] as number);
+  }
+  for (let position = whole + 1; position <= base; position += 1) {
     const record = recordAt(position);
-    if (record.cause.kind !== 'section') continue;
-    const { state: start } = recordAt(position - 1);
-    // 範囲に丸ごと入る区間は、要約から取る。間引いた波形の点からは取らない（1RA-03）
-    const digest = start.tick >= since ? digestOf(record) : null;
-    highest = Math.max(highest, digest?.top.at.power ?? traces.highest(plant, start, Math.max(start.tick, since), record.state.tick));
+    // 丸ごと入る区間は、要約から取る。どの区間の記録にもある。間引いた波形の点からは取らない（1RA-03）
+    if (record.cause.kind === 'section') highest = Math.max(highest, (digestOf(record) as Digest).top.at.power);
   }
   return { plant, state, highest, isOperated: firstControl !== null && firstControl <= base };
 }
-
-function rebuildOf(earlier: Player, player: Player, traces: Traces): Rebuild {
-  const [now, end] = [player.record.state.tick, endOf(earlier)];
-  const tick = Math.min(now, end);
-  const since = Math.max(...[earlier, player].map(({ oldest, recordAt }) => recordAt(oldest).state.tick));
-  if (since > tick) return { kind: 'lost', plant: player.plant, since };
-  const before = sideAt(earlier, earlier.latest, tick, since, traces);
-  const after = sideAt(player, player.record.position, tick, since, traces);
-  traces.finish();
-  return { kind: 'compared', tick, since, isShort: end < now, before, after };
-}
+type Traces = ReturnType<typeof createTraces>;
 
 export interface Comparer {
   /** 組み替える前の原子炉。無ければ null */
   readonly earlier: Player | null;
   readonly operation: Operation;
   readonly rebuild: Rebuild | null;
-  /** 過ぎた秒数を受け取る。再生（player.ts）を進めた後に呼ぶ。操作した後も、0 秒で呼ぶ */
-  advance(seconds: number): void;
+  /** 見ている表の計算が、まだ途中か。止まっていても、描画のたびに `advance` を呼ぶ */
+  readonly isBusy: boolean;
+  /** 過ぎた秒数を受け取る。再生（player.ts）を進めた後に呼ぶ。操作した後も、0 秒で呼ぶ。`hasTime` は、この描画でまだ計算してよいか */
+  advance(seconds: number, hasTime: () => boolean): void;
 }
 
 /** 動かしたことがあるか。動かしていない原子炉は、比べる相手にしない */
 export const hasMoved = (player: Player): boolean => endOf(player) > player.recordAt(player.oldest).state.tick;
 
 export function createComparer(player: Player, earlier: Player | null): Comparer {
-  /** 書き換える間隔を空ける。止まっている間は、いつも、いまの記録のもの。長い計算の途中は、始める前のもの */
-  const paced = <T>(make: (last: T | null) => T) => {
-    let last: { readonly value: T } | null = null;
+  /** 表を書き換えてよいか。`Run` でなければ、いつでもよい。`shown` は、出している表の相手 */
+  const createPace = (shown: () => HistoryRecord | undefined) => {
     let age = 0;
+    let isRunning = false;
     return {
       advance(seconds: number): void {
-        age = player.motion === 'run' ? age + seconds : Infinity; // 止まっている間に動かした後の `Run` で、前に見た表を出さない
+        // 表を見ずに動かしてから `Run` したなら、すぐ書き換える
+        age = isRunning ? age + seconds : shown() === player.record ? 0 : Infinity;
+        isRunning = player.motion === 'run';
       },
-      get value(): T {
-        const isHeld = player.motion === 'work' || (player.motion === 'run' && age < TABLE_SECONDS - SAME_MOMENT);
-        if (last !== null && isHeld) return last.value;
-        last = { value: make(last?.value ?? null) };
-        age = 0;
-        return last.value;
+      get isDue(): boolean {
+        return player.motion !== 'run' || age >= TABLE_SECONDS - SAME_MOMENT;
       },
+      restart: (): void => void (age = 0),
     };
   };
-  const operation = paced<Operation>(() => ({ before: player.baseline, after: player.record }));
+
+  let operation: Operation | null = null;
+  const operationPace = createPace(() => operation?.after);
+
   const traces = createTraces();
-  /** 前に表を作ったときの、いまの記録と、いちばん古い記録の番号。同じ記録に戻っても、その間に古い記録が捨てられていれば、範囲が変わる */
-  let made: { readonly record: HistoryRecord; readonly oldest: number } | null = null;
-  const rebuild = paced<Rebuild | null>((last) => {
-    if (earlier === null) return null;
-    const { record, oldest } = player;
-    if (last !== null && made?.record === record && made.oldest === oldest) return last;
-    made = { record, oldest };
-    return rebuildOf(earlier, player, traces);
-  });
+  /** できあがった表と、その相手。同じ記録に戻っても、その間に古い記録が捨てられていれば、範囲が変わる */
+  let made: { readonly record: HistoryRecord; readonly oldest: number; readonly table: Rebuild } | null = null;
+  const rebuildPace = createPace(() => made?.record);
+  /** `Run` の間に、作り始めた表の相手。できるまで替えない */
+  let goal: HistoryRecord | null = null;
   /** 表を最後に読んでからの秒数 */
   let unread = Infinity;
-  /** `Run` の間、組み替える前の原子炉を、描画のたびに少しずつ先へ計算しておく。1 秒ぶんをまとめて計算すると、描画が止まって見える */
-  const prepare = (): void => {
-    if (earlier === null || player.motion !== 'run' || unread > WATCHED_SECONDS) return;
-    const tick = Math.min(player.record.state.tick, endOf(earlier));
-    if (tick < earlier.recordAt(earlier.oldest).state.tick) return; // 比べられない
-    traces.reach(earlier.plant, earlier.recordAt(lastAt(earlier, earlier.latest, tick)).state, tick);
+
+  const isMade = (record: HistoryRecord): boolean => made !== null && made.record === record && made.oldest === player.oldest;
+  /** 組み替えの前と後の表を作る。`Run` で書き換える時刻でなければ、要る区間だけを計算しておく */
+  const proceed = (hasTime: () => boolean): void => {
+    if (earlier === null) return;
+    const isDue = made === null || rebuildPace.isDue;
+    const record = player.motion === 'run' && goal !== null && goal.position >= player.oldest ? goal : player.subject;
+    if (isMade(record)) return;
+    goal = isDue ? record : null;
+
+    const [now, end] = [record.state.tick, endOf(earlier)];
+    const tick = Math.min(now, end);
+    const since = Math.max(...[earlier, player].map(({ oldest, recordAt }) => recordAt(oldest).state.tick));
+    const tableFor = (): Rebuild | null => {
+      if (since > tick) return { kind: 'lost', plant: player.plant, since };
+      const plans = [planFor(earlier, earlier.latest, tick, since), planFor(player, record.position, tick, since)] as const;
+      if (!traces.reach(plans.flatMap(({ parts }) => parts), hasTime) || !isDue) return null;
+      const [before, after] = plans.map((plan) => sideOf(plan, tick, since, traces)) as [Side, Side];
+      return { kind: 'compared', tick, since, isShort: end < now, before, after };
+    };
+    const table = tableFor();
+    if (table === null || !isDue) return;
+    made = { record, oldest: player.oldest, table };
+    goal = null;
+    rebuildPace.restart();
   };
+
   return {
     earlier,
     get operation() {
-      return operation.value;
+      if (operation === null || operationPace.isDue) {
+        operation = { before: player.baseline, after: player.subject };
+        operationPace.restart();
+      }
+      return operation;
     },
     get rebuild() {
+      if (earlier === null) return null;
+      if (unread > WATCHED_SECONDS) made = null; // 閉じている間に古くなった表は、出さない
       unread = 0;
-      return rebuild.value;
+      proceed(() => false);
+      return made?.table ?? { kind: 'pending' };
     },
-    advance(seconds) {
-      operation.advance(seconds);
-      rebuild.advance(seconds);
+    get isBusy() {
+      return earlier !== null && unread <= WATCHED_SECONDS && !isMade(player.subject);
+    },
+    advance(seconds, hasTime) {
+      operationPace.advance(seconds);
+      rebuildPace.advance(seconds);
       unread += seconds;
-      prepare();
+      if (unread <= WATCHED_SECONDS) proceed(hasTime);
     },
   };
 }

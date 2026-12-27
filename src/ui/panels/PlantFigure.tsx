@@ -70,8 +70,10 @@ function Marks({ d, flow, offset }: { readonly d: string; readonly flow: number;
   const dash = dashFor(flow);
   return dash === 0 ? null : <path d={d} data-part="marks" fill="none" stroke="var(--color-ink)" strokeWidth={2.6} strokeDasharray={`${dash} ${PITCH - dash}`} strokeDashoffset={-offset} opacity={0.85} />;
 }
+/** 弁。閉じていれば、間に棒を立てる。開いていれば、間を空ける。色だけに頼らない（1D-03） */
+const VALVES = { open: 'M-9 -7v14l6 -4.7v-4.6zM9 -7v14l-6 -4.7v-4.6z', shut: 'M-9 -7v14l18 -14v14zM0 -9v18' } as const;
 const Valve = ({ x, y, isOpen, turn = 0, part }: { readonly x: number; readonly y: number; readonly isOpen: boolean; readonly turn?: number; readonly part: string }) => (
-  <path data-part={part} data-open={isOpen} d="M-9 -7v14l18 -14v14z" transform={`translate(${x} ${y}) rotate(${turn})`} fill={isOpen ? 'var(--color-changed)' : 'var(--color-metal)'} stroke="var(--color-ink)" />
+  <path data-part={part} data-open={isOpen} d={VALVES[isOpen ? 'open' : 'shut']} transform={`translate(${x} ${y}) rotate(${turn})`} fill={isOpen ? 'var(--color-changed)' : 'var(--color-metal)'} stroke="var(--color-ink)" />
 );
 
 interface PartsProps {

@@ -2,19 +2,24 @@
 
 const KELVIN_AT_ZERO = 273.15;
 
+/**
+ * 書く桁に丸めた数。画面に書く数は、どれも、ここで丸める。`toLocaleString` に丸めさせると、
+ * ちょうど境目の値（100.05 など）で `toFixed` と食い違う（1E-01）。解説の、書いた数字どうしの比べ（src/explain/digest.ts の `written`）も、同じ丸め方。
+ */
+const rounded = (value: number, n: number): number => Number(value.toFixed(n));
 /** 小数 n 桁。3 桁ごとに区切り、負の数は「−」で書く。「−0.0」とは書かない */
 export function fixed(value: number, n: number): string {
-  const text = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n });
-  return value < 0 && /[1-9]/.test(text) ? `−${text}` : text;
+  const near = rounded(value, n);
+  const text = Math.abs(near).toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n });
+  return near < 0 ? `−${text}` : text;
 }
 /** 正の数に + を、書いた桁で 0 なら ± を付ける */
 export function signed(value: number, n: number): string {
-  const text = fixed(value, n);
-  if (!/[1-9]/.test(text)) return `±${text}`;
-  return value > 0 ? `+${text}` : text;
+  const near = rounded(value, n);
+  return `${near === 0 ? '±' : near > 0 ? '+' : ''}${fixed(near, n)}`;
 }
-/** 書いた桁の数字で引いた差（5.11）。`fixed` と同じく、いちばん近い桁へ丸めてから引く */
-export const subtract = (from: number, to: number, n: number): string => signed(Number(to.toFixed(n)) - Number(from.toFixed(n)), n);
+/** 書いた桁の数字で引いた差（5.11） */
+export const subtract = (from: number, to: number, n: number): string => signed(rounded(to, n) - rounded(from, n), n);
 /** 割合を % で書く */
 export const percent = (share: number, n: number): string => `${fixed(share * 100, n)}%`;
 /** 操作の値。いらない小数は書かない。`0.17 * 100` のような端数は、出さない */
@@ -55,9 +60,9 @@ export function clock(seconds: number, { hour, minute, second }: TimeUnits, digi
   const n = digits ?? (rest % 100 === 0 ? 0 : rest % 10 === 0 ? 1 : 2);
   return `${hours > 0 ? `${fixed(hours, 0)} ${hour} ` : ''}${total >= 6000 ? `${minutes} ${minute} ` : ''}${fixed(rest / HUNDREDTHS, n)} ${second}`;
 }
-/** 短い時刻。「0:00」「1:26:40」 */
+/** 短い時刻。「0:00」「1:26:40」。秒より細かい端数は、切り上げる。残っている、いちばん古い記録より前の時刻を書かないため（1E-06） */
 export function shortClock(seconds: number): string {
-  const whole = Math.floor(seconds + 1e-6);
+  const whole = Math.ceil(seconds - 1e-6);
   const two = (value: number): string => String(value).padStart(2, '0');
   const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
   return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;

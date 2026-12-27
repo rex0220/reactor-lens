@@ -51,7 +51,7 @@ export type Topic =
   | { readonly kind: 'power'; readonly leg: Leg; readonly extreme: Extreme; readonly half: 'before' | 'after' }
   /** 落ち着いている */
   | { readonly kind: 'calm'; readonly readings: Readings; readonly share: number }
-  /** 落ち着いた所の、始めとの違い。`lesson` は、何を動かしたかで決まる、見どころ */
+  /** 落ち着いた所の、始めとの違い。`lesson` は、いまの操作の値と熱出力で決まる、見どころ */
   | { readonly kind: 'since'; readonly differences: readonly Difference[]; readonly power: number; readonly reactivity: Readings['reactivity']; readonly lesson: 'rods' | 'load' | null }
   /** まだ落ち着いていない。いちばん熱がたまるか、減っている所 */
   | { readonly kind: 'unsettled'; readonly place: 'fuel' | 'water' | 'steamSide'; readonly rate: number }

@@ -20,15 +20,19 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const { controls, scram } = record.state;
   /** 長い計算の間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = player.working !== null;
+  /** 押せないわけ。長い計算の途中なら、それを先に書く */
+  const noteFor = (own?: string): string | undefined => (isLocked ? t.locked : own);
   const isRunning = player.motion === 'run';
   const secondsAt = (position: number): number => player.recordAt(position).state.tick / plant.ticksPerSecond;
   const position = `${fixed(record.position, 0)} / ${fixed(latest, 0)}`;
   const historyText = t.historyText(clock(secondsAt(record.position), text.time), fixed(record.position, 0), fixed(latest, 0));
-  const knob = { player, act, disabled: isLocked };
+  const hasOne = oldest === latest;
+  const historyNote = noteFor(hasOne ? t.single : undefined);
+  const knob = { player, act, disabled: isLocked, reason: noteFor() };
   const landmarks = LANDMARKS.map((key) => {
     const at = player.before(key);
     const [label, name] = t.landmarks[key] as [string, string];
-    return { key, label, name, at, disabled: isLocked || at === null, note: at === null ? t.beforeNone : t.beforeNote(clock(secondsAt(at), text.time)) };
+    return { key, label, name, at, disabled: isLocked || at === null, note: noteFor(at === null ? t.beforeNone : t.beforeNote(clock(secondsAt(at), text.time))) };
   });
 
   return (
@@ -37,13 +41,13 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
         <Button tone="run" className="min-w-22" onClick={() => act((p) => (isLocked || isRunning ? p.pause() : p.run()))}>
           {isLocked ? t.end : isRunning ? t.pause : t.run}
         </Button>
-        <Button disabled={isLocked || record.position === oldest} onClick={() => act((p) => p.stepBack())}>
+        <Button disabled={isLocked || record.position === oldest} note={noteFor(record.position === oldest ? t.atOldest : undefined)} onClick={() => act((p) => p.stepBack())}>
           {t.stepBack}
         </Button>
-        <Button disabled={isLocked} onClick={() => act((p) => p.step())}>
+        <Button disabled={isLocked} note={noteFor()} onClick={() => act((p) => p.step())}>
           {t.step}
         </Button>
-        <Button disabled={isLocked} note={t.nextEventNote} onClick={() => act((p) => p.nextEvent())}>
+        <Button disabled={isLocked} note={noteFor(t.nextEventNote)} onClick={() => act((p) => p.nextEvent())}>
           {t.nextEvent}
         </Button>
         <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="rounded border border-line px-2 py-1 text-sm font-semibold hover:bg-raised md:hidden">
@@ -68,26 +72,18 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
         </label>
         <div className={LABEL}>
           <span aria-hidden="true">{t.before}</span>
-          <Actions
-            label={t.before}
-            actions={landmarks}
-            onPress={(key) =>
-              act((p) => {
-                const at = p.before(key);
-                if (at !== null) p.seek(at);
-              })
-            }
-          />
+          <Actions label={t.before} actions={landmarks} onPress={(key) => act((p) => p.seekBefore(key))} />
         </div>
-        <label className={`${LABEL} flex-auto`}>
+        <label className={`${LABEL} flex-auto`} title={historyNote}>
           {t.history} {t.oldest(shortClock(secondsAt(oldest)))}
           <input
             type="range"
             min={oldest}
             max={latest}
             value={record.position}
-            disabled={isLocked || oldest === latest}
+            disabled={isLocked || hasOne}
             aria-valuetext={historyText}
+            aria-description={historyNote}
             onChange={({ target }) => act((p) => p.seek(Number(target.value)))}
             className="w-15 flex-1 accent-accent disabled:cursor-not-allowed disabled:opacity-50"
           />
@@ -96,20 +92,20 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
             {position}
           </span>
         </label>
-        <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || scram !== null} reason={scram === null ? undefined : t.scrammed} />
+        <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || scram !== null} reason={noteFor(scram === null ? undefined : t.scrammed)} />
         <KnobSlider {...knob} name="load" label={t.load} step={1} />
         <div className={LABEL}>
-          <label className={LABEL}>
-            <input type="checkbox" checked={controls.pump} disabled={isLocked} onChange={({ target }) => act((p) => p.control({ pump: target.checked }))} className={CHECK} />
+          <label className={LABEL} title={noteFor()}>
+            <input type="checkbox" checked={controls.pump} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ pump: target.checked }))} className={CHECK} />
             {t.pump}
           </label>
           <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
         </div>
-        <label className={LABEL}>
-          <input type="checkbox" checked={controls.autoScram} disabled={isLocked} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
+        <label className={LABEL} title={noteFor()}>
+          <input type="checkbox" checked={controls.autoScram} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
           {t.autoScram}
         </label>
-        <Button tone="danger" disabled={isLocked || scram !== null} note={scram === null ? t.scramNote : t.scrammed} onClick={() => act((p) => p.control({ scram: true }))}>
+        <Button tone="danger" disabled={isLocked || scram !== null} note={noteFor(scram === null ? t.scramNote : t.scrammed)} onClick={() => act((p) => p.control({ scram: true }))}>
           {t.scram}
         </Button>
       </div>
