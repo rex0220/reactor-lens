@@ -62,6 +62,12 @@ Reactor Lens は、ブラウザーで動く、加圧水型の原子炉です。�
 
 値の一つ一つと、仮の値の一覧は、[docs/architecture.md](docs/architecture.md) の付録 A.1 にあります。
 
+## ほかのシミュレーター
+
+原子炉のシミュレーターは、ほかにもあります。運転する人の立場で発電所を動かしたいときは、ブラウザーで動く [Reactor Dynamics](https://github.com/TH462/Reactor-Dynamics) や、パソコンで動く [IAEA の教育用シミュレーター](https://www.iaea.org/topics/nuclear-power-reactors/nuclear-reactor-simulators-for-education-and-training) があります。
+
+Reactor Lens は、運転の練習のためのものではありません。出力が変わったわけを追うために、決めた時間ずつ進めて・戻し、反応度を何がどれだけ動かしたかを、pcm の単位で並べて読みます。
+
 ## 開発
 
 Node.js 22.12 以上（23 と 25 を除く）が要ります。

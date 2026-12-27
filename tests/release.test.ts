@@ -4,7 +4,7 @@ import type { Plugin, UserConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
 import config from '../vite.config';
 
-// ライセンスの表示（REL-02）。docs/architecture.md 5.13。公開のしくみと `dist/` の確かめは、5.15 の 8 で足す。
+// ライセンスの表示（REL-02）。docs/architecture.md 5.13。公開のしくみと `dist/` の確かめは publish.test.ts。
 
 const read = (name: string): string => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8');
 

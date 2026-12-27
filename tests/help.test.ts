@@ -520,7 +520,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     }
   });
 
-  it('仮の値があることと、計算しない大事なものを書く（GEN-05、PHY-12）', () => {
+  it('仮の値があることと、計算しない大事なものを書く（GEN-05・HLP-02）', () => {
     for (const word of ['桁を合わせた**仮の値**', '実在の原子炉を再現したものではありません', '制御棒を自動で動かすしくみは、計算していません', 'キセノンとホウ素は、入れていません', '炉心の傷みや、放射性物質の動きは計算しません', '見やすくした模式です']) expect(sectionOf('ja', 3)).toContain(word);
     for (const word of ['**placeholder values** of the right size', 'does not reproduce a real reactor', 'Automatic rod control is not calculated', 'Xenon and boron are not included', 'damage to the core or the movement of radioactive material, is not calculated', 'schematic']) expect(sectionOf('en', 3)).toContain(word);
     // 出典のリンクは、値の表に 6 つ

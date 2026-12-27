@@ -62,6 +62,12 @@ Everything runs in your browser. The state and the settings of the reactor are n
 
 Each value, and the list of placeholder values, is in appendix A.1 of [docs/architecture.md](docs/architecture.md) (in Japanese).
 
+## Other simulators
+
+There are other reactor simulators. If you want to run a plant from the operator's seat, try [Reactor Dynamics](https://github.com/TH462/Reactor-Dynamics), which runs in the browser, or the [IAEA education simulators](https://www.iaea.org/topics/nuclear-power-reactors/nuclear-reactor-simulators-for-education-and-training), which run on a PC.
+
+Reactor Lens is not for practicing plant operation. It is for finding out why the power changed: you step forward and back by a set time, and read what moved the reactivity, and by how much, side by side in pcm.
+
 ## Development
 
 You need Node.js 22.12 or later, except 23 and 25.

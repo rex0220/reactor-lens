@@ -1,7 +1,9 @@
 // 使い方の案内の「はじめに」の手順を、本物の Chrome で、書いてあるとおりに押して通す（HLP-04、設計書 5.13、付録 C.12）。2 つの言語で行う。
 // 押すものは、案内の文の [名前] から読む。結果の数も、案内の文から読んで、画面にあるかを見る。画面に出ない数（かかる秒数など）は、並べて出す。
 // 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-guide.mjs [ja / en]
+// 公開する形で確かめるときは、SITE=http://localhost:4417/reactor-lens/ を付ける。公開した後は、公開した場所を書く。
 import { launch } from './chrome.mjs';
+const SITE = process.env.SITE ?? 'http://localhost:4417/';
 const page = await launch(); let bad = 0;
 const help = `const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const seen = (e) => e.getBoundingClientRect().width > 0;
@@ -13,7 +15,7 @@ const now = () => document.querySelector('.controls input[aria-valuetext*=" / "]
 const story = () => document.querySelector('.story').innerText.replace(/\\n+/g, ' / ');`;
 const act = (code) => page.run(`(async () => { ${help} ${code} })()`);
 for (const lang of process.argv[2] ? [process.argv[2]] : ['ja', 'en']) {
-  await page.size(1280, 800); await page.open('http://localhost:4417/'); await act(`document.querySelector('button[lang=${lang}]').click(); await wait(100);`);
+  await page.size(1280, 800); await page.open(SITE); await act(`document.querySelector('button[lang=${lang}]').click(); await wait(100);`);
   const steps = await act(`document.querySelector('header button[aria-haspopup=dialog]').click(); await wait(100); const list = [...document.querySelectorAll('dialog ol li')].map((li) => { const [action, result] = li.querySelectorAll('p'); const names = (p) => [...p.querySelectorAll('strong')].map((s) => s.textContent); return { action: action.textContent, names: names(action), result: result.textContent, numbers: result.textContent.match(/[−+]?[\\d,.]*\\d(?: ?(?:%|MWt|℃|pcm))?/g) ?? [] }; }); [...document.querySelectorAll('dialog button')].at(-1).click(); await wait(100); return list;`);
   const go = {
     0: ([sample]) => `const s = document.querySelector('select'); const o = [...s.options].find((e) => e.textContent === ${JSON.stringify(lang === 'ja' ? steps[0].names[1] : steps[0].names[0])}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);`,
