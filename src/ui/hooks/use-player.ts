@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { type Comparer, createComparer } from '../model/compare';
 import { createDrift, type Drift } from '../model/plant';
 import type { Player, Shown } from '../model/player';
@@ -59,15 +60,19 @@ export function usePlayer(first: () => Player): PlayerHandle {
       if (mine !== turn.current) return;
       const gap = Math.min(Math.max(now - before, 0), LONGEST_GAP) / 1000;
       before = Math.max(now, before);
+      const wasLong = player.working !== null;
       player.advance(gap, within(BUDGET));
       teller.advance(gap);
       comparer.advance(gap, within(TABLE_BUDGET));
       drift.advance(gap);
       for (const tell of watchers.current) tell();
       isBooked.current = player.isBusy || comparer.isBusy;
-      if (!isBooked.current || now - written >= REFRESH_INTERVAL) {
+      const isTurned = (player.working !== null) !== wasLong;
+      if (!isBooked.current || isTurned || now - written >= REFRESH_INTERVAL) {
         written = now;
-        refresh();
+        // 受け付けなくなったのに、押せるように見える間を作らない（5.5、1S-02）
+        if (isTurned) flushSync(refresh);
+        else refresh();
       }
       if (isBooked.current) requestAnimationFrame(draw);
     };

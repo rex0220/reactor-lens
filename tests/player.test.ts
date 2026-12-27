@@ -506,6 +506,57 @@ describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
     settle(held);
     expect([listOf(held), held.draft]).toEqual([direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]), null]);
   });
+  it('入り切りと履歴の位置も、選んだとおりに出しておく。次に押したら、見えている値の反対や次になる（1S-03）', () => {
+    const player = working();
+    expect(player.planned).toEqual({ pump: true, autoScram: true, position: 2 });
+    for (const on of [false, true, false]) {
+      player.control({ pump: on });
+      expect(player.planned).toEqual({ pump: on, autoScram: true, position: 2 });
+    }
+    player.control({ autoScram: false });
+    player.control({ load: 0.9 }); // ほかの操作は、入り切りを変えない
+    player.step();
+    expect(player.planned).toEqual({ pump: false, autoScram: false, position: 2 });
+    settle(player);
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, [...BEFORE, { pump: false }, { pump: true }, { pump: false }, { autoScram: false }, { load: 0.9 }, 600]));
+    expect(player.planned).toEqual({ pump: false, autoScram: false, position: player.latest });
+
+    const back = working();
+    for (const position of [1, 0]) {
+      back.seek(back.planned.position - 1);
+      expect([back.planned.position, back.record.position]).toEqual([position, 2]);
+    }
+    settle(back);
+    expect([back.record.position, back.latest]).toEqual([0, 3]);
+    // 「止める」と、長くなった後に選んだものは、出さない
+    const stopped = working();
+    stopped.control({ pump: false });
+    stopped.pause();
+    expect(stopped.planned).toEqual({ pump: true, autoScram: true, position: 2 });
+    const long = working(1);
+    long.control({ pump: false });
+    long.seek(0);
+    expect(long.planned).toEqual({ pump: true, autoScram: true, position: 2 });
+  });
+  it('長い計算の間に、選んだ記録が上限で捨てられたら、残っている、いちばん古い記録を出す（1S-03）', () => {
+    const player = createPlayer(PLANTS.steady, { limit: 3 });
+    for (let count = 0; count < 2; count += 1) {
+      player.step();
+      settle(player);
+    }
+    player.nextEvent(); // できごとが無いので、10 分ずつの記録が増える
+    player.advance(0.1, SLOW);
+    player.seek(0);
+    expect([player.planned.position, player.oldest]).toEqual([0, 0]);
+    for (let count = 0; player.oldest === 0; count += 1) {
+      if (count > 1000) throw new Error('終わりません');
+      let left = 100; // 1 回の描画に、100 秒ぶん
+      player.advance(1 / 64, () => (left -= 1) > 0);
+    }
+    expect([player.planned.position, player.motion]).toEqual([player.oldest, 'work']);
+    settle(player);
+    expect(player.record.position).toBe(player.oldest);
+  });
   it('短く終われば、つかんでいるつまみは、離すまで待つ', () => {
     const player = working();
     player.adjust('load', 0.9, true);

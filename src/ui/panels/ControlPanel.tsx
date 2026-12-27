@@ -16,16 +16,16 @@ const CHECK = 'size-4 accent-accent disabled:cursor-not-allowed disabled:opacity
 export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' | 'act'> & { readonly text: Text }) {
   const [isOpen, setIsOpen] = useState(false);
   const t = text.controls;
-  const { record, oldest, latest, plant } = player;
-  const { controls, scram } = record.state;
+  const { record, oldest, latest, plant, planned } = player;
+  const { scram } = record.state;
   /** 長い計算の間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = player.working !== null;
   /** 押せないわけ。長い計算の途中なら、それを先に書く */
   const noteFor = (own?: string): string | undefined => (isLocked ? t.locked : own);
   const isRunning = player.motion === 'run';
   const secondsAt = (position: number): number => player.recordAt(position).state.tick / plant.ticksPerSecond;
-  const position = `${fixed(record.position, 0)} / ${fixed(latest, 0)}`;
-  const historyText = t.historyText(clock(secondsAt(record.position), text.time), fixed(record.position, 0), fixed(latest, 0));
+  const position = `${fixed(planned.position, 0)} / ${fixed(latest, 0)}`;
+  const historyText = t.historyText(clock(secondsAt(planned.position), text.time), fixed(planned.position, 0), fixed(latest, 0));
   const hasOne = oldest === latest;
   const historyNote = noteFor(hasOne ? t.single : undefined);
   const knob = { player, act, disabled: isLocked, reason: noteFor() };
@@ -80,7 +80,7 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
             type="range"
             min={oldest}
             max={latest}
-            value={record.position}
+            value={planned.position}
             disabled={isLocked || hasOne}
             aria-valuetext={historyText}
             aria-description={historyNote}
@@ -96,13 +96,13 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
         <KnobSlider {...knob} name="load" label={t.load} step={1} />
         <div className={LABEL}>
           <label className={LABEL} title={noteFor()}>
-            <input type="checkbox" checked={controls.pump} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ pump: target.checked }))} className={CHECK} />
+            <input type="checkbox" checked={planned.pump} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ pump: target.checked }))} className={CHECK} />
             {t.pump}
           </label>
           <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
         </div>
         <label className={LABEL} title={noteFor()}>
-          <input type="checkbox" checked={controls.autoScram} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
+          <input type="checkbox" checked={planned.autoScram} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
           {t.autoScram}
         </label>
         <Button tone="danger" disabled={isLocked || scram !== null} note={noteFor(scram === null ? t.scramNote : t.scrammed)} onClick={() => act((p) => p.control({ scram: true }))}>

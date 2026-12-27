@@ -178,8 +178,10 @@ export function createComparer(player: Player, earlier: Player | null): Comparer
   /** できあがった表と、その相手。同じ記録に戻っても、その間に古い記録が捨てられていれば、範囲が変わる */
   let made: { readonly record: HistoryRecord; readonly oldest: number; readonly table: Rebuild } | null = null;
   const rebuildPace = createPace(() => made?.record);
-  /** `Run` の間に、作り始めた表の相手。できるまで替えない */
+  /** `Run` の間に、作り始めた表の相手。できるまで替えない。続けて動いている間だけのもの */
   let goal: HistoryRecord | null = null;
+  /** `record` が、いまの記録までの道の上に残っているか。戻る、枝分かれする、上限で捨てられる、のどれかで外れる（1S-01） */
+  const isPassed = (record: HistoryRecord): boolean => record.position >= player.oldest && record.position <= player.record.position && player.recordAt(record.position) === record;
   /** 表を最後に読んでからの秒数 */
   let unread = Infinity;
 
@@ -187,10 +189,12 @@ export function createComparer(player: Player, earlier: Player | null): Comparer
   /** 組み替えの前と後の表を作る。`Run` で書き換える時刻でなければ、要る区間だけを計算しておく */
   const proceed = (hasTime: () => boolean): void => {
     if (earlier === null) return;
+    const isRunning = player.motion === 'run';
+    if (goal !== null && !(isRunning && isPassed(goal))) goal = null;
     const isDue = made === null || rebuildPace.isDue;
-    const record = player.motion === 'run' && goal !== null && goal.position >= player.oldest ? goal : player.subject;
+    const record = goal ?? player.subject;
     if (isMade(record)) return;
-    goal = isDue ? record : null;
+    goal = isDue && isRunning ? record : null;
 
     const [now, end] = [record.state.tick, endOf(earlier)];
     const tick = Math.min(now, end);
@@ -220,7 +224,7 @@ export function createComparer(player: Player, earlier: Player | null): Comparer
     },
     get rebuild() {
       if (earlier === null) return null;
-      if (unread > WATCHED_SECONDS) made = null; // 閉じている間に古くなった表は、出さない
+      if (unread > WATCHED_SECONDS) [made, goal] = [null, null]; // 閉じている間に古くなった表は、出さない。作りかけの相手も替える
       unread = 0;
       proceed(() => false);
       return made?.table ?? { kind: 'pending' };

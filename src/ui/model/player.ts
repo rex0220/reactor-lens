@@ -41,6 +41,13 @@ export interface Draft {
   readonly value: number;
 }
 
+/** 操作の欄に出す、入り切りと、履歴の位置 */
+export interface Planned {
+  readonly pump: boolean;
+  readonly autoScram: boolean;
+  readonly position: number;
+}
+
 /** 図と計測に出す瞬間 */
 export interface Shown {
   readonly state: State;
@@ -74,6 +81,8 @@ export interface Player {
   readonly stop: Stop | null;
   /** まだ記録にしていない、つまみの値。計算の間に動かしたものなら、終わってから待ち始める */
   readonly draft: Draft | null;
+  /** 操作の欄に出す、入り切りと、履歴の位置。計算の間に選んだものは、まだ行っていなくても、選んだとおりに出す（5.5、1S-03） */
+  readonly planned: Planned;
   /** 時間を進める必要があるか */
   readonly isBusy: boolean;
   /** 残っている記録の、できごとと手の操作（5.10）。古い順。変わらない間は、同じ値 */
@@ -136,7 +145,9 @@ export interface PlayerOptions extends Pick<SessionOptions, 'limit'> {
 interface Waiting {
   readonly go: () => void;
   /** つまみを動かしたなら、その値 */
-  readonly draft: Draft | null;
+  readonly draft?: Draft;
+  /** 入り切りと、履歴の位置を選んだなら、その値 */
+  readonly planned?: Partial<Planned>;
 }
 
 /** 図に見せる 1 区間。`states` は、計算の途中で受け取った状態で、時刻の順 */
@@ -354,9 +365,9 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     waiting = [];
     worked = 0;
   };
-  const whenFree = (go: () => void, own: Draft | null = null): void => {
+  const whenFree = (go: () => void, shown: Omit<Waiting, 'go'> = {}): void => {
     if (motion !== 'work') go();
-    else if (worked < LONG_SECONDS) waiting.push({ go, draft: own });
+    else if (worked < LONG_SECONDS) waiting.push({ go, ...shown });
   };
   const seek = (position: number): void => {
     begin();
@@ -435,6 +446,12 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     get draft() {
       return waiting.reduce<Draft | null>((last, { draft: own }) => own ?? last, draft);
     },
+    get planned() {
+      const { position, state } = session.current;
+      const { pump, autoScram } = state.controls;
+      const last = waiting.reduce<Planned>((shown, { planned }) => ({ ...shown, ...planned }), { pump, autoScram, position });
+      return { ...last, position: Math.max(last.position, session.oldest) }; // 長い計算の間に、上限で捨てられることがある
+    },
     get isBusy() {
       return motion !== 'still' || (draft !== null && draft.wait !== null);
     },
@@ -479,25 +496,33 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
         begin();
         work({ computation: session.startNextEvent({ onTick: digests.tick, onState: watch }), states: [], finish: () => undefined });
       }),
-    seek: (position) => whenFree(() => seek(position)),
+    seek: (position) => whenFree(() => seek(position), { planned: { position } }),
     seekBefore: (kind) =>
       whenFree(() => {
         const position = notes.before(kind);
         if (position !== null) seek(position);
       }),
-    control: (change) =>
-      whenFree(() => {
-        commit();
-        apply(change);
-      }),
+    control(change) {
+      const { pump, autoScram } = change;
+      whenFree(
+        () => {
+          commit();
+          apply(change);
+        },
+        { planned: { ...(pump !== undefined && { pump }), ...(autoScram !== undefined && { autoScram }) } },
+      );
+    },
     adjust(key, value, isHeld) {
       const own = { key, value };
-      whenFree(() => {
-        if (key === 'rod' && session.current.state.scram !== null) return;
-        if (draft !== null && draft.key !== key) commit();
-        // 待つ間に長い計算になると、つまみが押せなくなり、離したことが届かない
-        draft = { ...own, wait: isHeld && worked < LONG_SECONDS ? null : KEY_SECONDS };
-      }, own);
+      whenFree(
+        () => {
+          if (key === 'rod' && session.current.state.scram !== null) return;
+          if (draft !== null && draft.key !== key) commit();
+          // 待つ間に長い計算になると、つまみが押せなくなり、離したことが届かない
+          draft = { ...own, wait: isHeld && worked < LONG_SECONDS ? null : KEY_SECONDS };
+        },
+        { draft: own },
+      );
     },
     release: () => whenFree(commit),
     pickBaseline: () =>

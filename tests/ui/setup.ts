@@ -11,13 +11,14 @@ let frames: FrameRequestCallback[] = [];
 let isCalm = false;
 const calmWatchers = new Set<() => void>();
 
-/** 描画を 1 回進める */
-export function frame(milliseconds = 16): void {
+/** 描画を 1 回進める。`look` は、描画が終わったすぐ後、後回しにした描き直しの前に呼ぶ */
+export function frame(milliseconds = 16, look?: () => void): void {
   clock.now += milliseconds;
   const due = frames;
   frames = [];
   act(() => {
     for (const draw of due) draw(clock.now);
+    look?.();
   });
 }
 export const isBooked = (): boolean => frames.length > 0;

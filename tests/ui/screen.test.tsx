@@ -189,6 +189,70 @@ describe('動かす（UI-02、STP-05・06）', () => {
     expect([slider(/^負荷/).value, history()]).toEqual(['90', '10 分 1 秒、3 / 3']);
   });
 
+  it('押せる見た目の間は、どの描画の後に押しても効く（P24・1S-02）', () => {
+    show();
+    setCalm(true);
+    for (const cost of [0.035, 0.04, 0.05]) {
+      const pressed: boolean[] = [];
+      for (let frames = 1; pressed.at(-1) !== false; frames += 1) {
+        if (frames > 20) throw new Error('長い計算になりません');
+        for (const sample of ['rod-out-1', 'steady-1'] as const) choose(sample);
+        setCost(cost);
+        press('次のできごとまで'); // 1 時間ぶん
+        pass(frames);
+        const pump = checkbox('ポンプ');
+        pressed.push(!pump.disabled);
+        if (!pump.disabled) fireEvent.click(pump);
+        setCost(0);
+        settle();
+        expect([cost, frames, checkbox('ポンプ').checked]).toEqual([cost, frames, pressed.at(-1) === false]);
+      }
+      expect(pressed.length).toBeGreaterThan(2);
+      // 鍵は、同じ描画の中でかかる。後に回すと、その間に押したことが消える
+      setCost(cost);
+      press('次のできごとまで');
+      for (let frames = 1; frames < pressed.length; frames += 1) frame(16, () => expect(checkbox('ポンプ').disabled).toBe(false));
+      frame(16, () => expect([checkbox('ポンプ').disabled, isOff('Step ▶')]).toEqual([true, true]));
+      setCost(0);
+      settle();
+    }
+  });
+
+  it.each(['ポンプ', '自動スクラム'])('計算の間に「%s」を何度押しても、押した回数だけ入り切りする（1S-03）', (name) => {
+    show();
+    press('10 分');
+    for (const count of [1, 2, 3]) {
+      press('Reset');
+      setCost(20);
+      press('Step ▶');
+      frame();
+      const seen = Array.from({ length: count }, () => {
+        fireEvent.click(checkbox(name));
+        return checkbox(name).checked;
+      });
+      setCost(0);
+      settle();
+      expect([seen, checkbox(name).checked, history()]).toEqual([[false, true, false].slice(0, count), count === 2, `10 分 0 秒、${1 + count} / ${1 + count}`]);
+    }
+  });
+
+  it('計算の間に履歴のつまみを 2 回動かせば、2 つ戻る（1S-03）', () => {
+    show();
+    for (let i = 0; i < 4; i += 1) press('Step ▶');
+    settle();
+    press('10 分');
+    setCost(20);
+    press('Step ▶');
+    frame();
+    for (const seen of ['3 秒、3 / 4', '2 秒、2 / 4']) {
+      slide(/^履歴/, Number(slider(/^履歴/).value) - 1);
+      expect([history(), slider(/^履歴/).closest('label')!.textContent]).toEqual([seen, expect.stringContaining(seen.split('、')[1]!)]);
+    }
+    setCost(0);
+    settle();
+    expect([history(), slider(/^履歴/).value]).toEqual(['2 秒、2 / 5', '2']);
+  });
+
   it('履歴のつまみで移る。いちばん古い記録の時刻を、いつも出す（STP-06、1B-07）', () => {
     show();
     expect(slider(/^履歴 0:00〜/).disabled).toBe(true);
