@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAST_TICK } from '../../src/engine';
@@ -261,6 +262,22 @@ describe('共有 URL を開く（SHR-01〜04、STP-10）', () => {
     history.replaceState(null, '', `/reactor-lens/?from=note#${text}`);
     choose('steady-1');
     expect(location.href).toBe(`${location.origin}/reactor-lens/?from=note`);
+  });
+});
+
+describe('コピーする URL（SHR-05、1F-01）', () => {
+  /** v1.0.0 の一覧のうち、いちばん長い URL */
+  const longest = readFileSync('tests/urls/v1.0.0-arm64.txt', 'utf8').trimEnd().split('\n').slice(1).map((line) => line.split('\t')[0]!).reduce((one, other) => (other.length > one.length ? other : one));
+
+  const queries = { '`?` が無い': '', '`?from=note` を付けた': '?from=note', '`?` の後ろが 900 文字を超える': `?from=${'x'.repeat(900)}` };
+  it.each(Object.entries(queries))('%s URL で開いても、`?` の後ろは付けない。公開する場所の URL が、2,000 文字に収まる', async (_, query) => {
+    history.replaceState(null, '', `/reactor-lens/${query}#${longest}`);
+    show();
+    await copy();
+    expect(copied).toEqual([`${location.origin}/reactor-lens/#${longest}`]);
+    expect(`https://rex0220.github.io/reactor-lens/#${longest}`.length).toBeLessThan(2000);
+    // 開いているアドレスは、変えない
+    expect([location.search, location.hash]).toEqual([query, `#${longest}`]);
   });
 });
 

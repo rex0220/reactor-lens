@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { decodeShare } from '../src/share';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createTeller } from '../src/ui/model/teller';
@@ -69,11 +70,9 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
       if (cause === 'initial') continue;
       player.stepBack();
       expect([text, player.record.position, player.latest]).toEqual([text, 0, 1]);
-      // 戻った先の状態は、書いてあった `last` のとおり。定義の初めの状態なら、URL では省かれる
-      const [, last = ''] = statesIn(text);
-      const [back] = statesIn(textOf(opened)!);
-      const { tick } = player.record.state;
-      expect([text, back ?? last, Number(last.split(',')[0]), back === undefined && tick > 0]).toEqual([text, last, tick, false]);
+      // 戻った先の状態は、書いてあった `last` のとおり。URL に書き直して比べると、省かれたときに分からない（1F-03）
+      const shared = decodeShare(text);
+      expect(player.record.state, text).toStrictEqual(shared.ok ? shared.shared.opening.before : null);
     }
   });
 

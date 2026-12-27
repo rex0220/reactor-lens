@@ -441,6 +441,13 @@ describe('手順（HLP-04）', () => {
       settle();
       choose('steady-1');
     },
+    '波形で「温度と圧力」と、横軸の「1 分」を選んだ後に、ほかの実験を選んだ': (language) => {
+      const t = TEXTS[language];
+      press(t.figures.names.wave);
+      press(t.wave.names.heat);
+      pressAt(t.wave.spans[60], 1);
+      choose('load-drop-1');
+    },
     '共有 URL から開き、ほかの実験を選んだ': () => {
       window.history.replaceState(null, '', '/#v=1&e=rod-out-1&set=doppler:0&fig=wave&tab=history&len=600');
       fireEvent(window, new Event('hashchange'));
@@ -493,28 +500,38 @@ describe('手順（HLP-04）', () => {
     says(5, time());
 
     press(T.figures.names.reactivity);
+    press(T.controls.speeds[10]);
     /** 棒の右に書いてある数。符号が、棒の向き */
     const bars = (): readonly number[] => [...document.querySelectorAll('.figure svg text.tabular-nums')].map(({ textContent }) => Number(textContent.replace('−', '-').replace('±', '')));
-    const totals: number[] = [];
-    for (let i = 0; i < 6; i += 1) {
-      go(T.controls.step);
-      const [rods, doppler, moderator, total] = bars();
-      expect([rods! > 0, doppler! < 0, moderator! < 0]).toEqual([true, true, true]);
-      totals.push(total!);
-    }
-    expect(totals).toEqual([...totals].sort((a, b) => b - a));
-    expect(totals.at(-1)!).toBeGreaterThanOrEqual(0);
-
-    press(T.controls.speeds[100]);
+    const [, , , first] = bars();
     press(T.controls.run);
-    const seconds = Number(/(\d+) (?:秒ほど|seconds)/.exec(start.steps[6]![1])![1]);
-    pass(Math.ceil((seconds * 1000) / 16));
+    for (let i = 0; !/^1 (?:分|min)/.test(time()); i += 1) {
+      if (i > 1000) throw new Error(`1 分に着かない: ${time()}`);
+      pass(1);
+    }
     go(T.controls.pause);
-    expect(time()).toMatch(language === 'ja' ? /^10 分/ : /^10 min/);
-    expect([power(), story().includes('100.0%')]).toEqual(['3,000 MWt', true]);
-    expect(story()).toContain(language === 'ja' ? '落ち着いています' : 'The reactor is steady');
+    const [rods, doppler, moderator, total] = bars();
+    expect([first! > 25, rods! > 0, doppler! < 0, moderator! < 0, Math.abs(total!) < first! / 10]).toEqual([true, true, true, true, true]);
+
+    pressAt(T.controls.lengths[600], 0);
+    go(T.controls.step);
+    expect([time(), power(), story().includes('100.0%')]).toEqual([language === 'ja' ? '10 分 0 秒' : '10 min 0 s', '3,000 MWt', true]);
+    // 前に「温度と圧力」や、ほかの長さを選んでいても、始めから 10 分までの出力の線が出る。山も、制御棒を動かした印も入る（1G-01）
     press(T.figures.names.wave);
+    says(7, `[${T.wave.names.power}]`, `[${T.wave.spans[600]}]`);
+    press(T.wave.names.power);
     pressAt(T.wave.spans[600], 1); // 1 つ目は、1 区間の「10 分」
+    const drawing = document.querySelector('.figure svg')!;
+    expect(drawing.getAttribute('aria-label')).toBe(T.wave.heading(T.wave.names.power, T.wave.spans[600]));
+    const spots = [...drawing.querySelector('[data-line="power"]')!.getAttribute('d')!.matchAll(/([\d.]+) ([\d.]+)/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+    const [left, right] = [spots[0]!.x, spots.at(-1)!.x];
+    /** 図の横の位置を、時刻（秒）にする */
+    const secondsAt = (x: number): number => ((x - left) / (right - left)) * 600;
+    const peak = spots.reduce((one, other) => (other.y < one.y ? other : one));
+    const marks = [...drawing.querySelectorAll('[data-part="mark"]')].map((each) => secondsAt(Number(/M([\d.]+)/.exec(each.getAttribute('d')!)![1])));
+    // 線の座標は小数 1 桁なので、時刻は 0.3 秒ほどずれる
+    expect([Math.abs(secondsAt(peak.x) - 15.7) < 0.3, marks.length, Math.abs(marks[0]! - 10) < 1]).toEqual([true, 1, true]);
+    expect([...drawing.querySelectorAll('[data-part="time"]')].map(({ textContent }) => textContent)).toEqual(expect.arrayContaining(['0:00', '10:00']));
 
     press(T.tabs.names.rebuild);
     for (const key of ['doppler', 'moderator'] as const) write(T.settings.names[key], '0');

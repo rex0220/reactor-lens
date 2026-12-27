@@ -5,8 +5,8 @@ import { useEffect, useEffectEvent } from 'react';
 /** `#` の後ろの文字。何も書かれていなければ空 */
 export const addressText = (): string => location.hash.replace(/^#/, '');
 
-/** この画面の、`#` の後ろだけを替えた URL */
-export const addressWith = (text: string): string => `${location.href.split('#')[0]}#${text}`;
+/** この画面を開いて、`text` の状態にする URL。`?` の後ろは、画面が読まないので、人に渡す URL に付けない */
+export const addressWith = (text: string): string => `${location.origin}${location.pathname}#${text}`;
 
 /** `#` の後ろを消す。読み直したときに、前に開いた状態へ戻らないようにする */
 export function clearAddress(): void {

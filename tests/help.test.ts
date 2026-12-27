@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_HISTORY_LIMIT, inspect, type Readings, SECTION_LENGTHS } from '../src/engine';
+import { moveThermal, thermalRates } from '../src/engine/thermal';
 import { DECAY_GROUPS, DELAYED_GROUPS, PRESSURE_LIMIT, scramShare, TICKS_PER_SECOND, VOLUME_LIMIT } from '../src/engine/constants';
 import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
@@ -10,8 +11,10 @@ import { LANGUAGES, type Language, TEXTS, tellStory } from '../src/text';
 import * as f from '../src/text/format';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTexts, README_URLS } from '../src/text/help';
 import { createPlayer, type Player, SPEEDS } from '../src/ui/model/player';
+import { rangeOf } from '../src/ui/model/plot';
 import { createTeller } from '../src/ui/model/teller';
 import { TWELVE } from './helpers';
+import { stepResponse } from './point-kinetics';
 
 // 使い方の案内の文と決まり（HLP-02・04、GEN-04〜07）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -189,7 +192,7 @@ const storyOf = (player: Player, language: Language): string => Object.values(te
 
 /** 文に書いた事実。どれも、製品の計算から求める */
 interface Facts {
-  readonly rod: { readonly at: number; readonly risen: string; readonly peakAt: string; readonly peak: string; readonly presses: number; readonly end: number; readonly runSeconds: number; readonly settled: string; readonly water: readonly [string, string] };
+  readonly rod: { readonly at: number; readonly risen: string; readonly peakAt: string; readonly peak: string; readonly presses: number; readonly end: number; readonly settled: string; readonly water: readonly [string, string] };
   readonly noFeedback: { readonly at: string; readonly power: string };
   readonly load: { readonly early: string; readonly settled: string; readonly dumped: string };
   readonly pump: { readonly after: string; readonly scramAt: string; readonly mark: number; readonly decay: string; readonly share: string; readonly flow: string };
@@ -246,15 +249,19 @@ beforeAll(() => {
   }
   for (const { rods, doppler, moderator } of parts) expect([rods > 0, doppler < 0, moderator < 0]).toEqual([true, true, true]);
   for (let i = 1; i < parts.length; i += 1) expect(Math.abs(parts[i]!.total)).toBeLessThan(Math.abs(parts[i - 1]!.total));
-  // 100 倍で、10 分を過ぎるまで
-  rod.setSpeed(100);
+  // 10 倍で、1 分を過ぎるまで。合計は、山のときの 1 割より小さい
+  rod.setSpeed(10);
   rod.setAnimated(true);
   rod.run();
-  let runSeconds = 0;
-  for (; secondsOf(rod) <= 600; runSeconds += 1 / 60) rod.advance(1 / 60, () => true);
+  while (secondsOf(rod) <= 60) rod.advance(1 / 60, () => true);
   act(rod, (now) => now.pause());
-  expect(storyOf(rod, 'ja')).toContain('落ち着いています');
-  expect(storyOf(rod, 'en')).toContain('steady');
+  const { rods, doppler, moderator, total } = read(rod).reactivity;
+  expect([rods > 0, doppler < 0, moderator < 0, Math.abs(total) < Math.abs(parts[0]!.total) / 10]).toEqual([true, true, true, true]);
+  // 10 分の `Step` で、ちょうど 10 分。横軸が 10 分の波形に、始めからが入る
+  rod.setAnimated(false);
+  rod.setLength(600);
+  act(rod, (now) => now.step());
+  expect([secondsOf(rod), rangeOf(rod.record.state.tick, 600 * TICKS_PER_SECOND)]).toEqual([600, [0, 600 * TICKS_PER_SECOND]]);
 
   // 2 つの係数を 0 にした後
   const noFeedback = playerOf('rod-out-1', { doppler: 0, moderator: 0 });
@@ -289,10 +296,10 @@ beforeAll(() => {
   const hour = read(pump);
   expect(hour.neutron).toBeLessThan(1e-4);
   facts = {
-    rod: { at, risen, peakAt: peakAt!, peak: peak!, presses, end, runSeconds, settled: power(rod), water: [f.celsius(first.water, 1), f.celsius(read(rod).water, 1)] },
+    rod: { at, risen, peakAt: peakAt!, peak: peak!, presses, end, settled: power(rod), water: [f.celsius(first.water, 1), f.celsius(read(rod).water, 1)] },
     noFeedback: { at: timeOf(noFeedback), power: f.percent(noFeedback.plant.definition.trips.power / 100, 1) },
     load: { early, settled: settled[0]!, dumped: dumped[0]! },
-    pump: { after: (scramSeconds - 10).toFixed(2), scramAt, mark, decay: f.megawatts(hour.power), share: f.percent(hour.power / pump.plant.rated.power, 1), flow: f.percent(hour.flow, 1) },
+    pump: { after: (scramSeconds - 10).toFixed(2), scramAt, mark, decay: f.megawatts(hour.decayPower), share: f.percent(hour.decayPower / pump.plant.rated.power, 1), flow: f.percent(hour.flow, 1) },
   };
 }, 60_000);
 
@@ -312,10 +319,9 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(step(2), ['[1 区間] の [1 秒]', `${rod.at + 1} 秒まで進みます`, `100.0% から ${rod.risen} に上がります`], ['[1 s] under [Section]', `goes on to ${rod.at + 1} s`, `from 100.0% to ${rod.risen}`]);
     expectWords(step(3), [`[Step] を ${rod.presses} 回`, `${rod.end} 秒まで進みます`, `途中の ${rod.peakAt} 秒に、最大の ${rod.peak} に`], [`[Step] ${rod.presses} more times`, `goes on to ${rod.end} s`, `at ${rod.peakAt} s, thermal power peaked at ${rod.peak}`]);
     expectWords(step(4), [`${rod.end - 1} 秒に戻ります`, `さっきの ${rod.end - 1} 秒と同じ`], [`goes back to ${rod.end - 1} s`, `as it was at ${rod.end - 1} s`]);
-    expectWords(step(5), ['左へ伸びる 2 つが', '[合計] は 0 に近づいて'], ['these two hold the power down', '[Total] moves toward 0']);
-    expect(Math.round(rod.runSeconds)).toBe(6);
+    expectWords(step(5), ['[速さ] の [10]', '1 分を過ぎたら', '左へ伸びる 2 つが', '[合計] は、0 の近くまで下がりました'], ['[10] under [Speed]', 'after 1 minute on the reactor clock', 'these two hold the power down', '[Total] has come down close to 0']);
     expect(rod.settled).toBe('100.0%');
-    expectWords(step(6), ['[速さ] の [100]', '10 分を過ぎたら', '6 秒ほど', `熱出力は ${rod.settled} に戻り`, '[10 分] にすると'], ['[100] under [Speed]', 'after 10 minutes on the reactor clock', 'about 6 seconds', `returns to ${rod.settled}`, 'a time span of [10 min]']);
+    expectWords(step(6), ['[1 区間] の [10 分]', 'ちょうど 10 分まで', `熱出力は ${rod.settled} に戻り`, '横軸の [10 分]'], ['[10 min] under [Section]', 'exactly 10 minutes', `back at ${rod.settled}`, 'a time span of [10 min]']);
     expectWords(step(7), ['[減速材の係数] を 0 にして', '2 つの係数が出ます'], ['[Moderator coefficient] to 0', 'The two coefficients appear']);
     expectWords(step(8), ['を 2 回押します', `${noFeedback.at} 秒で止まります`, `核分裂の出力が ${limit} を超えて`], ['[Next event] twice', `stops at ${noFeedback.at} s`, `fission power went over ${limit}`]);
     expectWords(step(9), ['係数を 1 つずつ'], ['one at a time']);
@@ -353,13 +359,19 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(noteOf('moving', 1), [`${count(DEFAULT_HISTORY_LIMIT)} 件`], [`latest ${count(DEFAULT_HISTORY_LIMIT)} records`]);
   },
   '原子炉のことば': () => {
+    // 一定の値に保てば、やがて正は増え、負は減る。変わっている途中では、正のまま下がるところがある（P13・P25、1G-02）
+    const lasting = [100, -100].map((pcm) => stepResponse(pcm / 1e5, core.delayedFraction / 1e5, 2e-5).lasting);
+    const past = until(playerOf('rod-out-1'), 16);
+    const [earlier, later] = [read(past), read(act(past, (now) => now.step()))];
+    expect([lasting[0]! > 0, lasting[1]! < 0, later.reactivity.total > 0, later.power < earlier.power]).toEqual([true, true, true, true]);
+    expectWords(rowOf('words', 0, 2), ['正の一定の値に保つと、出力はやがて増え続け', '負の一定の値に保つと、やがて減って', '変わっている途中では、正でも出力が下がる'], ['held at a constant positive value, power eventually keeps rising', 'held at a constant negative value, power eventually keeps falling', 'While reactivity is changing, power can fall even when reactivity is positive']);
     expectWords(rowOf('words', 0, 3), [`${1e5 / 1e4} 万分の 1`], [`1 pcm is one part in ${count(1e5)}`]);
     // 出るまでの遅れ（もとの寿命の平均）は、いちばん速い群が 1 秒足らず、いちばん遅い群が 1 分以上
     const lives = DELAYED_GROUPS.map(({ decay }) => 1 / decay);
     expect([Math.min(...lives) < 1, Math.max(...lives) > 60]).toEqual([true, true]);
     const share = `${core.delayedFraction / 1000}%`;
     expectWords(rowOf('words', 0, 4), ['1 秒足らずから 1 分以上', `全体の ${share}`], ['under 1 second to over 1 minute', `only ${share} of all neutrons`]);
-    expectWords(rowOf('words', 0, 5), [`${core.delayedFraction} pcm を超えると`], [`over ${core.delayedFraction} pcm`]);
+    expectWords(rowOf('words', 0, 5), [`${core.delayedFraction} pcm に届いたとき`], [`reaches ${core.delayedFraction} pcm`]);
     const [doppler, moderator] = [core.doppler, core.moderator].map((value) => `−${-value} pcm`);
     expectWords(rowOf('words', 1, 3), ['1 ℃ 上がったとき', `ドップラーが ${doppler}、減速材が ${moderator}`], ['rises by 1 ℃', `${doppler} for Doppler and ${moderator} for the moderator`]);
     const [heat, electric] = [`${count(core.power)} MWt`, `${count(secondary.electric)} MWe`];
@@ -397,7 +409,18 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('about', 5, 0), [`割合 ${core.delayedFraction} pcm`, `係数 −${-core.moderator} pcm/K`, `効き目 ${count(rods.worth)} pcm`, `端から端まで ${rods.strokeTime} 秒`], [`neutrons, ${core.delayedFraction} pcm`, `coefficient, −${-core.moderator} pcm/K`, `an effect of ${count(rods.worth)} pcm`, `a speed of ${rods.strokeTime} s`]);
     // 高さは定義に無い。浮く力の割合を求めるときに決めた値で、設計書の付録 A.1 にある
     expect(readFileSync(place('docs/architecture.md'), 'utf8')).toContain('**仮の高さ** 10 m から');
-    expectWords(rowOf('about', 5, 1), [`熱容量 ${secondary.heatCapacity} MJ/K`, `半分になるまでの ${primary.coastdown} 秒`, '高さ 10 m'], [`secondary side, ${secondary.heatCapacity} MJ/K`, `the ${primary.coastdown} s for the flow to halve`, 'the height of 10 m']);
+    // 伝わる熱が無ければ、浮く力も無い。製品の計算では、浮く力のぶんだけ、半分になるまでが長い（1G-04）
+    const pump = playerOf('pump-stop-1');
+    const { plant } = pump;
+    let falling = { fuel: 0, water: 0, steamSide: 0, flow: 1 };
+    let ticks = 0;
+    for (; falling.flow > 0.5; ticks += 1) falling = moveThermal(falling, thermalRates(plant, falling, { fuelToWater: 0, waterToSteam: 0, turbine: 0, dump: 0 }, 0, 0), plant.tickSeconds);
+    const halving = Number((ticks * plant.tickSeconds).toFixed(1));
+    act(pump, (now) => now.nextEvent());
+    const stopping = secondsOf(pump);
+    expect(until(pump, stopping + 1).record.state.controls.pump).toBe(false);
+    expect([halving, read(until(pump, stopping + halving)).flow > 0.5]).toEqual([primary.coastdown, true]);
+    expectWords(rowOf('about', 5, 1), [`熱容量 ${secondary.heatCapacity} MJ/K`, `浮く力が無いとして、ポンプを止めてから流量が半分になるまでの ${halving} 秒`, '高さ 10 m'], [`secondary side, ${secondary.heatCapacity} MJ/K`, `the ${halving} s for the flow to halve after the pump stops, without the lift of the warm water`, 'the height of 10 m']);
     const limits = [`${trips.power}%`, `${trips.flow}%`, `${count(core.fuelLimit)} ℃`] as const;
     expectWords(rowOf('about', 5, 4), [`出力 ${limits[0]} と流量 ${limits[1]}`, `上限 ${limits[2]}`], [`power of ${limits[0]} and at a flow of ${limits[1]}`, `limit of ${limits[2]}`]);
     const [[, low, high]] = TWELVE as [(typeof TWELVE)[number]];
@@ -410,7 +433,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
 
 /** 計算や決まりと関わらない、数の入った言い回し。題の印の中の名前と、文書の名前も入る */
 const USUAL: Readonly<Record<Language, RegExp>> = {
-  ja: /[12] 次[系側]|1 つ前の記録|1 つ前|1 つずつ|1 つだけ|\[1 区間\]|\[この値で、始めからやり直す\]|一覧|一気に|一瞬|一度|一回り|LA-11534-T|ウラン 235|ANS-5\.1（1973）|DOC\(99\)8|IAPWS-IF97/g,
+  ja: /[12] 次[系側]|1 つ前の記録|1 つ前|1 つずつ|1 つだけ|\[1 区間\]|\[この値で、始めからやり直す\]|一覧|一定|一気に|一瞬|一度|一回り|LA-11534-T|ウラン 235|ANS-5\.1（1973）|DOC\(99\)8|IAPWS-IF97/g,
   en: /from the first screen|another experiment first|before this one|one at a time|the one just before|works once|at once|\btwo (?:buttons|reactors)|comes first|warms first|Set one to|Press one to|it is the button|run one|Use this one|LA-11534-T|uranium-235|ANS-5\.1 \(1973\)|DOC\(99\)8|IAPWS-IF97/gi,
 };
 const NUMBER: Readonly<Record<Language, RegExp>> = {

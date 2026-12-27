@@ -195,6 +195,8 @@ describe('dist の確かめ（REL-01・REL-02）', () => {
 
   /** 読む場所か、その印が違うもの */
   const ELSEWHERE = '決めた場所にないものを読んでいる';
+  /** 種類（`type`）が違うもの */
+  const KIND = '種類の違うものとして読んでいる';
   /** 決めたタグの形でないもの */
   const UNKNOWN = '決めていない書き方がある';
   const APP = '/reactor-lens/assets/index-a_B-1.js';
@@ -213,6 +215,10 @@ describe('dist の確かめ（REL-01・REL-02）', () => {
     ['index.html', PAGE.replace('type="module"', 'type="text/plain"'), ELSEWHERE],
     ['index.html', PAGE.replace('rel="stylesheet"', 'rel="preload"'), ELSEWHERE],
     ['index.html', PAGE.replace('rel="stylesheet"', 'rel="constructor"'), ELSEWHERE],
+    // 種類が違うと、ブラウザーは、読んでも使わない（1F-02）
+    ['index.html', PAGE.replace('rel="stylesheet"', 'rel="stylesheet" type="text/plain"'), KIND],
+    ['index.html', PAGE.replace('rel="stylesheet"', 'rel="stylesheet" type=""'), KIND],
+    ['index.html', PAGE.replace('image/svg+xml', 'text/css'), KIND],
     // 別の種類のファイルを読む
     ['index.html', PAGE.replace(APP, '/reactor-lens/favicon.svg'), ELSEWHERE],
     ['index.html', PAGE.replace(APP, '/reactor-lens/assets/index-c.css'), ELSEWHERE],
@@ -256,6 +262,10 @@ describe('dist の確かめ（REL-01・REL-02）', () => {
     const { status, stderr } = broken(name, content);
     expect(status).toBe(1);
     expect(stderr).toContain(message);
+  });
+
+  it('スタイルの種類は、正しく書いてあっても通る（1F-02）', () => {
+    expect(broken('index.html', PAGE.replace('rel="stylesheet"', 'rel="stylesheet" type="text/css"'))).toEqual({ status: 0, stderr: '' });
   });
 
   it('別の場所のために作ったものは通さない', () => {

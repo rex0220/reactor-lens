@@ -29,8 +29,8 @@ const ATTRIBUTES = {
 };
 /** 読んでよいファイル */
 const SCRIPT = /^assets\/[\w-]+\.js$/;
-/** @type {Readonly<Record<string, RegExp>>} */
-const LINKS = { icon: /^favicon\.svg$/, stylesheet: /^assets\/[\w-]+\.css$/ };
+/** `type` は、省くか、この種類。違うと、ブラウザーが読まない @type {Readonly<Record<string, { readonly form: RegExp; readonly type: string }>>} */
+const LINKS = { icon: { form: /^favicon\.svg$/, type: 'image/svg+xml' }, stylesheet: { form: /^assets\/[\w-]+\.css$/, type: 'text/css' } };
 /** HTML の空白。`\s` は U+00A0 なども含むが、それで区切ったタグを、ブラウザーは別の名前のタグとして読む */
 const SPACE = '[ \t\n\f\r]';
 const ATTRIBUTE = new RegExp(`${SPACE}+([a-z]+)(?:="([^"]*)")?`, 'g');
@@ -74,12 +74,13 @@ if (!isFilled('index.html')) {
       const { type, src, rel, href, id } = Object.fromEntries(attributes);
       const isKnown = attributes.every(([key]) => ATTRIBUTES[kind]?.includes(key)) && new Set(attributes.map(([key]) => key)).size === attributes.length;
       /** @type {readonly [string, string | undefined, RegExp] | undefined} */
-      const file = kind === 'script' ? ['script', type === 'module' ? src : undefined, SCRIPT] : kind === 'link' ? [rel ?? '', href, LINKS[rel ?? ''] ?? /$^/] : undefined;
+      const file = kind === 'script' ? ['script', type === 'module' ? src : undefined, SCRIPT] : kind === 'link' ? [rel ?? '', href, LINKS[rel ?? '']?.form ?? /$^/] : undefined;
       if (file !== undefined) {
         const [use, address = '', form] = file;
         const path = address.startsWith(base) ? address.slice(base.length) : '';
         if (!form.test(path)) problems.push(`index.html が、決めた場所にないものを読んでいる: ${tag}`);
         else if (!isFilled(path)) problems.push(`index.html の読む ${address} が無い`);
+        else if (kind === 'link' && type !== undefined && type !== LINKS[use]?.type) problems.push(`index.html が、種類の違うものとして読んでいる: ${tag}`);
         else found.add(use);
       }
       if (id === 'root') found.add('root');
