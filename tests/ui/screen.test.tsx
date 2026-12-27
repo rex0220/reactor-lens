@@ -12,15 +12,15 @@ describe('画面の部品（UI-01・UI-02・UI-12）', () => {
   it('操作には、すべて名前と役割がある', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual([
-      '日本語', 'English', '▶ Run', '◀ Step Back', 'Step ▶', '次のできごとまで', 'ほかの操作', 'Reset', '0.1 秒', '1 秒', '1 分', '10 分', '1 倍', '10', '100', '1000', 'スクラム', '系統図', '反応度', '波形',
+      '日本語', 'English', '▶ Run', '◀ Step Back', 'Step ▶', '次のできごとまで', 'ほかの操作', 'Reset', '0.1 秒', '1 秒', '1 分', '10 分', '1 倍', '10', '100', '1000', 'スクラムの直前へ', '逃がし弁が開く直前へ', '範囲の端の直前へ', 'スクラム', '系統図', '反応度', '波形', '値', '組み替え', '前と後', '履歴',
     ]);
-    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '1 区間', '速さ', '大きく見る図']);
+    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '1 区間', '速さ', '直前へ', '大きく見る図', '詳しい値']);
     expect(screen.getAllByRole('slider')).toEqual([/^履歴/, /^制御棒/, /^負荷/, 'ポンプの回転'].map(slider));
     expect(['できごとで止める', 'ポンプ', '自動スクラム'].map((name) => checkbox(name).checked)).toEqual([true, true, true]);
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^実験/ }).options).toHaveLength(SAMPLE_IDS.length);
     // 動いている間に読み上げが続かないように、知らせる場所は、止まったわけの 1 か所だけ
     expect(screen.getAllByRole('status')).toHaveLength(1);
-    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '系統図', '標準と違う値', '反応度', '波形', '計測', '値']);
+    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '系統図', '標準と違う値', '反応度の内訳（pcm）', '波形: 出力と反応度（1 分）', '計測', '詳しい値']);
   });
 
   it('1 区間は 1 秒、速さは 10 倍から始まる。「ほかの操作」は、開いているかどうかが分かる', () => {
@@ -37,7 +37,7 @@ describe('画面の部品（UI-01・UI-02・UI-12）', () => {
     settle();
     const before = [history(), meter('熱出力')];
     press('波形');
-    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '波形', '標準と違う値', '系統図', '反応度', '計測', '値']);
+    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '波形', '標準と違う値', '系統図', '反応度の内訳（pcm）', '計測', '詳しい値']);
     expect(figure().querySelectorAll('text')).toHaveLength(0); // 小さい図には、文字を出さない
     expect([history(), meter('熱出力')]).toEqual(before);
   });

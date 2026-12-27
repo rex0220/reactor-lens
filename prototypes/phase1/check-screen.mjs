@@ -3,6 +3,8 @@
 import { launch } from './chrome.mjs';
 const SIZES = [[1920,1080],[1680,1050],[1440,900],[1366,768],[1366,650],[1280,800],[1280,720],[1280,600],[1200,600],[1199,680],[1180,820],[1024,768],[1024,680],[900,700],[820,1180],[768,1024],[768,680],[767,544],[767,543],[844,390],[740,360],[667,375],[640,360],[568,320],[480,544],[480,543],[480,320],[479,544],[430,932],[390,844],[390,667],[390,544],[360,740],[320,568],[320,544],[390,500],[360,480],[320,480]];
 const [part = 0, parts = 1, percent = 100] = process.argv.slice(2, 5).map(Number);
+// 直している間は、ONLY=320x480,1200x600 のように、窓を選べる
+const only = process.env.ONLY?.split(',');
 const shots = process.argv[5];
 const probe = `(async () => {
   const out = {}; let count = 0; const heights = {};
@@ -20,18 +22,24 @@ const probe = `(async () => {
   const press = async (i) => { controls()[i].click(); do await drawn(); while (one('.controls button').textContent.startsWith('■')); await drawn(); };
   const choose = async (id) => { const s = one('select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, id); s.dispatchEvent(new Event('change', { bubbles: true })); await drawn(); };
   const NEXT = 3; // 次のできごとまで
+  const slide = async (min, max, step, value) => { const e = one('.controls input[min="' + min + '"][max="' + max + '"][step="' + step + '"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 400)); await drawn(); };
   const SCENES = {
     '定格': () => choose('steady-1'),
     'スクラム': async () => { await choose('pump-stop-1'); await press(NEXT); await press(NEXT); },
     '1 時間後': async () => { await press(NEXT); },
     '負荷': async () => { await choose('load-drop-1'); await press(NEXT); await press(NEXT); },
+    // 自動スクラムを切って負荷を 10% にすると、逃がし弁が何度も開く。印と履歴が増える
+    '逃がし弁': async () => { await choose('steady-1'); [...document.querySelectorAll('.controls input[type=checkbox]')].at(-1).click(); await slide(0, 110, 1, 10); for (let i = 0; i < 6; i += 1) await press(NEXT); await slide(0, 100, 0.5, 60); await press(NEXT); },
   };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
-  for (const [scene, go] of Object.entries(SCENES)) {
+  for (const [turn, [scene, go]] of Object.entries(SCENES).entries()) {
     await go();
-    for (const lang of ['ja', 'en']) for (const fig of [0, 1, 2]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
+    // 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）。横軸の長さと値の欄は、場面と図ごとに替える
+    for (const lang of ['ja', 'en']) for (const fig of [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
       one('button[lang=' + lang + ']').click(); await drawn();
-      segments(['大きく見る図', 'Large figure']).children[fig].click(); await drawn();
+      segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
+      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3][turn]].click(); await drawn(); }
+      segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
       const more = one('button[aria-expanded]');
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
       await drawn(); count += 1;
@@ -40,7 +48,7 @@ const probe = `(async () => {
       const panels = [...document.querySelectorAll('header, .controls, .story, .figure, .minis > section, .meters-panel, .values, .changes')].filter((e) => box(e).width > 0);
       panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => { if (hit(box(a), box(b))) add('欄が重なる ' + a.className.slice(0, 40) + ' / ' + b.className.slice(0, 40), at); }));
       for (const e of panels) if (e.scrollWidth > e.clientWidth + 1) add('中身が横にはみ出す ' + e.className.slice(0, 40) + ' ' + (e.scrollWidth - e.clientWidth), at);
-      for (const e of document.querySelectorAll('.controls button, .controls label, header button, header h1')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > innerWidth)) add('操作の文字が切れる', at + ' ' + e.textContent);
+      for (const e of document.querySelectorAll('.controls button, .controls label, header button, header h1, .figure button, .values button')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > innerWidth)) add('操作の文字が切れる', at + ' ' + e.textContent);
       for (const e of document.querySelectorAll('.meters dt, .meters dd')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > box(one('.meters-panel')).right)) add('計測が切れる', at + ' ' + e.textContent);
       if (!big && innerWidth < 768 && (innerWidth >= 480 || innerHeight >= 544)) { const [a, b] = [box(one('.story')), box(one('.figure'))]; const d = Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top); if (d > innerHeight) add('解説と図が一度に入らない ' + Math.round(d - innerHeight), at); }
       const area = one('.figure .absolute'); if (box(area).height < 120) add('図が小さすぎる', at + ' ' + box(area).height);
@@ -55,14 +63,14 @@ const probe = `(async () => {
       if (scene === '定格' && fig === 0 && lang === 'ja' && !open) Object.assign(heights, { page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4) });
     }
   }
-  one('button[lang=ja]').click(); segments(['大きく見る図', 'Large figure']).children[0].click(); await drawn();
+  one('button[lang=ja]').click(); segments(['大きく見る図', 'Large figure']).children[2].click(); await drawn();
   return { count, heights, out: Object.entries(out).map(([k, v]) => [k, v.length, v.slice(0, 3)]) };
 })()`;
 const page = await launch({ text: (16 * percent) / 100 }); let total = 0, bad = 0;
 // 途中を見せずに、すぐ着かせる
 await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 for (const [i, [w, h]] of SIZES.entries()) {
-  if (i % parts !== part) continue;
+  if (only ? !only.includes(`${w}x${h}`) : i % parts !== part) continue;
   await page.size(w, h); await page.open('http://localhost:4417/');
   if (await page.run('parseFloat(getComputedStyle(document.documentElement).fontSize)') !== (16 * percent) / 100) throw new Error('文字の大きさが変わっていません');
   const { count, heights, out } = await page.run(probe); total += count;

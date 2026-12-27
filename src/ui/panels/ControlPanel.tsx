@@ -3,8 +3,9 @@ import { SECTION_LENGTHS } from '../../engine';
 import type { Text } from '../../text';
 import { clock, fixed, shortClock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
+import { LANDMARKS } from '../model/landmarks';
 import { SPEEDS } from '../model/player';
-import { Button, Segments } from './Button';
+import { Actions, Button, Segments } from './Button';
 import { KnobSlider } from './KnobSlider';
 
 /** 文字を大きくして入らなければ、中で折り返す */
@@ -24,6 +25,11 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const position = `${fixed(record.position, 0)} / ${fixed(latest, 0)}`;
   const historyText = t.historyText(clock(secondsAt(record.position), text.time), fixed(record.position, 0), fixed(latest, 0));
   const knob = { player, act, disabled: isLocked };
+  const landmarks = LANDMARKS.map((key) => {
+    const at = player.before(key);
+    const [label, name] = t.landmarks[key] as [string, string];
+    return { key, label, name, at, disabled: isLocked || at === null, note: at === null ? t.beforeNone : t.beforeNote(clock(secondsAt(at), text.time)) };
+  });
 
   return (
     <section aria-label={t.title} className="controls flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md border border-line bg-panel px-2.5 py-1.5">
@@ -60,6 +66,19 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
           <input type="checkbox" checked={player.stopsAtEvents} onChange={({ target }) => act((p) => p.setStopsAtEvents(target.checked))} className={CHECK} />
           {t.stopsAtEvents}
         </label>
+        <div className={LABEL}>
+          <span aria-hidden="true">{t.before}</span>
+          <Actions
+            label={t.before}
+            actions={landmarks}
+            onPress={(key) =>
+              act((p) => {
+                const at = p.before(key);
+                if (at !== null) p.seek(at);
+              })
+            }
+          />
+        </div>
         <label className={`${LABEL} flex-auto`}>
           {t.history} {t.oldest(shortClock(secondsAt(oldest)))}
           <input

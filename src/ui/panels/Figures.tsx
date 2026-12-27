@@ -1,12 +1,15 @@
-import { FIGURES, type Figure, type Look } from '../../share/look';
+import { FIGURES, type Figure, type Look, SPANS, WAVES } from '../../share/look';
 import type { Text } from '../../text';
 import { clock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import { type Size, useSize } from '../hooks/use-size';
 import type { Player } from '../model/player';
 import { Segments } from './Button';
+import { Key } from './chart';
 import { Panel } from './Panel';
 import { PlantFigure } from './PlantFigure';
+import { ReactivityFigure } from './ReactivityFigure';
+import { blankReason, LINE_COLORS, LINES, WaveFigure } from './WaveFigure';
 
 /** 大きさがまだ分からないときの、仮の大きさ（ピクセル） */
 const ASSUMED: Size = { width: 480, height: 360, rootText: 16 };
@@ -18,13 +21,15 @@ interface FiguresProps {
 }
 
 /** 図 1 つ */
-function Drawing({ figure, handle, isSmall, text }: { readonly figure: Figure; readonly handle: PlayerHandle; readonly isSmall: boolean; readonly text: Text }) {
+function Drawing({ figure, handle, look: { wave, span }, isSmall, text }: FiguresProps & { readonly figure: Figure; readonly isSmall: boolean }) {
   const [measured, measure] = useSize();
   const size = measured ?? ASSUMED;
   const draw = () => {
     if (size.width === 0 || size.height === 0) return null; // 狭い窓では、小さい図を出さない
-    if (figure === 'plant') return <PlantFigure handle={handle} size={size} isSmall={isSmall} text={text} />;
-    return <p className="text-[0.8125rem] text-faint">{text.pending}</p>;
+    const common = { handle, size, isSmall, text };
+    if (figure === 'plant') return <PlantFigure {...common} />;
+    if (figure === 'reactivity') return <ReactivityFigure {...common} span={span} />;
+    return <WaveFigure {...common} wave={wave} span={span} />;
   };
   return (
     <div ref={measure} className="relative min-h-0 flex-1">
@@ -40,9 +45,41 @@ function shownTime({ motion, shown, speed, length, plant }: Player, text: Text):
   return clock(seconds, text.time, (motion === 'run' ? speed <= 10 : length <= 1) ? 1 : 0);
 }
 
+/** 図の下の説明。線や印の名前と、図だけでは分からないこと */
+function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps) {
+  const { plant: p, reactivity: r, wave: w } = text;
+  const { plant } = handle.player;
+  if (figure === 'plant') return p.note;
+  if (figure === 'reactivity')
+    return (
+      <>
+        {r.note}{' '}
+        <Key color="here" isLine={false}>
+          {r.before}
+        </Key>
+      </>
+    );
+  // 崩壊熱を無しにすると、熱出力と核分裂の出力の線は重なる（1B-01）
+  const note = wave === 'heat' ? w.scaled : plant.kinetics.decayGroups.length > 0 ? w.decay : '';
+  const reason = blankReason(handle, span, text, (seconds) => clock(seconds, text.time));
+  return (
+    <>
+      {LINES[wave].map((key) => (
+        <Key key={key} color={LINE_COLORS[key]}>
+          {w.quantities[key]}
+        </Key>
+      ))}
+      {/* 狭い窓では、図の高さを優先する */}
+      <span className="max-md:hidden">{note}</span>
+      {reason === null ? null : <span className="text-changed"> {reason}</span>}
+    </>
+  );
+}
+
 /** 大きい図の欄。いまの時刻と、どの図を大きく見るかを選ぶ欄を、上に置く（UI-01・5.6）。 */
-export function FigurePanel({ handle, look: { figure }, onLook, text }: FiguresProps & { readonly onLook: (changes: Partial<Look>) => void }) {
-  const { figures: t } = text;
+export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { readonly onLook: (changes: Partial<Look>) => void }) {
+  const { figures: t, wave: w } = text;
+  const { figure, wave, span } = look;
   return (
     <Panel
       title={t.names[figure]}
@@ -51,12 +88,20 @@ export function FigurePanel({ handle, look: { figure }, onLook, text }: FiguresP
         <>
           <span className="mr-auto font-mono text-[0.9375rem] font-semibold whitespace-nowrap text-here tabular-nums">{shownTime(handle.player, text)}</span>
           <Segments label={t.title} current={figure} choices={FIGURES.map((key) => ({ key, label: t.names[key] }))} onChoose={(key) => onLook({ figure: key })} />
+          {figure === 'wave' ? (
+            <>
+              <Segments label={w.title} current={wave} choices={WAVES.map((key) => ({ key, label: w.names[key] }))} onChoose={(key) => onLook({ wave: key })} />
+              <Segments label={w.span} current={span} choices={SPANS.map((key) => ({ key, label: w.spans[key] }))} onChoose={(key) => onLook({ span: key })} />
+            </>
+          ) : null}
         </>
       }
     >
       <div className="flex h-full flex-col">
-        <Drawing key={figure} figure={figure} handle={handle} isSmall={false} text={text} />
-        {figure === 'plant' ? <p className="figure-note text-xs text-muted">{text.plant.note}</p> : null}
+        <Drawing key={figure} figure={figure} handle={handle} look={look} isSmall={false} text={text} />
+        <p className="figure-note text-xs text-muted">
+          <FigureNote handle={handle} look={look} text={text} />
+        </p>
       </div>
     </Panel>
   );
@@ -64,13 +109,14 @@ export function FigurePanel({ handle, look: { figure }, onLook, text }: FiguresP
 
 /** 小さい図の欄。大きく見ていない 2 つを出す */
 export function MiniFigures({ handle, look, text }: FiguresProps) {
-  const { names } = text.figures;
+  const { figures, reactivity, wave } = text;
+  const titles: Readonly<Record<Figure, string>> = { plant: figures.names.plant, reactivity: reactivity.heading, wave: wave.heading(wave.names[look.wave], wave.spans[look.span]) };
   return (
     <div className="minis">
       {FIGURES.filter((figure) => figure !== look.figure).map((figure) => (
-        <Panel key={figure} title={names[figure]}>
+        <Panel key={figure} title={titles[figure]}>
           <div className="flex h-full flex-col">
-            <Drawing figure={figure} handle={handle} isSmall text={text} />
+            <Drawing figure={figure} handle={handle} look={look} isSmall text={text} />
           </div>
         </Panel>
       ))}

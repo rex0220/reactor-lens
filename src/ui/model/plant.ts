@@ -5,7 +5,7 @@ import { inspect, type Plant, rodShare, type State } from '../../engine';
 /** 1 次系と 2 次系を、左右に並べる形と、上下に並べる形 */
 export type Shape = 'wide' | 'tall';
 export const SHAPES: Readonly<Record<Shape, { readonly width: number; readonly height: number }>> = {
-  wide: { width: 802, height: 392 },
+  wide: { width: 802, height: 396 },
   tall: { width: 518, height: 682 },
 };
 /** 図の中の文字の大きさ。ページの文字を 1 とする。ふつうの設定（16 ピクセル）で、画面の上で 12 ピクセルになる */
@@ -14,7 +14,7 @@ const TEXT_SHARE = 0.75;
 const LEAST_TEXT = 12;
 /** 名前を書ける大きさと、数値を書ける大きさの上限。超えたら省く。ページの文字を大きくした狭い窓では、数値どうしも重なるため */
 const LARGEST_NAMED = 20;
-const LARGEST_TEXT = 38;
+const LARGEST_TEXT: Readonly<Record<Shape, number>> = { wide: 38, tall: 34 };
 
 export interface Frame {
   readonly shape: Shape;
@@ -41,7 +41,7 @@ export function frameFor({ width, height }: { readonly width: number; readonly h
     shape,
     text,
     isShort,
-    isBare: isSmall || text > LARGEST_TEXT,
+    isBare: isSmall || text > LARGEST_TEXT[shape],
     viewBox: `${-left - (w - own) / 2} ${-(h - ownHeight) / 2} ${w} ${h}`,
   };
 }

@@ -1,6 +1,6 @@
 import type { RangeEnd, ScramReason, SectionLength } from '../engine';
 import type { SampleId } from '../samples';
-import type { Figure } from '../share/look';
+import type { Figure, Span, Tab, Wave } from '../share/look';
 
 // 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -39,6 +39,11 @@ export const ja = {
     speeds: { 1: '1 倍', 10: '10', 100: '100', 1000: '1000' },
     stopsAtEvents: 'できごとで止める',
     stopsAtEventsNote: 'スクラムしたときと、逃がし弁が開いたときに、Run を止めます。計算の範囲の端では、いつも止まります。',
+    before: '直前へ',
+    /** 「直前へ」で選ぶできごと。左は、ボタンの字。右は、読み上げの名前 */
+    landmarks: { scram: ['スクラム', 'スクラムの直前へ'], 'relief-open': ['逃がし弁', '逃がし弁が開く直前へ'], 'range-end': ['範囲の端', '範囲の端の直前へ'] },
+    beforeNote: (time: string) => `いまより前で、いちばん近いものの、1 つ前の記録（${time}）へ移ります。`,
+    beforeNone: 'いまより前の、残っている記録には、ありません。',
     history: '履歴',
     /** 残っている、いちばん古い記録の時刻 */
     oldest: (time: string) => `${time}〜`,
@@ -63,6 +68,9 @@ export const ja = {
     scheduled: (change: string) => `予定の操作: ${change}`,
     skipped: (names: string) => `（スクラムの後なので、${names}は入れていません）`,
     joint: '、',
+    arrow: (from: string, to: string) => `${from} → ${to}`,
+    withValue: (value: string) => `（${value}）`,
+    values: { fission: (value: string) => `核分裂 ${value}`, flow: (value: string) => `流量 ${value}` },
     rodArrived: '制御棒が目標に着いた',
     reliefOpen: '逃がし弁が開いた',
     reliefClose: '逃がし弁が閉じた',
@@ -119,6 +127,30 @@ export const ja = {
     waste: '排熱',
     dump: '2 次系の弁',
   },
+  reactivity: {
+    heading: '反応度の内訳（pcm）',
+    parts: { rods: '制御棒', doppler: 'ドップラー', moderator: '減速材', total: '合計' },
+    note: '始めの釣り合いからの変化（pcm）。',
+    before: '1 つ前の記録',
+    prompt: (value: string) => `即発臨界 ${value}`,
+  },
+  wave: {
+    title: '波形に出す値',
+    names: { power: '出力と反応度', heat: '温度と圧力' } satisfies Record<Wave, string>,
+    heading: (name: string, span: string) => `波形: ${name}（${span}）`,
+    span: '横軸の長さ',
+    spans: { 60: '1 分', 600: '10 分', 3600: '1 時間', 86400: '1 日' } satisfies Record<Span, string>,
+    quantities: { power: '熱出力', neutron: '核分裂の出力', electric: '発電', reactivity: '反応度の合計', fuel: '燃料の平均の温度', water: '1 次系の平均の温度', pressure: '1 次系の圧力' },
+    rated: '定格を 100 とする',
+    lane: (name: string, unit: string) => `${name}（${unit}）`,
+    marks: { operation: '操作', scram: 'スクラム', relief: '逃がし弁', end: '範囲の端' },
+    joint: '・',
+    /** 名前が入り切らないとき */
+    others: (name: string) => `${name} ほか`,
+    decay: '核分裂の出力が下がっても、崩壊熱が残るので、熱出力は同じ割合では下がらない。',
+    scaled: '縦の範囲は、出ている線に合わせて変わる。',
+    dropped: (time: string) => `${time}より前の記録は、上限で捨てられました。`,
+  },
   meters: {
     title: '計測',
     power: '熱出力',
@@ -134,5 +166,43 @@ export const ja = {
     pressureNote: (rated: string) => `定格 ${rated}`,
     marginNote: (boiling: string) => `沸点 ${boiling}`,
   },
-  values: { title: '値' },
+  tabs: { title: '詳しい値', names: { values: '値', rebuild: '組み替え', compare: '前と後', history: '履歴' } satisfies Record<Tab, string> },
+  values: {
+    balance: (from: string, to: string) => `この区間の熱の収支（${from} → ${to}）`,
+    noBalance: '始まりの状態と、操作だけの記録には、熱の収支がありません。時間が過ぎていないためです。',
+    droppedBalance: 'この記録より前は、上限で捨てられました。そのため、熱の収支は残っていません。',
+    fission: '核分裂で出た熱',
+    decay: '崩壊熱',
+    usedByTurbine: 'タービンが使った熱',
+    lostByDump: '2 次系の弁から逃げた熱',
+    storedInFuel: '燃料にたまった熱',
+    storedInWater: '1 次系の水にたまった熱',
+    storedInSteamSide: '2 次側にたまった熱',
+    residual: '残り（計算の誤差）',
+    residualNote: '出た熱から、出ていった熱と、たまった熱を引いた残り。0 なら、収支が合っています。',
+    now: 'この瞬間の値',
+    fuelToWater: '燃料から水へ',
+    waterToSteam: '水から 2 次側へ',
+    turbine: 'タービンが使う熱',
+    dump: '2 次系の弁から',
+    waste: '捨てる熱',
+    wasteNote: 'タービンが使う熱のうち電気にならないぶんと、2 次系の弁から逃げる熱。復水器から海などへ捨てます。',
+    efficiency: '効率（決めた値）',
+    efficiencyNote: 'タービンが使う熱のうち、電気になる割合。計算した値ではなく、決めた値です。',
+    inlet: '炉心の入口',
+    outlet: '炉心の出口',
+    steamSide: '2 次側の温度',
+    flow: '1 次系の流量',
+    pressurizerWater: '加圧器の水',
+    trips: (power: string, high: string, low: string, flow: string) => `自動スクラムの条件: 核分裂の出力が ${power} を超える。1 次系の圧力が ${high} を超えるか、${low} を下回る。流量が ${flow} を下回る。`,
+    tripsOff: 'いまは、自動スクラムを切ってあります。',
+  },
+  history: {
+    none: '残っている記録に、できごとはありません。',
+    note: '押すと、その記録へ移ります。',
+    control: (change: string) => `操作: ${change}`,
+    planned: (change: string) => `${change} の予定`,
+    plannedSkips: (names: string) => `（スクラムの後なので、${names}は入りません）`,
+    older: (count: string) => `もっと古い ${count} 件も出す`,
+  },
 };

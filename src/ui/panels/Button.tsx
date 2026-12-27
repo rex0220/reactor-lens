@@ -54,10 +54,30 @@ interface SegmentsProps<T> {
   readonly onChoose: (key: T) => void;
 }
 
+interface Action<T> extends Choice<T> {
+  readonly disabled: boolean;
+  readonly name: string;
+}
+const GROUP = 'flex max-w-full flex-wrap overflow-hidden rounded border border-line';
+const PIECE = 'border-line px-1.5 text-[0.8125rem] leading-5.5 font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2';
+
+/** 区切り線でつないだ、1 列のボタン。押すと働く。形は `Segments` と同じ */
+export function Actions<T extends string>({ label, actions, onPress }: { readonly label: string; readonly actions: readonly Action<T>[]; readonly onPress: (key: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className={GROUP}>
+      {actions.map(({ key, label: text, note, name, disabled }) => (
+        <button key={key} type="button" title={note} aria-label={name} aria-disabled={disabled || undefined} onClick={disabled ? undefined : () => onPress(key)} className={`${PIECE} ${disabled ? 'cursor-not-allowed text-faint' : 'text-ink hover:bg-raised'}`}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** 区切り線でつないだ、1 列のボタン。1 つを選ぶ */
 export function Segments<T extends string | number>({ label, choices, current, onChoose }: SegmentsProps<T>) {
   return (
-    <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
+    <div role="group" aria-label={label} className={GROUP}>
       {choices.map(({ key, label: text, note, name, lang }) => (
         <button
           key={key}
@@ -67,9 +87,7 @@ export function Segments<T extends string | number>({ label, choices, current, o
           lang={lang}
           aria-pressed={key === current}
           onClick={() => onChoose(key)}
-          className={`border-line px-1.5 text-[0.8125rem] leading-5.5 font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 ${
-            key === current ? 'bg-here/20 text-here underline underline-offset-4' : 'text-ink hover:bg-raised'
-          }`}
+          className={`${PIECE} ${key === current ? 'bg-here/20 text-here underline underline-offset-4' : 'text-ink hover:bg-raised'}`}
         >
           {text}
         </button>

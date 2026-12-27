@@ -27,7 +27,12 @@ export const celsius = (kelvins: number, n: number): string => `${fixed(kelvins 
 /** 温度の差。1 K の差は、1 ℃ の差 */
 export const difference = (kelvins: number, n: number): string => `${fixed(kelvins, n)} ℃`;
 export const pressure = (pascals: number): string => `${fixed(pascals / 1e6, 2)} MPa`;
-export const reactivity = (rho: number): string => `${signed(rho * 1e5, 1)} pcm`;
+/** 反応度の数だけ。単位は、図の見出しに書く */
+export const pcm = (rho: number): string => signed(rho * 1e5, 1);
+export const reactivity = (rho: number): string => `${pcm(rho)} pcm`;
+/** 出入りした熱（J を受け取る）。`largest` は、並べて書く中でいちばん大きいもので、これで桁をそろえる */
+export const megajoules = (joules: number, largest: number): string => `${signed(joules / 1e6, largest >= 1e10 ? 0 : largest >= 1e8 ? 1 : 2)} MJ`;
+export const cubicMetres = (value: number): string => `${fixed(value, 1)} m³`;
 
 export interface TimeUnits {
   readonly hour: string;

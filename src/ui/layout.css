@@ -39,6 +39,13 @@
   grid-template-columns: repeat(auto-fit, minmax(max(6.6rem, 30%), 1fr));
 }
 
+/* 値の欄。名前と値を、入るだけの列に並べる */
+.readings {
+  display: grid;
+  gap: 0 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+}
+
 /* 狭い窓。解説と大きい図をひとまとまりにして、窓の高さに収める。小さい図は出さない */
 @media (max-width: 47.99rem) {
   .page {
@@ -64,6 +71,16 @@
   }
   .minis {
     display: none;
+  }
+}
+
+/* 文字を大きくした狭い窓（1 行に入る字が、とても少ない）。図を選ぶ欄と線の名前が何段にもなるので、図のぶんの高さを足す */
+@media (max-width: 19.99rem) {
+  .lead {
+    max-height: none;
+  }
+  .figure {
+    min-height: 25rem;
   }
 }
 

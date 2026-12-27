@@ -186,7 +186,7 @@ export function PlantFigure({ handle, size, isSmall, text }: PlantFigureProps) {
       {pair('fuel', [112, 214, 'end'], t.fuel, celsius(reading.fuel, 0))}
       {pair('fission', [112, 214 + letter * (isShort ? 1.6 : 2.6), 'end'], t.fission, percent(state.neutron, 1))}
       {pair('pressurizer', [292, 72, 'start'], t.pressurizer, pressure(state.pressure))}
-      {word('relief', [250, 26, 'end'], isShort ? (isReliefOpen ? t.open : '') : relief)}
+      {word('relief', [250, Math.max(26, letter), 'end'], isShort ? (isReliefOpen ? t.open : '') : relief)}
       {pair('outlet', [218, 218, 'start'], t.outlet, celsius(reading.outlet, 1))}
       {pair('inlet', [218, 218 + letter * (isShort ? 2.4 : 2.6), 'start'], t.inlet, celsius(reading.inlet, 1))}
       {isTall ? pair('flow', [145, 384, 'middle'], pump, `${t.flow} ${flow}`) : word('flow', [258, 372 + letter, 'middle'], isShort ? `${t.flow} ${flow}` : `${pump}${events.joint}${t.flow} ${flow}`, true)}

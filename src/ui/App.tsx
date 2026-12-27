@@ -10,8 +10,8 @@ import { ControlPanel } from './panels/ControlPanel';
 import { FigurePanel, MiniFigures } from './panels/Figures';
 import { Header } from './panels/Header';
 import { MetersPanel } from './panels/MetersPanel';
-import { Panel } from './panels/Panel';
 import { StoryPanel } from './panels/StoryPanel';
+import { ValuesPanel } from './panels/ValuesPanel';
 
 const FIRST: SampleId = 'steady-1';
 function plantOf(sample: SampleId): Plant {
@@ -47,9 +47,7 @@ export function App() {
         </section>
         <MiniFigures handle={handle} look={look} text={text} />
         <MetersPanel player={player} text={text} />
-        <Panel title={text.values.title} area="values" scrolls>
-          <p className="text-[0.8125rem] text-faint">{text.pending}</p>
-        </Panel>
+        <ValuesPanel handle={handle} tab={look.tab} onTab={(tab) => see({ tab })} text={text} />
       </main>
     </div>
   );

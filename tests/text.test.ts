@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PlantEvent, RangeEnd, ScramReason, Stop } from '../src/engine';
-import { eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
-import { celsius, clock, difference, fixed, knobPercent, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';
+import { initialState, type PlantEvent, type RangeEnd, type ScramReason, type Stop } from '../src/engine';
+import { type Around, changeText, eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
+import { celsius, clock, difference, fixed, knobPercent, megajoules, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';
+import { plantOf, standard } from './helpers';
 
 // 数値の書き方と、できごとの文（UI-05・07、GEN-04。設計書 5.9・5.10）
 
@@ -13,6 +14,10 @@ describe('数値の書き方（UI-07）', () => {
 
   it('SI 単位から換算して、単位を付ける', () => {
     expect([megawatts(3e9), megawatts(203.4e6), celsius(581.15, 1), celsius(923.15, 0), difference(18.84, 1), pressure(15.5e6), reactivity(-0.03684), reactivity(0.0001), percent(1.0466, 1)]).toEqual(['3,000', '203', '308.0 ℃', '650 ℃', '18.8 ℃', '15.50 MPa', '−3,684.0 pcm', '+10.0 pcm', '104.7%']);
+  });
+
+  it('出入りした熱は、並べて書く中でいちばん大きいもので、桁をそろえる', () => {
+    expect([[1.5e6, 1.5e6], [-3e8, 3e8], [2e6, 3e8], [1.8e12, 1.8e12], [-4e5, 1.8e12], [0, 1e6]].map(([joules, largest]) => megajoules(joules!, largest!))).toEqual(['+1.50 MJ', '−300.0 MJ', '+2.0 MJ', '+1,800,000 MJ', '±0 MJ', '±0.00 MJ']);
   });
 
   it('操作の値は、いらない小数を書かない', () => {
@@ -80,6 +85,30 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
       '計算の範囲の端: 炉心の出口の水が、沸点に届いた',
     ]);
     expect(eventText(EVENTS[1]!, TEXTS.en)).toBe('Scheduled operation: Rods 17%, Load 50% (not applied after the scram: Rods)');
+  });
+
+  it('前の値があれば、「前 → 後」の形で書く。変わらない値には、矢印を書かない（UI-08、Q11）', () => {
+    const before = { rod: 0.2, load: 1, pump: true, pumpSpeed: 1, autoScram: true };
+    const change = { rod: 0.17, load: 1, pump: false, pumpSpeed: 0.95, autoScram: false } as const;
+    expect(changeText(change, TEXTS.ja, before)).toBe('制御棒 20% → 17%、負荷 100%、ポンプ 入 → 切、ポンプの回転 100% → 95%、自動スクラム 入 → 切');
+    expect(changeText(change, TEXTS.en, before)).toBe('Rods 20% → 17%, Load 100%, Pump on → off, Pump speed 100% → 95%, Auto scram on → off');
+    expect(changeText({ scram: true }, TEXTS.ja, before)).toBe('スクラム');
+  });
+
+  it('できごとに、そのときの値を添える。入れなかった操作は、変わったように書かない', () => {
+    const plant = plantOf(standard());
+    const state = { ...initialState(plant), neutron: 1.18, flow: 0.9, pressure: 16.5e6 };
+    const around: Around = { plant, before: { ...state.controls, load: 0.9 }, state };
+    const scram = (reason: ScramReason): string => eventText({ kind: 'scram', tick: 0, reason }, TEXTS.ja, around);
+    expect((['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] as const).map(scram)).toEqual(['スクラム: 核分裂の出力が高すぎる（核分裂 118.0%）', 'スクラム: 圧力が高すぎる（16.50 MPa）', 'スクラム: 圧力が低すぎる（16.50 MPa）', 'スクラム: 流量が低すぎる（流量 90.0%）', 'スクラム: 手動']);
+    expect(EVENTS.slice(1).map((event) => eventText(event, TEXTS.ja, around))).toEqual([
+      '予定の操作: 制御棒 17%、負荷 90% → 50%（スクラムの後なので、制御棒は入れていません）',
+      '制御棒が目標に着いた（20%）',
+      '逃がし弁が開いた（16.50 MPa）',
+      '逃がし弁が閉じた（16.06 MPa）',
+      'スクラム: 流量が低すぎる（流量 90.0%）',
+      '計算の範囲の端: 炉心の出口の水が、沸点に届いた',
+    ]);
   });
 
   it('止まったわけの文。大きなできごとなら、できごとの一覧に任せる', () => {

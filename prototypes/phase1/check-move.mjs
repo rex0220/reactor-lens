@@ -1,4 +1,4 @@
-// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / run / step]
+// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / run / wave / step] [波形の組] [横軸の番号]
 import { launch } from './chrome.mjs';
 const part = process.argv[2];
 const page = await launch();
@@ -20,14 +20,17 @@ if (part === 'keys') {
     console.log(`${w} ${lang}: Tab で ${reached.length} / ${all} 個`); if (w > 768) console.log(reached.map((x) => x.split('|').at(-1) || x.split('|')[0]).join(' → '));
   }
   await page.size(1440, 900); await page.open('http://localhost:4417/'); await click('JA');
-  const focus = (name) => page.run(`[...document.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(name)}).focus()`);
+  // 「直前へ」の「スクラム」には、読み上げの名前が付いている
+  const focus = (name) => page.run(`[...document.querySelectorAll('button:not([aria-label])')].find((b) => b.textContent === ${JSON.stringify(name)}).focus()`);
   await focus('Step ▶'); for (let i = 0; i < 3; i += 1) { await key('Enter', 13, '\r'); await sleep(450); } console.log('Enter で Step を 3 回:', await history());
   await focus('◀ Step Back'); for (let i = 0; i < 4; i += 1) await key('Enter', 13, '\r'); console.log('Step Back を 4 回:', await history(), '/ 押せなくなっても位置が残る:', await focused());
   await page.run(`document.querySelector('.controls label:has(input[max="100"][step="0.5"]) input').focus()`); for (let i = 0; i < 2; i += 1) await key('ArrowRight', 39); console.log('制御棒を右へ 2 回、直後:', await history()); await sleep(450); console.log('0.45 秒後:', await history(), await page.run('document.activeElement.getAttribute("aria-valuetext")'));
   await focus('スクラム'); await key('Enter', 13, '\r'); console.log('スクラムの後の位置:', await focused());
   console.log('縁取り:', await page.run(`getComputedStyle(document.activeElement).outline`));
 }
-if (part === 'run') for (const speed of ['1 倍', '10', '100', '1000']) {
+// wave は、波形を大きくして、run と同じことをする
+if (part === 'wave') { await click('波形'); await click(process.argv[3] ?? '出力と反応度'); await page.run(`document.querySelector('[role=group][aria-label="横軸の長さ"]').children[${process.argv[4] ?? 0}].click()`); }
+if (part === 'run' || part === 'wave') for (const speed of ['1 倍', '10', '100', '1000']) {
   await choose('rod-out-1'); await click(speed); await click('▶ Run'); await sleep(300);
   const r = await page.run(`new Promise((ok) => { const gaps = []; let before = performance.now(); const start = before; const long = []; const o = new PerformanceObserver((l) => long.push(...l.getEntries().map((e) => e.duration))); o.observe({ entryTypes: ['longtask'] }); const f = (now) => { gaps.push(performance.now() - before); before = performance.now(); if (before - start < 8000) requestAnimationFrame(f); else { gaps.sort((a, b) => a - b); ok({ frames: gaps.length, median: gaps[gaps.length >> 1], p99: gaps[Math.floor(gaps.length * 0.99)], max: gaps.at(-1), long }); } }; requestAnimationFrame(f); })`);
   console.log(`${speed}: 8 秒で ${r.frames} 回、間隔の中央値 ${r.median.toFixed(1)} ms、99% ${r.p99.toFixed(1)}、最大 ${r.max.toFixed(1)}、50 ms を超えた仕事 ${r.long.length} 回`, await history());

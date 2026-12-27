@@ -1,4 +1,6 @@
 import { type Change, type Computation, createSession, type HistoryRecord, isMajor, type Plant, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
+import { createNotes, type Landmark, type Note } from './landmarks';
+import { createLines, type Line, type Point, pointOf } from './line';
 
 // 再生（docs/architecture.md 5.5、AD-24）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
 //
@@ -68,6 +70,14 @@ export interface Player {
   readonly draft: Draft | null;
   /** 時間を進める必要があるか */
   readonly isBusy: boolean;
+  /** 残っている記録の、できごとと手の操作（5.10）。古い順。変わらない間は、同じ値 */
+  readonly notes: readonly Note[];
+  /** 波形に描く、記録 1 件の線（5.8） */
+  lineOf(record: HistoryRecord): Line;
+  /** 波形に描く、その状態の値 */
+  pointOf(state: State): Point;
+  /** 「直前へ」で移る記録の番号。無ければ null（UI-09） */
+  before(kind: Landmark): number | null;
 
   run(): void;
   /** `Run` を、そこまでの記録で止める。計算の途中なら、途中の区間を捨てて終える */
@@ -121,6 +131,8 @@ interface Task {
 
 export function createPlayer(plant: Plant, options: SessionOptions = {}): Player {
   const session = createSession(plant, options);
+  const lines = createLines(plant);
+  const notes = createNotes(session);
   const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
   let motion: Motion = 'still';
   let speed: Speed = 10;
@@ -151,6 +163,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
   const settle = (): void => {
     task?.computation.interrupt();
     task = null;
+    lines.drop();
     motion = 'still';
     leg = null;
     [spent, carry] = [0, 0];
@@ -173,8 +186,12 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
   const compute = (hasTime: () => boolean): boolean => {
     while (task !== null) {
       const { computation, finish } = task;
+      const before = session.current;
       const end = computation.next(chunk);
+      // 1 回の `next()` は、区間の終わりを越えない。記録が替わっていれば、1 区間を計算し終えたか、過去の記録をたどった
+      if (session.current !== before) lines.attach(session.current, session.oldest);
       if (end !== null) {
+        lines.drop();
         task = null;
         stop = end.kind === 'done' ? null : end;
         forgetRod();
@@ -197,7 +214,11 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       leg = seconds > 0 ? { states: states.length > 0 ? states : [from.state], from: from.state.tick, to: to.tick, seconds } : null;
       spent = 0;
     };
-    return { computation: session.startStep(sectionLength, { onState: (state) => void states.push(state) }), states, finish };
+    const onState = (state: State): void => {
+      states.push(state);
+      lines.add(state);
+    };
+    return { computation: session.startStep(sectionLength, { onState }), states, finish };
   };
 
   /** `Run` の次の 1 件。まだ計算の途中なら false */
@@ -244,6 +265,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       if (leg !== null) endLeg();
     } else settle();
     stop = null;
+    notes.forgetLater();
     session.control(change);
     forgetRod();
     if (motion === 'run' && isStop()) motion = 'still';
@@ -320,6 +342,12 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     get isBusy() {
       return motion !== 'still' || (draft !== null && draft.wait !== null);
     },
+    get notes() {
+      return notes.all();
+    },
+    lineOf: lines.of,
+    pointOf: (state) => pointOf(plant, state),
+    before: notes.before,
 
     run() {
       if (begin()) motion = 'run';
@@ -334,7 +362,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       look();
     },
     nextEvent() {
-      if (begin()) work({ computation: session.startNextEvent(), states: [], finish: () => undefined });
+      if (begin()) work({ computation: session.startNextEvent({ onState: lines.add }), states: [], finish: () => undefined });
     },
     seek(position) {
       if (!begin()) return;
@@ -358,6 +386,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       stop = null;
       settle();
       session.reset();
+      notes.forgetLater();
       look();
     },
 

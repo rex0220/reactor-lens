@@ -41,6 +41,28 @@ function settle(player: Player, hasTime = FAST): void {
 }
 const secondsOf = (player: Player, state: State = player.shown.state): number => state.tick / player.plant.ticksPerSecond;
 
+describe('できごとの控え（UI-08・UI-09）', () => {
+  const kinds = (player: Player): string[] => player.notes.map(({ position, what }) => `${position} ${what.kind}`);
+  it('過去位置で操作すると、捨てた記録の控えも消える。Reset では、すべて消える', () => {
+    const player = createPlayer(PLANTS.pump);
+    for (let count = 0; count < 2; count += 1) {
+      player.nextEvent();
+      settle(player);
+    }
+    expect([kinds(player), player.before('scram')]).toEqual([['2 scheduled', '2 scram'], 1]);
+    player.seek(1);
+    expect([kinds(player), player.before('scram')]).toEqual([['2 scheduled', '2 scram'], null]);
+    player.control({ load: 0.9 });
+    expect([kinds(player), player.before('scram')]).toEqual([['2 control'], null]);
+    player.control({ scram: true });
+    expect([kinds(player), player.before('scram')]).toEqual([['2 control', '3 scram'], 2]);
+    player.reset();
+    expect([kinds(player), player.before('scram')]).toEqual([[], null]);
+    player.control({ load: 0.8 });
+    expect(kinds(player)).toEqual(['1 control']);
+  });
+});
+
 describe('Run（UI-02、STP-06）', () => {
   it.each([[1, 0.1], [10, 1], [100, 1], [1000, 60]] as const)('%s 倍は、%s 秒ずつの記録を、計算の中の時間 ÷ 速さで見せる', (speed, length) => {
     expect(RUN_LENGTHS[speed]).toBe(length);
