@@ -35,10 +35,12 @@ export function refuse(plant, s) {
 const TICKS = [0.1, 1, 60, 600];
 const near = (a, b, relative, absolute = 0) => Math.abs(a - b) <= Math.max(absolute, relative * Math.max(Math.abs(a), Math.abs(b)));
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-/** 計算し直した状態と、合うとみなすか */
-export function close(a, b) {
+/** `before` から計算し直した状態 `a` と、渡された状態 `b` が、合うとみなすか */
+export function close(plant, before, a, b) {
   const relative = 1e-9;
   return (
+    // 範囲の端に届いたかは、小さな差でも変わる（1RA-01）。前からのスクラムは、計算し直さずに引き継ぐ値（1RA-02）
+    rangeEnd(plant, a) === rangeEnd(plant, b) && (!before.scram || same(a.scram, b.scram)) &&
     a.tick === b.tick && a.reliefOpen === b.reliefOpen && a.applied === b.applied && same(a.controls, b.controls) &&
     a.scram?.reason === b.scram?.reason && (!a.scram || near(a.scram.tick, b.scram.tick, 0, 1e-3)) &&
     ['fuel', 'water', 'steamSide'].every((k) => near(a[k], b[k], 0, 1e-8)) &&
@@ -60,5 +62,5 @@ export function connect(plant, before, state) {
   const length = TICKS.find((l) => (Math.floor(before.tick / (l * 200)) + 1) * l * 200 >= state.tick);
   if (state.tick < before.tick || length === undefined) return null;
   const made = advance(plant, before, length);
-  return made.kind === 'advanced' && close(made.state, state) ? { kind: 'section', length, events: made.events, energy: made.energy } : null;
+  return made.kind === 'advanced' && close(plant, before, made.state, state) ? { kind: 'section', length, events: made.events, energy: made.energy } : null;
 }

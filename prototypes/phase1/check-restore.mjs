@@ -39,6 +39,7 @@ while (Date.now() < until) {
       '水の温度を 100 万分の 1 ずらす': { ...state, water: state.water * (1 + 1e-6) },
       '同じ状態': before,
       '目盛りでない時刻': cause.kind === 'section' && !rangeEnd(plant, before) && (() => { const r = tickOf(plant, before); return typeof r !== 'string' && r.events.length === 0 && r.state.tick % 20 !== 0 && r.state.tick !== state.tick && !plant.schedule.some((s) => s.tick === r.state.tick || s.tick === before.tick) && r.state; })(),
+      '前からのスクラムの時刻を 0.0009 刻みずらす': before.scram && cause.kind === 'section' && { ...state, scram: { ...state.scram, tick: state.scram.tick - 0.0009 } },
       'スクラムの後の棒の目標': state.scram && { ...before, scram: before.scram, controls: { ...before.controls, rod: before.controls.rod === 0.5 ? 0.6 : 0.5 } },
     };
     for (const [name, made] of Object.entries(wrong)) {
@@ -49,6 +50,19 @@ while (Date.now() < until) {
   }
 }
 console.log(`${start}: 製品の記録 ${records} 件。検査で断った ${JSON.stringify(refused)}、つながらない ${apart}。壊した組 ${broken} 件のうち、つながったもの ${JSON.stringify(passed)}`);
+
+// 範囲の端の両側を、許した差より小さい幅でまたぐ組（1RA-01）。端の値ちょうどに着く 1 刻みを作り、着いた側と、手前の側を渡す
+{
+  const plant = plantOf('steady-1', (j) => { Object.assign(j.core, { doppler: 0, moderator: 0 }); j.start.autoScram = false; });
+  const base = initialState(plant);
+  const from = (fuel) => ({ ...base, tick: 19, flow: 2, neutron: 5, precursors: base.precursors.map(() => 5), fuel });
+  let [low, high] = [1700, 1773];
+  for (let i = 0; i < 80; i += 1) { const middle = (low + high) / 2; if (rangeEnd(plant, tickOf(plant, from(middle)).state)) high = middle; else low = middle; }
+  const [inside, reached] = [low, high].map((fuel) => [from(fuel), tickOf(plant, from(fuel)).state]);
+  const cross = (state, by) => ({ ...state, fuel: state.fuel + by });
+  const kinds = [[inside, 0], [reached, 0], [reached, -5e-9], [inside, 5e-9]].map(([[before, state], by]) => `${rangeEnd(plant, state)} → ${rangeEnd(plant, cross(state, by))}: ${connect(plant, before, cross(state, by))?.kind ?? 'つながらない'}`);
+  console.log(`${start}: 範囲の端の両側 ${kinds.join('、')}`);
+}
 
 // 2. でたらめな状態。検査を通ったものを 60 秒進めて、画面に出せない値になるか
 const count = { 断った: 0, 端: 0, '60 秒もつ': 0, '後で計算できない': 0, '数でない値': 0 };
