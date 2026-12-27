@@ -13,14 +13,14 @@ describe('画面の部品（UI-01・UI-02・UI-12）', () => {
   it('操作には、すべて名前と役割がある', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual([
-      '日本語', 'English', '▶ Run', '◀ Step Back', 'Step ▶', '次のできごとまで', 'ほかの操作', 'Reset', '0.1 秒', '1 秒', '1 分', '10 分', '1 倍', '10', '100', '1000', 'スクラムの直前へ', '逃がし弁が開く直前へ', '範囲の端の直前へ', 'スクラム', '系統図', '反応度', '波形', '値', '組み替え', '前と後', '履歴',
+      'URL をコピー', '日本語', 'English', '▶ Run', '◀ Step Back', 'Step ▶', '次のできごとまで', 'ほかの操作', 'Reset', '0.1 秒', '1 秒', '1 分', '10 分', '1 倍', '10', '100', '1000', 'スクラムの直前へ', '逃がし弁が開く直前へ', '範囲の端の直前へ', 'スクラム', '系統図', '反応度', '波形', '値', '組み替え', '前と後', '履歴',
     ]);
     expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '1 区間', '速さ', '直前へ', '大きく見る図', '詳しい値']);
     expect(screen.getAllByRole('slider')).toEqual([/^履歴/, /^制御棒/, /^負荷/, 'ポンプの回転'].map(slider));
     expect(['できごとで止める', 'ポンプ', '自動スクラム'].map((name) => checkbox(name).checked)).toEqual([true, true, true]);
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^実験/ }).options).toHaveLength(SAMPLE_IDS.length);
-    // 動いている間に読み上げが続かないように、知らせる場所は、止まったわけの 1 か所だけ
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    // 動いている間に読み上げが続かないように、知らせる場所は、コピーできたことと、止まったわけの 2 か所だけ
+    expect(screen.getAllByRole('status').map((each) => each.closest('header, section')?.tagName)).toEqual(['HEADER', 'SECTION']);
     expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '系統図', '標準と違う値', '反応度の内訳（pcm）', '波形: 出力と反応度（1 分）', '計測', '詳しい値']);
   });
 
@@ -193,26 +193,32 @@ describe('動かす（UI-02、STP-05・06）', () => {
     show();
     setCalm(true);
     for (const cost of [0.035, 0.04, 0.05]) {
-      const pressed: boolean[] = [];
-      for (let frames = 1; pressed.at(-1) !== false; frames += 1) {
+      let isOpen = true;
+      for (let frames = 1; isOpen; frames += 1) {
         if (frames > 20) throw new Error('長い計算になりません');
         for (const sample of ['rod-out-1', 'steady-1'] as const) choose(sample);
         setCost(cost);
         press('次のできごとまで'); // 1 時間ぶん
         pass(frames);
         const pump = checkbox('ポンプ');
-        pressed.push(!pump.disabled);
-        if (!pump.disabled) fireEvent.click(pump);
+        isOpen = !pump.disabled;
+        if (isOpen) fireEvent.click(pump);
         setCost(0);
         settle();
-        expect([cost, frames, checkbox('ポンプ').checked]).toEqual([cost, frames, pressed.at(-1) === false]);
+        expect([cost, frames, checkbox('ポンプ').checked]).toEqual([cost, frames, !isOpen]);
+        expect(isOpen || frames > 2).toBe(true);
       }
-      expect(pressed.length).toBeGreaterThan(2);
       // 鍵は、同じ描画の中でかかる。後に回すと、その間に押したことが消える
       setCost(cost);
       press('次のできごとまで');
-      for (let frames = 1; frames < pressed.length; frames += 1) frame(16, () => expect(checkbox('ポンプ').disabled).toBe(false));
-      frame(16, () => expect([checkbox('ポンプ').disabled, isOff('Step ▶')]).toEqual([true, true]));
+      const locks = (): readonly boolean[] => [checkbox('ポンプ').disabled, isOff('Step ▶')];
+      for (let frames = 1; !locks()[0]; frames += 1) {
+        if (frames > 20) throw new Error('長い計算になりません');
+        let drawn: readonly boolean[] = [];
+        frame(16, () => (drawn = locks()));
+        expect(locks()).toEqual(drawn);
+      }
+      expect(locks()).toEqual([true, true]);
       setCost(0);
       settle();
     }

@@ -4,7 +4,7 @@ import rodOut1 from './rod-out-1.json';
 import steady1 from './steady-1.json';
 
 /**
- * 4 つの実験（設計書 3.8）。共有 URL に ID が入る予定なので、公開した後は、ファイルの中身を変えない。
+ * 4 つの実験（設計書 3.8）。共有 URL に ID が入るので、公開した後は、ファイルの中身を変えない。
  * 直すときは `rod-out-2` のように足す（SHR-01）。
  */
 export const SAMPLES = Object.freeze({
@@ -15,3 +15,4 @@ export const SAMPLES = Object.freeze({
 });
 export type SampleId = keyof typeof SAMPLES;
 export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
+export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);

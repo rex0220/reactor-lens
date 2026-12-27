@@ -5,11 +5,16 @@
  * 欄の名前: story は解説、figure は大きい図、changes は標準と違う値、minis は小さい図、meters は計測、values は値。
  */
 .page {
+  --notice: 0rem; /* 知らせが出ている間に、足す高さ */
   display: flex;
   min-height: 100svh;
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
+}
+/* 知らせのぶん、ページを高くする。足さないと、約束する高さの窓で、下の欄がつぶれて隠れる */
+.page:has(> .notice) {
+  --notice: 4rem;
 }
 .screen {
   display: grid;
@@ -161,7 +166,7 @@
 @media (min-width: 48rem) {
   .page {
     height: 100svh;
-    min-height: 42.5rem;
+    min-height: calc(42.5rem + var(--notice));
   }
   .lead {
     display: contents;
@@ -205,7 +210,7 @@
 /* 幅 1200 ピクセルからの横長。計測をいちばん下の 1 行にして、高さ 600 ピクセルから収める */
 @media (min-width: 75rem) and (orientation: landscape) {
   .page {
-    min-height: 37.5rem;
+    min-height: calc(37.5rem + var(--notice));
   }
   .screen {
     grid-template-columns: minmax(0, 1fr) min(50%, 44rem);
@@ -241,6 +246,6 @@
 /* そのうち右の列が狭い窓では、ページを高くして、解説と値の欄がつぶれないようにする */
 @media (min-width: 48rem) and (max-width: 74.99rem) and (max-height: 42.49rem) {
   .page {
-    min-height: 46.5rem;
+    min-height: calc(46.5rem + var(--notice));
   }
 }

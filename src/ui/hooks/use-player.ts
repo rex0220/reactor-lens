@@ -26,7 +26,7 @@ export interface PlayerHandle {
   readonly drift: Drift;
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
-  /** 別の再生に替える。速さ・1 区間の長さ・できごとで止めるかは保つ。`earlier` は、組み替える前の原子炉 */
+  /** 別の再生に替える。速さと、できごとで止めるかは保つ。`earlier` は、組み替える前の原子炉 */
   readonly open: (next: Player, earlier?: Player | null) => void;
   /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
   readonly watch: (tell: () => void) => () => void;
@@ -41,8 +41,8 @@ const within = (milliseconds: number): (() => boolean) => {
 type Playing = Pick<PlayerHandle, 'player' | 'teller' | 'comparer' | 'drift'>;
 const begin = (player: Player, earlier: Player | null): Playing => ({ player, teller: createTeller(player), comparer: createComparer(player, earlier), drift: createDrift(player) });
 
-export function usePlayer(first: () => Player): PlayerHandle {
-  const [playing, setPlaying] = useState(() => begin(first(), null));
+export function usePlayer(first: Player): PlayerHandle {
+  const [playing, setPlaying] = useState(() => begin(first, null));
   const { player, teller, comparer, drift } = playing;
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
@@ -95,7 +95,6 @@ export function usePlayer(first: () => Player): PlayerHandle {
     (next: Player, earlier: Player | null = null): void => {
       player.pause(); // 計算の間に押されたことが残っていても、新しい原子炉には入れない
       next.setSpeed(player.speed);
-      next.setLength(player.length);
       next.setStopsAtEvents(player.stopsAtEvents);
       setPlaying(begin(next, earlier));
     },

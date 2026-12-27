@@ -1,4 +1,4 @@
-import { type Controls, CORE_RANGES, initialState, parsePlant, type Plant, type PlantDefinition, type Range } from '../engine';
+import { type Controls, CORE_RANGES, initialState, parsePlant, type ParseResult, type Plant, type PlantDefinition, type Range } from '../engine';
 import { type SampleId, SAMPLES } from '../samples';
 
 // 画面で組み替えられる値（UI-10。docs/architecture.md 5.11・5.12、AD-26）。単位は、定義の JSON と同じ。
@@ -31,11 +31,17 @@ export const BUILD_RANGES: Readonly<Record<NumberKey, Range>> = { doppler: CORE_
 export const settingsOf = ({ core, start }: Pick<PlantDefinition, 'core' | 'start'>): Settings =>
   Object.freeze({ doppler: core.doppler, moderator: core.moderator, decay: core.decayHeat, auto: start.autoScram });
 
-/** 実験に、値を当てはめた原子炉。値は `parsePlant()` が検査する。通らなければ例外。画面は、通る値だけを渡す */
-export function plantOf(sample: SampleId, settings: Settings = settingsOf(SAMPLES[sample])): Plant {
+/** 実験の、組み替える前の値 */
+export const usualOf = (sample: SampleId): Settings => settingsOf(SAMPLES[sample]);
+
+/** 実験に、値を当てはめる。値は `parsePlant()` が検査する */
+export function buildPlant(sample: SampleId, { doppler, moderator, decay, auto }: Settings): ParseResult {
   const definition = SAMPLES[sample];
-  const { doppler, moderator, decay, auto } = settings;
-  const result = parsePlant({ ...definition, core: { ...definition.core, doppler, moderator, decayHeat: decay }, start: { ...definition.start, autoScram: auto } });
+  return parsePlant({ ...definition, core: { ...definition.core, doppler, moderator, decayHeat: decay }, start: { ...definition.start, autoScram: auto } });
+}
+/** 実験に、値を当てはめた原子炉。検査を通らなければ例外。画面は、通る値だけを渡す */
+export function plantOf(sample: SampleId, settings: Settings = usualOf(sample)): Plant {
+  const result = buildPlant(sample, settings);
   if (!result.ok) throw new Error(`${sample} の値が検査を通りません: ${JSON.stringify(result.diagnostics)}`);
   return result.plant;
 }

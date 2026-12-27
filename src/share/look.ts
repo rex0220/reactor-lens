@@ -1,3 +1,5 @@
+import type { SectionLength } from '../engine';
+
 // 見え方（docs/architecture.md 5.6・5.8、SHR-03）。左の端が、初めの見え方。
 
 /** 図。系統図・反応度・波形。大きく見ないものは、小さい図になる */
@@ -20,4 +22,6 @@ export interface Look {
   readonly span: Span;
   readonly tab: Tab;
 }
+/** 初めの、`Step` の 1 区間の長さ（秒） */
+export const FIRST_LENGTH: SectionLength = 1;
 export const FIRST_LOOK: Look = Object.freeze({ figure: FIGURES[0], wave: WAVES[0], span: SPANS[0], tab: TABS[0] });

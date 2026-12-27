@@ -26,6 +26,24 @@ export const en: Text = {
     'pump-stop-1': 'Pump stops',
   },
   gap: ' ',
+  share: {
+    copy: 'Copy URL',
+    copyNote: 'Copies a URL that opens this state with the same view.',
+    copied: 'Copied',
+    manual: 'The URL could not be copied automatically. Select it here and copy it.',
+    address: 'URL to copy',
+    beyond: 'This state cannot be made into a URL. Its time is beyond the range a URL can hold, or the calculation cannot go on from here.',
+    problems: {
+      unreadable: 'The shared URL could not be read. It was cut short or altered.',
+      newer: 'This shared URL was made by a newer version of Reactor Lens. Reloading the page may help.',
+      'unknown-sample': 'This version of Reactor Lens does not have the experiment in the shared URL.',
+      'out-of-range': 'The shared URL was not opened, because one of its rebuild values is out of range.',
+      impossible: 'The shared URL was not opened, because it points to a state that cannot exist.',
+    },
+    instead: { start: 'Showing steady full power instead.', same: 'The screen stays as it was.' },
+    dropped: 'The previous record in the shared URL does not lead to this state, so it was left out. Only this state was opened.',
+    close: 'Close',
+  },
   controls: {
     title: 'Controls',
     run: '▶ Run',
@@ -268,6 +286,7 @@ export const en: Text = {
     decay: 'When fission falls, decay heat remains, so thermal power does not fall in proportion.',
     scaled: 'The vertical ranges follow the visible lines.',
     dropped: (time) => `Records before ${time} were dropped at the limit.`,
+    opened: (time) => `Opened from a shared URL, so there are no records before ${time}.`,
   },
   meters: {
     title: 'Meters',
@@ -288,6 +307,7 @@ export const en: Text = {
   values: {
     balance: (from, to) => `Heat balance of this section (${from} → ${to})`,
     noBalance: 'The starting state and records of an operation alone have no heat balance, because no time has passed.',
+    openedBalance: 'A state opened from a shared URL has no previous record, so it has no heat balance.',
     droppedBalance: 'The records before this one were dropped at the limit, so its heat balance is not kept.',
     fission: 'Heat from fission',
     decay: 'Decay heat',
@@ -344,7 +364,7 @@ export const en: Text = {
       flow: 'Primary flow',
     },
     pick: 'Use this record as “before”',
-    kinds: { picked: '“Before” is the record you chose.', scheduled: '“Before” is the record just before the scheduled operation.', start: '“Before” is the starting record.' },
+    kinds: { picked: '“Before” is the record you chose.', scheduled: '“Before” is the record just before the scheduled operation.', start: '“Before” is the starting record.', opened: '“Before” is the oldest record opened from the shared URL.' },
     noBefore: 'This history has no record from before the operation. Press “Use this record as ‘before’” to compare the current record with what follows.',
     noEarlier: 'After you rebuild, this panel shows the earlier reactor and the new one at the same time. Before rebuilding, run the reactor as far as you want to compare.',
     pending: 'Calculating.',
@@ -355,6 +375,8 @@ export const en: Text = {
     scram: { name: 'Scram', none: 'no', at: (time, reason) => `${time} (${reason})` },
     end: { name: 'End of the calculated range', none: 'not reached' },
     operated: 'The controls were changed along the way, so the conditions differ.',
+    opened: (time) => `The earlier reactor was opened from a shared URL at ${time}. Whether its controls had been changed before then is not known.`,
+    beforeOpened: (time) => `The earlier reactor was opened from a shared URL at ${time}, so the two cannot be compared before that time.`,
     short: (time) => `The earlier reactor was only run to ${time}, so the two are compared at that time.`,
   },
   history: {

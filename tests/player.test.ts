@@ -708,6 +708,93 @@ describe('途中の状態から始めた再生（5.3 の 4、5.8・5.9。1C-02�
   });
 });
 
+describe('URL をコピーする前に、図をいまの記録にする（5.5、AD-24。SHR-01）', () => {
+  /** `present()` を呼び、渡したことが行われたときの記録を返す */
+  const taken = (player: Player): HistoryRecord[] => {
+    const seen: HistoryRecord[] = [];
+    player.present(() => {
+      expect(player.shown).toEqual({ state: player.record.state, position: player.record.position });
+      seen.push(player.record);
+    });
+    return seen;
+  };
+  it('止まっていれば、その場で行い、何も変えない', () => {
+    const player = createPlayer(PLANTS.steady);
+    player.step();
+    settle(player);
+    player.stepBack();
+    expect([taken(player), player.motion, player.latest]).toEqual([[player.recordAt(0)], 'still', 1]);
+  });
+  it('決まっていないつまみの値は、先に記録にする。過去の位置なら、後の記録は捨てる', () => {
+    const player = createPlayer(PLANTS.steady);
+    for (let count = 0; count < 3; count += 1) {
+      player.step();
+      settle(player);
+    }
+    player.seek(1);
+    player.adjust('load', 0.9, true);
+    const [record] = taken(player);
+    expect([record!.state.controls.load, record!.position, player.draft]).toEqual([0.9, 2, null]);
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, [1, { load: 0.9 }]));
+  });
+  it('`Step` の途中を見せていれば、打ち切る', () => {
+    const player = createPlayer(PLANTS.rod);
+    player.setLength(60);
+    player.step();
+    pass(player, 0.1);
+    expect([player.motion, player.shown.state === player.record.state]).toEqual(['follow', false]);
+    expect([taken(player), player.motion, player.isBusy]).toEqual([[player.recordAt(1)], 'still', false]);
+  });
+  it('`Run` は、いまの記録を出して、そのまま続ける。できごとで止まる 1 件なら、そこで止まる', () => {
+    const player = createPlayer(PLANTS.steady);
+    player.setSpeed(10);
+    player.run();
+    pass(player, 0.0625);
+    expect(player.shown.state).not.toBe(player.record.state);
+    expect([taken(player), player.motion]).toEqual([[player.recordAt(1)], 'run']);
+    pass(player, 0.5);
+    player.pause();
+    expect(player.latest).toBeGreaterThan(3);
+    expect(listOf(player)).toEqual(direct(PLANTS.steady, times(player.latest, RUN_LENGTHS[10])));
+
+    const stopping = createPlayer(PLANTS.pump);
+    stopping.run();
+    for (let count = 0; !stopping.record.events.some(({ kind }) => kind === 'scram'); count += 1) {
+      if (count > 5000) throw new Error('スクラムしません');
+      stopping.advance(1 / 64, FAST);
+    }
+    expect(stopping.motion).toBe('run'); // まだ見せている
+    expect([taken(stopping), stopping.motion]).toEqual([[stopping.record], 'still']);
+  });
+  it('計算の間に頼めば、終わってから行う。長くなった後と、「止める」・Reset の後は、行わない（P24）', () => {
+    const working = (seconds = 0.1): Player => {
+      const player = createPlayer(PLANTS.steady);
+      player.setLength(600);
+      player.step();
+      player.advance(seconds, SLOW);
+      return player;
+    };
+    const player = working();
+    player.control({ load: 0.9 });
+    const seen = taken(player);
+    player.stepBack();
+    expect(seen).toEqual([]);
+    settle(player);
+    expect([seen, player.record.position]).toEqual([[player.recordAt(2)], 1]); // 押した順
+    for (const drop of [(p: Player) => p.pause(), (p: Player) => p.reset()]) {
+      const player = working();
+      const seen = taken(player);
+      drop(player);
+      settle(player);
+      expect(seen).toEqual([]);
+    }
+    const long = working(LONG_SECONDS + 0.1);
+    const none = taken(long);
+    settle(long);
+    expect(none).toEqual([]);
+  });
+});
+
 describe('過去からの Run（STP-05、1A-05）', () => {
   it('10 分の記録を 1 倍でたどるとき、1 件 0.5 秒で見せる。途中の操作は、いまの記録を出してから行う', () => {
     const player = createPlayer(PLANTS.steady);

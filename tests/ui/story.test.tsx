@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_IDS, SAMPLES } from '../../src/samples';
 import { tellStory, TEXTS } from '../../src/text';
@@ -97,6 +97,6 @@ describe('解説の欄（UI-05）', () => {
     expect(panel()[0]).toBe(`${Number(time.split(' ')[0]) - 1} 秒 → ${time}`);
     slide(/^履歴/, 0);
     expect(panel()[0]).toBe('始まり（0 秒）');
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(within(region('解説')).getAllByRole('status')).toHaveLength(1);
   });
 });

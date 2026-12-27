@@ -58,7 +58,7 @@ function check(earlier: Player, player: Player, found: Rebuild | null): boolean 
   const tick = Math.min(player.record.state.tick, earlier.recordAt(earlier.latest).state.tick);
   const since = Math.max(earlier.recordAt(earlier.oldest).state.tick, player.recordAt(player.oldest).state.tick);
   if (since > tick) {
-    expect(found).toEqual({ kind: 'lost', plant: player.plant, since });
+    expect(found).toEqual({ kind: 'lost', plant: player.plant, since, isOpened: false });
     return false;
   }
   if (found.kind !== 'compared') throw new Error('比べられるはずです');
@@ -216,7 +216,7 @@ describe('熱出力の最大（1RA-03・1RB-05）', () => {
     const earlier = go(start('rod-out-1', {}, { limit: 3 }), 60, 1, 1, 1, 1);
     const player = go(start('rod-out-1', { doppler: 0 }), 1);
     const comparer = createComparer(player, earlier);
-    expect(comparer.rebuild).toEqual({ kind: 'lost', plant: player.plant, since: at(12) });
+    expect(comparer.rebuild).toEqual({ kind: 'lost', plant: player.plant, since: at(12), isOpened: false });
     go(player, 60, 1, 1);
     expect(check(earlier, player, read(comparer))).toBe(true);
     // 逆に、いまの原子炉のほうが捨てられている
@@ -550,6 +550,26 @@ describe('手の操作をしたか（5.11）', () => {
     const other = go(start('steady-1'), 1, 1, { load: 0.95 }, 1);
     expect(compare(other, go(start('steady-1', { doppler: -1 }), 1)).before.isOperated).toBe(false);
     expect(compare(other, go(start('steady-1', { doppler: -1 }), 1, { autoScram: false }))).toMatchObject({ before: { isOperated: false }, after: { isOperated: true } });
+  });
+  it('組み替える前が、共有 URL で途中から開いたものなら、その時刻を渡す。着くまでは比べられず、わけは、上限で捨てたときと分ける（5.12）', () => {
+    const from = go(start('steady-1'), 1, 1, 1);
+    const [state, before] = [from.record.state, from.recordAt(2).state];
+    const earlier = go(start('steady-1', {}, { opening: { state, before } }), 1, 1);
+    expect([earlier.openedAt, hasMoved(earlier)]).toEqual([at(2), true]);
+    const player = start('steady-1', { doppler: -1 });
+    const seen = [0, 1, 1, 1].map((seconds) => {
+      if (seconds > 0) go(player, 1);
+      const rebuild = read(createComparer(player, earlier));
+      return rebuild?.kind === 'compared' ? [rebuild.since, rebuild.before.openedAt, rebuild.after.openedAt] : rebuild;
+    });
+    const lost = { kind: 'lost', plant: player.plant, since: at(2), isOpened: true };
+    expect(seen).toEqual([lost, lost, [at(2), at(2), null], [at(2), at(2), null]]);
+    // 開いた後に、上限で捨てたなら、上限のせい
+    const short = go(start('steady-1', {}, { limit: 2, opening: { state, before } }), 1, 1);
+    expect(read(createComparer(go(start('steady-1'), 1), short))).toMatchObject({ kind: 'lost', since: at(4), isOpened: false });
+    // 始まりからの URL なら、いつもどおり
+    const second = go(start('steady-1', {}, { opening: { state: from.recordAt(1).state, before: from.recordAt(0).state } }), 1);
+    expect(compare(second, go(start('steady-1', { doppler: -1 }), 1)).before.openedAt).toBeNull();
   });
   it('動かした原子炉だけを、比べる相手にする', () => {
     expect([start('steady-1'), go(start('steady-1'), { load: 0.9 }), go(start('steady-1'), 1, 'back'), go(start('steady-1'), 1, 'back', { load: 0.9 }), go(start('steady-1'), 1, 'reset'), go(start('steady-1', {}, { limit: 1 }), 1)].map(hasMoved)).toEqual([false, false, true, false, false, false]);

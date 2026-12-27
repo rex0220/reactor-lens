@@ -3,9 +3,9 @@ import type { HistoryRecord, Session } from '../../engine';
 // 「前と後」のために、記録とは別に覚えておくこと（docs/architecture.md 5.11、1RA-06）。
 // 記録は書き換わらない値なので、上限で捨てられた後も、持っているだけで値も時刻も変わらない。
 
-/** 「操作の前」とする記録と、そう決めたわけ: 押して選んだ、初めの予定の操作の時刻に着いた、履歴の始まり */
+/** 「操作の前」とする記録と、そう決めたわけ: 押して選んだ、初めの予定の操作の時刻に着いた、始まり、共有 URL で途中から開いた履歴の始まり */
 export interface Before {
-  readonly kind: 'picked' | 'scheduled' | 'start';
+  readonly kind: 'picked' | 'scheduled' | 'start' | 'opened';
   readonly record: HistoryRecord;
 }
 
@@ -48,7 +48,7 @@ export function createMemory(session: Session): Memory {
     get before(): Before | null {
       if (picked) return { kind: 'picked', record: picked };
       if (reached) return { kind: 'scheduled', record: reached };
-      return start.state.tick < due ? { kind: 'start', record: start } : null;
+      return start.state.tick < due ? { kind: start.cause.kind === 'initial' ? 'start' : 'opened', record: start } : null;
     },
     get firstControl() {
       return firstControl;

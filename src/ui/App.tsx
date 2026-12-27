@@ -1,13 +1,14 @@
-import { useState } from 'react';
-import { FIRST_LOOK, type Look } from '../share/look';
+import { useRef } from 'react';
 import { TEXTS } from '../text';
 import { useExperiment } from './hooks/use-experiment';
 import { useLanguage } from './hooks/use-language';
 import { ChangesPanel } from './panels/ChangesPanel';
 import { ControlPanel } from './panels/ControlPanel';
+import { CopyButton } from './panels/CopyButton';
 import { FigurePanel, MiniFigures } from './panels/Figures';
 import { Header } from './panels/Header';
 import { MetersPanel } from './panels/MetersPanel';
+import { NoticeBar } from './panels/NoticeBar';
 import { StoryPanel } from './panels/StoryPanel';
 import { ValuesPanel } from './panels/ValuesPanel';
 
@@ -15,13 +16,21 @@ import { ValuesPanel } from './panels/ValuesPanel';
 export function App() {
   const [language, setLanguage] = useLanguage();
   const text = TEXTS[language];
-  const [look, setLook] = useState<Look>(FIRST_LOOK);
   const [handle, experiment] = useExperiment();
   const { player, teller } = handle;
-  const see = (changes: Partial<Look>): void => setLook((now) => ({ ...now, ...changes }));
+  const { sample, look, see, notice, copy } = experiment;
+  const copyButton = useRef<HTMLButtonElement>(null);
+  /** 知らせを閉じる。閉じるボタンが消えても、キーボードの位置を失わないように、コピーのボタンへ移す */
+  const closeNotice = (): void => {
+    copyButton.current?.focus();
+    experiment.closeNotice();
+  };
   return (
     <div className="page">
-      <Header text={text} language={language} onLanguage={setLanguage} sample={experiment.sample} onSample={experiment.choose} />
+      <Header text={text} language={language} onLanguage={setLanguage} sample={sample} onSample={experiment.choose}>
+        <CopyButton ref={copyButton} copy={copy} isLocked={player.working !== null} text={text} />
+      </Header>
+      <NoticeBar notice={notice} onClose={closeNotice} text={text} />
       <ControlPanel {...handle} text={text} />
       <main className="screen">
         <div className="lead">

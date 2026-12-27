@@ -2,6 +2,7 @@ import type { RangeEnd, ScramReason, SectionLength } from '../engine';
 import type { Compared, Drive, Part, Pending, Place, Reason } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';
+import type { ShareProblem } from '../share';
 import type { Figure, Span, Tab, Wave } from '../share/look';
 import type { DestinationWords, LegWords, ReliefWords } from './story';
 
@@ -30,6 +31,25 @@ export const ja = {
   } satisfies Record<SampleId, string>,
   /** 続けて書く文の間 */
   gap: '',
+  share: {
+    copy: 'URL をコピー',
+    copyNote: 'いまの状態を、図の見え方ごと開ける URL をコピーします。',
+    copied: 'コピーしました',
+    manual: '自動でコピーできませんでした。この URL を、選んでコピーしてください。',
+    address: 'コピーする URL',
+    beyond: 'この状態は URL にできません。時刻が URL で扱える範囲を超えているか、ここから先を計算できない状態です。',
+    problems: {
+      unreadable: '共有 URL を読めませんでした。途中で切れているか、書き換わっています。',
+      newer: 'この共有 URL は、新しい版の Reactor Lens で作られています。ページを読み直すと、開けることがあります。',
+      'unknown-sample': 'この共有 URL の実験は、この版の Reactor Lens にはありません。',
+      'out-of-range': 'この共有 URL は、組み替えの値が範囲の外なので、開けません。',
+      impossible: 'この共有 URL は、ありえない状態を指しているので、開けません。',
+    } satisfies Record<ShareProblem, string>,
+    /** 開けなかったときに、代わりに出しているもの */
+    instead: { start: '定格運転を出しています。', same: '画面は、そのままです。' },
+    dropped: '共有 URL の 1 つ前の記録は、いまの状態とつながらないので、使えませんでした。いまの状態だけを開きました。',
+    close: '閉じる',
+  },
   controls: {
     title: '操作',
     run: '▶ Run',
@@ -281,6 +301,7 @@ export const ja = {
     decay: '核分裂の出力が下がっても、崩壊熱が残るので、熱出力は同じ割合では下がらない。',
     scaled: '縦の範囲は、出ている線に合わせて変わる。',
     dropped: (time: string) => `${time}より前の記録は、上限で捨てられました。`,
+    opened: (time: string) => `共有 URL で開いたので、${time}より前の記録はありません。`,
   },
   meters: {
     title: '計測',
@@ -301,6 +322,7 @@ export const ja = {
   values: {
     balance: (from: string, to: string) => `この区間の熱の収支（${from} → ${to}）`,
     noBalance: '始まりの状態と、操作だけの記録には、熱の収支がありません。時間が過ぎていないためです。',
+    openedBalance: '共有 URL で開いた状態には、1 つ前の記録が無いので、熱の収支がありません。',
     droppedBalance: 'この記録より前は、上限で捨てられました。そのため、熱の収支は残っていません。',
     fission: '核分裂で出た熱',
     decay: '崩壊熱',
@@ -359,7 +381,7 @@ export const ja = {
       flow: '1 次系の流量',
     },
     pick: 'この記録を「前」にする',
-    kinds: { picked: '「前」は、選んだ記録です。', scheduled: '「前」は、予定の操作が入る直前の記録です。', start: '「前」は、始まりの記録です。' },
+    kinds: { picked: '「前」は、選んだ記録です。', scheduled: '「前」は、予定の操作が入る直前の記録です。', start: '「前」は、始まりの記録です。', opened: '「前」は、共有 URL で開いた、いちばん古い記録です。' },
     noBefore: 'この履歴には、操作の前の記録がありません。「この記録を『前』にする」を押すと、いまの記録を「前」にして、その後と比べられます。',
     noEarlier: '組み替えると、組み替える前の原子炉と、同じ時刻の値を並べます。組み替える前に、比べたい時刻まで動かしてください。',
     pending: '計算しています。',
@@ -370,6 +392,9 @@ export const ja = {
     scram: { name: 'スクラム', none: 'していない', at: (time: string, reason: string) => `${time}（${reason}）` },
     end: { name: '計算の範囲の端', none: '届いていない' },
     operated: '途中で操作を変えたので、条件が違います。',
+    /** 組み替える前が、共有 URL で途中から開いたもの */
+    opened: (time: string) => `組み替える前は、共有 URL で ${time}の状態から開きました。それより前に操作を変えていたかは、分かりません。`,
+    beforeOpened: (time: string) => `組み替える前は、共有 URL で ${time}の状態から開いたので、それより前の時刻では比べられません。`,
     short: (time: string) => `組み替える前は、${time}までしか動かしていないので、その時刻で比べています。`,
   },
   history: {

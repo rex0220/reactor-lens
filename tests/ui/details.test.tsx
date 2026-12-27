@@ -20,14 +20,15 @@ import { frame, setCalm } from './setup';
 // 画面の数と形を、再生の状態から、ここで別に求めた値と比べる。
 
 const text = TEXTS.ja;
-/** 組み替えは、ここでは使わない（rebuild.test.tsx で試す） */
+/** 組み替えと共有 URL は、ここでは使わない（rebuild.test.tsx と share.test.tsx で試す） */
 const UNUSED = (): void => undefined;
-const EXPERIMENT: ExperimentHandle = { sample: 'steady-1', drafts: {}, comparison: 'operation', write: UNUSED, compare: UNUSED, choose: UNUSED, rebuild: UNUSED };
+const EXPERIMENT: ExperimentHandle = { sample: 'steady-1', drafts: {}, comparison: 'operation', look: FIRST_LOOK, notice: null, write: UNUSED, compare: UNUSED, see: UNUSED, choose: UNUSED, rebuild: UNUSED, closeNotice: UNUSED, copy: UNUSED };
 /** 部品を並べ、再生を外から動かせるようにする */
 function mount(plant: Plant, options: SessionOptions = {}, first: Partial<Look> = {}) {
   let handle!: PlayerHandle;
   function Stage(): ReactNode {
-    handle = usePlayer(() => createPlayer(plant, options));
+    const [player] = useState(() => createPlayer(plant, options));
+    handle = usePlayer(player);
     const [look, setLook] = useState<Look>({ ...FIRST_LOOK, ...first });
     const see = (changes: Partial<Look>): void => setLook((now) => ({ ...now, ...changes }));
     return (

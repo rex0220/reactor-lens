@@ -1,5 +1,6 @@
 import { type Change, type Computation, createSession, type Done, type HistoryRecord, isMajor, type Opening, type Plant, type PlantEvent, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
 import type { Digest } from '../../explain';
+import { FIRST_LENGTH } from '../../share/look';
 import { type Before, createMemory } from './before';
 import { createDigests } from './digests';
 import { createNotes, type Landmark, type Note } from './landmarks';
@@ -99,6 +100,10 @@ export interface Player {
   readonly baseline: Before | null;
   /** 初めの手の操作の記録の番号。その記録が捨てられた後も覚えている。操作していなければ null */
   readonly firstControl: number | null;
+  /** 共有 URL で途中から開いたなら、履歴の始まりの時刻（刻み）。それより前のことは分からない。始まりから動かしていれば null（5.12） */
+  readonly openedAt: number | null;
+  /** 共有 URL の直前の記録を、つながらないので使わなかったか */
+  readonly droppedBefore: boolean;
 
   run(): void;
   /** `Run` を、そこまでの記録で止める。計算の途中なら、途中の区間を捨てて終える */
@@ -125,6 +130,8 @@ export interface Player {
    * 記録を動かす上の操作は、どれも、これを通る。`pause` と `reset` は通らず、覚えたことも捨てる。
    */
   whenFree(go: () => void): void;
+  /** いまの記録を図に出してから、`go` を行う。URL のコピーのためで、つまみの値も先に記録にする。`Run` は続ける（5.12） */
+  present(go: () => void): void;
 
   /** 速さは、次の 1 件から効く。記録も、つまみの待ち時間も変えない */
   setSpeed(speed: Speed): void;
@@ -191,10 +198,12 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
   attach(); // 直前の記録とつながっていれば、計算し直した区間のもの。つながらなければ、いまの記録がいちばん古いので、捨てられる
   const notes = createNotes(session);
   const memory = createMemory(session);
+  const first = session.record(session.oldest);
+  let openedAt = opening === undefined || first.cause.kind === 'initial' ? null : first.state.tick;
   const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
   let motion: Motion = 'still';
   let speed: Speed = 10;
-  let length: SectionLength = 1;
+  let length = FIRST_LENGTH;
   let stopsAtEvents = true;
   let isAnimated = true;
   let stop: Stop | null = null;
@@ -468,6 +477,10 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     get firstControl() {
       return memory.firstControl;
     },
+    droppedBefore: session.droppedBefore,
+    get openedAt() {
+      return openedAt;
+    },
 
     run: () =>
       whenFree(() => {
@@ -531,7 +544,16 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
         memory.pick();
       }),
     whenFree: (go) => whenFree(go),
+    present: (go) =>
+      whenFree(() => {
+        commit();
+        if (motion !== 'run') settle();
+        else if (leg !== null) endLeg();
+        look();
+        go();
+      }),
     reset() {
+      openedAt = null;
       draft = null;
       stop = null;
       forgetWaiting();

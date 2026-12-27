@@ -34,7 +34,7 @@ interface ValuesProps {
 function Balance({ player: { plant, shown, oldest, recordAt }, text }: ValuesProps) {
   const t = text.values;
   const { energy, cause, state } = recordAt(Math.max(shown.position, oldest));
-  if (energy === null) return <p className="text-muted">{cause.kind === 'section' ? t.droppedBalance : t.noBalance}</p>;
+  if (energy === null) return <p className="text-muted">{cause.kind === 'section' ? t.droppedBalance : cause.kind === 'opened' ? t.openedBalance : t.noBalance}</p>;
   const timeOf = (tick: number): string => clock(tick / plant.ticksPerSecond, text.time);
   const { fission, decay, turbine, dump, fuel, water, steamSide, residual } = energy;
   const largest = Math.max(...[fission, decay, turbine, dump, fuel, water, steamSide].map(Math.abs));

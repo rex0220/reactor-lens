@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { SAMPLE_IDS, type SampleId } from '../../samples';
 import { type Language, LANGUAGES, type Text } from '../../text';
 import { Segments } from './Button';
@@ -10,10 +11,12 @@ interface HeaderProps {
   readonly onLanguage: (language: Language) => void;
   readonly sample: SampleId;
   readonly onSample: (sample: SampleId) => void;
+  /** 言語の左に置くボタン */
+  readonly children: ReactNode;
 }
 
 /** 題名と、実験と言語を選ぶ欄 */
-export function Header({ text, language, onLanguage, sample, onSample }: HeaderProps) {
+export function Header({ text, language, onLanguage, sample, onSample, children }: HeaderProps) {
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-[32rem]:gap-x-1.5">
       <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base max-[32rem]:text-[0.9375rem]">{text.title}</h1>
@@ -30,6 +33,7 @@ export function Header({ text, language, onLanguage, sample, onSample }: HeaderP
         </select>
       </label>
       <div className="ml-auto flex shrink-0 items-center gap-2 max-[32rem]:gap-1.5">
+        {children}
         <Segments label={text.language} current={language} choices={LANGUAGE_CHOICES} onChoose={onLanguage} />
       </div>
     </header>

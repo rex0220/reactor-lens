@@ -10,7 +10,8 @@ const probe = `(async () => {
   const out = {}; let count = 0; const heights = {};
   const add = (what, where) => { (out[what] ??= []).push(where); };
   const big = ${percent} > 100, rem = ${percent} * 0.16;
-  const promised = !big && (innerWidth >= 1200 ? innerHeight >= 600 : innerWidth >= 768 && innerHeight >= 680);
+  // 知らせが出ている間は、そのぶん（4rem）だけ、約束する高さが増える
+  const isPromised = () => { const room = innerHeight - (one('.notice') ? 64 : 0); return !big && (innerWidth >= 1200 ? room >= 600 : innerWidth >= 768 && room >= 680); };
   const box = (e) => e.getBoundingClientRect();
   const one = (s) => document.querySelector(s);
   const hit = (a, b, m = 1) => a.left < b.right - m && b.left < a.right - m && a.top < b.bottom - m && b.top < a.bottom - m;
@@ -42,7 +43,18 @@ const probe = `(async () => {
       one('.values button[type=submit]').click(); await drawn(); await press(NEXT); await press(NEXT); await slide(0, 110, 1, 90); await slide(50, 110, 1, 95);
       if (document.querySelectorAll('[data-change]').length < 6) add('標準と違う値が足りない', '');
     },
+    // 途中から始まる履歴。クリップボードを替えて、画面が作った URL を、この画面で開く
+    '共有 URL': async () => {
+      let copied = ''; clipboard({ writeText: async (text) => { copied = text; } });
+      await choose('pump-stop-1'); await press(NEXT); await press(NEXT); await copy();
+      location.hash = copied.split('#')[1]; await new Promise((ok) => setTimeout(ok, 100)); await drawn();
+      if (!one('.story h2').textContent.includes(':') || one('.controls input[aria-valuetext*=" / "]').max !== '1') add('共有 URL で開いていない', one('.story h2').textContent);
+    },
+    // 手でコピーする欄。知らせの中で、いちばん場所を取る
+    '知らせ': async () => { clipboard(undefined); await copy(); if (!one('.notice input')) add('知らせが出ない', ''); },
   };
+  const clipboard = (value) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
+  const copy = async () => { one('header button').click(); await new Promise((ok) => setTimeout(ok, 100)); await drawn(); };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
   for (const [turn, [scene, go]] of Object.entries(SCENES).entries()) {
     await go();
@@ -50,19 +62,19 @@ const probe = `(async () => {
     for (const lang of ['ja', 'en']) for (const fig of [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
       one('button[lang=' + lang + ']').click(); await drawn();
       segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1][turn]].click(); await drawn(); }
+      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0][turn]].click(); await drawn(); }
       segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
       const more = one('button[aria-expanded]');
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
       await drawn(); count += 1;
       const at = [scene, lang, fig, open ? '開' : ''].join(' ');
       if (document.documentElement.scrollWidth > innerWidth) add('横にはみ出す ' + (document.documentElement.scrollWidth - innerWidth), at);
-      const panels = [...document.querySelectorAll('header, .controls, .story, .figure, .minis > section, .meters-panel, .values, .changes')].filter((e) => box(e).width > 0);
+      const panels = [...document.querySelectorAll('header, .notice, .controls, .story, .figure, .minis > section, .meters-panel, .values, .changes')].filter((e) => box(e).width > 0);
       panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => { if (hit(box(a), box(b))) add('欄が重なる ' + a.className.slice(0, 40) + ' / ' + b.className.slice(0, 40), at); }));
       for (const e of panels) if (e.scrollWidth > e.clientWidth + 1) add('中身が横にはみ出す ' + e.className.slice(0, 40) + ' ' + (e.scrollWidth - e.clientWidth), at);
       for (const e of document.querySelectorAll('.scroll-pane')) if (box(e).width > 0 && e.scrollWidth > e.clientWidth + 1) add('送る欄が横にはみ出す ' + e.className.slice(0, 40) + ' ' + (e.scrollWidth - e.clientWidth), at);
       for (const e of document.querySelectorAll('.changes button, .values input, .values table')) if (box(e).width > 0 && box(e).right > innerWidth) add('組み替えの部品が窓の外', at + ' ' + e.textContent.slice(0, 20));
-      for (const e of document.querySelectorAll('.controls button, .controls label, header button, header h1, .figure button, .values button')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > innerWidth)) add('操作の文字が切れる', at + ' ' + e.textContent);
+      for (const e of document.querySelectorAll('.controls button, .controls label, header button, header h1, .notice button, .notice p, .figure button, .values button')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > innerWidth)) add('操作の文字が切れる', at + ' ' + e.textContent);
       for (const e of document.querySelectorAll('.meters dt, .meters dd')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > box(one('.meters-panel')).right)) add('計測が切れる', at + ' ' + e.textContent);
       if (!big && innerWidth < 768 && (innerWidth >= 480 || innerHeight >= 544)) { const [a, b] = [box(one('.story')), box(one('.figure'))]; const d = Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top); if (d > innerHeight) add('解説と図が一度に入らない ' + Math.round(d - innerHeight), at); }
       const area = one('.figure .absolute'); if (box(area).height < 120) add('図が小さすぎる', at + ' ' + box(area).height);
@@ -70,7 +82,7 @@ const probe = `(async () => {
       const m = one('.meters-panel'); if (m.scrollHeight > m.clientHeight + 1) add('計測が縦に切れる', at);
       if (box(one('.story')).height < 30 || box(one('.values')).height < 50) add('解説か値の欄がつぶれる', at);
       if (box(one('.changes')).height < 17) add('標準と違う値が見えない', at);
-      if (promised) { if (document.documentElement.scrollHeight > innerHeight + 1) add('約束した高さで送る ' + (document.documentElement.scrollHeight - innerHeight), at); for (const e of panels) if (box(e).bottom > innerHeight + 1) add('窓の外 ' + e.className.slice(0, 40), at); }
+      if (isPromised()) { if (document.documentElement.scrollHeight > innerHeight + 1) add('約束した高さで送る ' + (document.documentElement.scrollHeight - innerHeight), at); for (const e of panels) if (box(e).bottom > innerHeight + 1) add('窓の外 ' + e.className.slice(0, 40), at); }
       for (const svg of document.querySelectorAll('svg')) { const r = box(svg); if (r.width === 0) continue; const texts = [...svg.querySelectorAll('text')]; const boxes = texts.map(box);
         for (const t of texts) if (parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a < 11.99) add('図の文字が小さい', at);
         boxes.forEach((b, i) => { if (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 2) add('図の文字がはみ出す', at + ' ' + texts[i].textContent); boxes.slice(i + 1).forEach((c, j) => { if (hit(b, c, 2.5)) add('図の文字が重なる', at + ' ' + texts[i].textContent + ' × ' + texts[i + 1 + j].textContent); }); }); }

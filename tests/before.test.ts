@@ -131,7 +131,7 @@ describe('「操作の前」の決め方（1RA-06）', () => {
   it('共有 URL で開いた履歴: 予定の操作の前からなら、いちばん古い記録。ちょうどの時刻なら、その記録。後からなら無い', () => {
     const opened = (seconds: number, before?: number): Player => start(ROD, { opening: { state: stateAfter(ROD, seconds), before: before === undefined ? null : stateAfter(ROD, before) } });
     const early = opened(5);
-    expect(tell(early)).toBe('start 0 5');
+    expect(tell(early)).toBe('opened 0 5');
     expect(tell(go(early, 60))).toBe('scheduled 1 10');
     expect(tell(opened(10))).toBe('scheduled 0 10');
     expect(tell(opened(10, 9))).toBe('scheduled 1 10');
@@ -143,7 +143,9 @@ describe('「操作の前」の決め方（1RA-06）', () => {
     go(late, 'reset');
     expect(tell(late)).toBe('start 0 0');
     // 予定の操作が無ければ、いつでも、いちばん古い記録
-    expect(tell(start(STEADY, { opening: { state: stateAfter(STEADY, 100) } }))).toBe('start 0 100');
+    expect(tell(start(STEADY, { opening: { state: stateAfter(STEADY, 100) } }))).toBe('opened 0 100');
+    // 初めの状態なら、始まり
+    expect(tell(start(STEADY, { opening: { state: stateAfter(STEADY, 0) } }))).toBe('start 0 0');
   });
 });
 

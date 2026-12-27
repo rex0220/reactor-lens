@@ -77,6 +77,6 @@ if (part === 'step') {
   const measure = (name, ready) => page.run(`new Promise((ok) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(name)}); const h = document.querySelector('.controls input[aria-valuetext*=" / "]'); const from = h.value; const t = performance.now(); let end = false; b.click(); const f = () => { end ||= document.querySelector('.controls button').textContent.startsWith('■'); if (${ready}) ok([Math.round(performance.now() - t), end]); else requestAnimationFrame(f); }; requestAnimationFrame(f); })`);
   for (const id of ['steady-1', 'pump-stop-1']) { await choose(id); await click('10 分'); const times = []; for (let i = 0; i < 12; i += 1) { times.push(await measure('Step ▶', 'h.value !== from')); await sleep(420); } console.log(`${id} 10 分の Step: [ミリ秒, 「止める」が出たか]`, JSON.stringify(times)); }
   await choose('steady-1'); await page.run('window.seen = false'); const next = [];
-  for (let i = 0; i < 5; i += 1) next.push(await measure('次のできごとまで', `document.querySelector('[role=status]').textContent !== '' && performance.now() - t > 50`)); console.log('次のできごとまで（1 時間）:', JSON.stringify(next), await history());
+  for (let i = 0; i < 5; i += 1) next.push(await measure('次のできごとまで', `document.querySelector('.story [role=status]').textContent !== '' && performance.now() - t > 50`)); console.log('次のできごとまで（1 時間）:', JSON.stringify(next), await history());
 }
 console.log('間違い', page.errors); await page.close();

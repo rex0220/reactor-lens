@@ -29,6 +29,8 @@ export interface Side {
   readonly highest: number;
   /** 比べる時刻までに、手の操作をしたか */
   readonly isOperated: boolean;
+  /** 共有 URL で途中から開いたなら、その時刻（刻み）。それより前に操作したかは、分からない（5.12） */
+  readonly openedAt: number | null;
 }
 /** 組み替えの前と後 */
 export type Rebuild =
@@ -43,8 +45,8 @@ export type Rebuild =
       readonly before: Side;
       readonly after: Side;
     }
-  /** 比べる時刻の記録が、どちらかに残っていない。`since` より前では比べられない */
-  | { readonly kind: 'lost'; readonly plant: Plant; readonly since: number }
+  /** 比べる時刻の記録が、どちらかに無い。`since` より前では比べられない。`isOpened` なら、組み替える前を、共有 URL でそこから開いたため。偽なら、上限で捨てたため */
+  | { readonly kind: 'lost'; readonly plant: Plant; readonly since: number; readonly isOpened: boolean }
   /** 開いたばかりで、まだ計算の途中。出しておく表も無い */
   | { readonly kind: 'pending' };
 
@@ -122,7 +124,7 @@ function planFor(player: Player, upTo: number, tick: number, since: number): Pla
 
 /** `parts` は、計算し終えていること */
 function sideOf({ player, base, whole, parts }: Plan, tick: number, since: number, traces: Traces): Side {
-  const { plant, recordAt, digestOf, firstControl } = player;
+  const { plant, recordAt, digestOf, firstControl, openedAt } = player;
   const { state: from } = recordAt(base);
   const state = from.tick === tick ? from : traces.of(parts[0] as Part).last;
   let highest = inspect(plant, state).power;
@@ -135,7 +137,7 @@ function sideOf({ player, base, whole, parts }: Plan, tick: number, since: numbe
     // 丸ごと入る区間は、要約から取る。どの区間の記録にもある。間引いた波形の点からは取らない（1RA-03）
     if (record.cause.kind === 'section') highest = Math.max(highest, (digestOf(record) as Digest).top.at.power);
   }
-  return { plant, state, highest, isOperated: firstControl !== null && firstControl <= base };
+  return { plant, state, highest, isOperated: firstControl !== null && firstControl <= base, openedAt };
 }
 type Traces = ReturnType<typeof createTraces>;
 
@@ -200,7 +202,7 @@ export function createComparer(player: Player, earlier: Player | null): Comparer
     const tick = Math.min(now, end);
     const since = Math.max(...[earlier, player].map(({ oldest, recordAt }) => recordAt(oldest).state.tick));
     const tableFor = (): Rebuild | null => {
-      if (since > tick) return { kind: 'lost', plant: player.plant, since };
+      if (since > tick) return { kind: 'lost', plant: player.plant, since, isOpened: since === earlier.openedAt };
       const plans = [planFor(earlier, earlier.latest, tick, since), planFor(player, record.position, tick, since)] as const;
       if (!traces.reach(plans.flatMap(({ parts }) => parts), hasTime) || !isDue) return null;
       const [before, after] = plans.map((plan) => sideOf(plan, tick, since, traces)) as [Side, Side];

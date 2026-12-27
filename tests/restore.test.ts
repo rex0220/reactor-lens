@@ -1,10 +1,11 @@
 // 外から来た状態の検査と、直前の記録とのつながり（SHR-01・SHR-02・SHR-04、設計書 5.3 の 3・4）
 import { describe, expect, it } from 'vitest';
-import { advance, type Change, createSession, type HistoryRecord, initialState, inspect, LAST_TICK, type Plant, restoreState, startSection, type State } from '../src/engine';
+import { advance, createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, startSection, type State } from '../src/engine';
 import { PRESSURE_LIMIT } from '../src/engine/constants';
 import { boilingMargin, rangeEnd } from '../src/engine/state';
 import { SAMPLES } from '../src/samples';
 import { changed, isDeepFrozen, type Json, plantOf, put, randomNumbers } from './helpers';
+import { productRecords } from './records';
 
 const steady = plantOf(changed(put('schedule', [])));
 const base = initialState(steady);
@@ -16,39 +17,9 @@ const sent = (state: State): Json => {
 };
 const pass = (state: Json, plant = steady): boolean => restoreState(plant, state) !== null;
 
-/** 組み替えと操作を混ぜた、製品の記録。`each` に、直前の状態と一緒に渡す */
-function productRecords(seed: number, sections: number, each: (plant: Plant, before: State, record: HistoryRecord) => void): void {
-  const random = randomNumbers(seed);
-  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
-  for (let left = sections; left > 0;) {
-    const json: Json = structuredClone(pick(Object.values(SAMPLES)));
-    if (random() < 0.3) json.core.doppler = 0;
-    if (random() < 0.3) json.core.moderator = 0;
-    json.core.decayHeat = random() < 0.7;
-    json.start.autoScram = random() < 0.6;
-    // 5 回に 2 回は、フィードバックも自動の停止も無しで棒を抜き、計算の範囲の端に着かせる
-    const wild = random() < 0.4;
-    if (wild) Object.assign(json.core, { doppler: 0, moderator: 0 });
-    if (wild) json.start.autoScram = false;
-    const session = createSession(plantOf(json));
-    if (wild) session.control({ rod: 1 });
-    for (let i = 0; i < 40; i += 1) {
-      const before = session.current.state;
-      if (random() < 0.4) {
-        const change = pick<Change>([{ rod: Math.round(random() * 200) / 200 }, { load: Math.round(random() * 110) / 100 }, { pump: random() < 0.5 }, { pumpSpeed: Math.round(50 + random() * 60) / 100 }, { autoScram: random() < 0.5 }, { scram: true }, { rod: 0.2, load: 1 }]);
-        if (session.control(change).kind !== 'changed') continue;
-      } else {
-        if (session.step(wild || random() < 0.05 ? 60 : pick([0.1, 0.1, 1, 1]))) break;
-        left -= 1;
-      }
-      each(session.plant, before, session.current);
-    }
-  }
-}
-
 describe('外から来た状態の検査（SHR-02、AD-27）', () => {
   it.each([1, 2, 3])('種 %d: 製品の記録を断らない。直前の記録とつながり、できごとと収支も同じになる（SHR-01・SHR-04）', (seed) => {
-    const seen = { control: 0, section: 0, scram: 0, end: 0 };
+    const seen = { start: 0, control: 0, section: 0, scram: 0, end: 0 };
     productRecords(seed, 400, (plant, before, record) => {
       const [state, earlier] = [restoreState(plant, sent(record.state)), restoreState(plant, sent(before))];
       if (!state || !earlier) throw new Error(`断った: ${JSON.stringify(record)}`);
@@ -58,12 +29,15 @@ describe('外から来た状態の検査（SHR-02、AD-27）', () => {
       expect([session.droppedBefore, session.oldest, session.latest, session.current.position]).toEqual([false, 0, 1, 1]);
       const { position: _, ...rest } = record;
       expect(session.current).toStrictEqual({ position: 1, ...rest });
-      expect(session.record(0)).toStrictEqual({ position: 0, cause: { kind: 'opened' }, state: earlier, events: [], energy: null });
+      // 直前が定義の初めの状態なら、始まりから動かした履歴と同じ（5.3 の 4）
+      const isStart = JSON.stringify(earlier) === JSON.stringify(initialState(plant));
+      expect(session.record(0)).toStrictEqual({ position: 0, cause: { kind: isStart ? 'initial' : 'opened' }, state: earlier, events: [], energy: null });
+      if (isStart) seen.start += 1;
       seen[record.cause.kind as 'control' | 'section'] += 1;
       if (record.events.some(({ kind }) => kind === 'scram')) seen.scram += 1;
       if (rangeEnd(plant, state)) seen.end += 1;
     });
-    expect(Math.min(seen.control, seen.section, seen.scram, seen.end)).toBeGreaterThan(2);
+    expect(Math.min(seen.start, seen.control, seen.section, seen.scram, seen.end)).toBeGreaterThan(2);
   });
 
   it('1 つでも外れた値は断る。例外は出さない', () => {
@@ -179,7 +153,8 @@ describe('外から来た状態の検査（SHR-02、AD-27）', () => {
 describe('途中から始める履歴（SHR-04、付録 B.5 の 1A-02・1A-03、B.6 の 1RA-01・1RA-02）', () => {
   const dropped = (plant: Plant, before: State, state: State): boolean => {
     const session = createSession(plant, { opening: { state, before } });
-    if (session.droppedBefore) expect([session.latest, session.current]).toEqual([0, { position: 0, cause: { kind: 'opened' }, state, events: [], energy: null }]);
+    const kind = JSON.stringify(state) === JSON.stringify(initialState(plant)) ? 'initial' : 'opened';
+    if (session.droppedBefore) expect([session.latest, session.current]).toEqual([0, { position: 0, cause: { kind }, state, events: [], energy: null }]);
     return session.droppedBefore;
   };
 
@@ -208,6 +183,23 @@ describe('途中から始める履歴（SHR-04、付録 B.5 の 1A-02・1A-03、
     });
     expect(Object.keys(count)).toHaveLength(11);
     expect(Math.min(...Object.values(count))).toBeGreaterThan(5);
+  });
+
+  it('いちばん古い記録が、定義の初めの状態なら、始まりとする。最後の桁の違いは許し、中身は渡された値のまま（SHR-01）', () => {
+    const kindOf = (state: State): string => {
+      const session = createSession(steady, { opening: { state } });
+      expect(session.current.state).toBe(state);
+      return session.current.cause.kind;
+    };
+    const near = { ...base, fuel: base.fuel + 5e-9, neutron: 1 + 5e-10 };
+    expect([base, near].map(kindOf)).toEqual(['initial', 'initial']);
+    const others: State[] = [{ ...base, tick: 1 }, { ...base, fuel: base.fuel + 1e-6 }, { ...base, neutron: 1 + 1e-6 }, { ...base, controls: { ...base.controls, load: 0.9 } }, { ...base, controls: { ...base.controls, autoScram: false } }];
+    expect(others.map(kindOf)).toEqual(others.map(() => 'opened'));
+    // 1 区間進めたものの、直前の記録でも同じ
+    const session = createSession(steady, { opening: { state: near } });
+    session.step(1);
+    const { state } = session.current;
+    expect(createSession(steady, { opening: { state, before: near } }).record(0).cause.kind).toBe('initial');
   });
 
   it('最後の桁が違うだけの状態はつながり、履歴には、渡された状態を入れる（SHR-01）', () => {

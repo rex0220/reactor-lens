@@ -2,7 +2,7 @@
 import { type ControlResult, withControls } from './controls';
 import type { Change, Plant } from './definition/compile';
 import { type Added, controlRecord, type HistoryRecord, NO_EVENTS, sectionRecord } from './record';
-import { connect } from './restore';
+import { connect, isStart } from './restore';
 import { type Advance, isMajor, type SectionLength, type SectionRun, startSection, type Watcher } from './section';
 import { initialState, type State } from './state';
 import type { PlantEvent } from './tick';
@@ -129,7 +129,10 @@ export function createSession(plant: Plant, { limit = DEFAULT_HISTORY_LIMIT, ope
   };
 
   const linked = opening?.before ? connect(plant, opening.before, opening.state, opening.watcher) : null;
-  if (opening) slots = [start(OPENED, linked && opening.before ? opening.before : opening.state)];
+  if (opening) {
+    const first = linked && opening.before ? opening.before : opening.state;
+    slots = [start(isStart(plant, first) ? INITIAL : OPENED, first)]; // 初めの状態なら、それより前は無い
+  }
   if (linked) append(linked);
 
   /**

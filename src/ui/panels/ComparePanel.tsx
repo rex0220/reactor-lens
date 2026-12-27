@@ -111,7 +111,10 @@ function RebuildTable({ rebuild, text }: { readonly rebuild: Rebuild | null; rea
   const { compare: t, events } = text;
   if (rebuild === null) return <p className="text-muted">{t.noEarlier}</p>;
   if (rebuild.kind === 'pending') return <p className="text-muted">{t.pending}</p>;
-  if (rebuild.kind === 'lost') return <p className="text-changed">{t.lost(timeOf(rebuild.plant, rebuild.since, text), fixed(DEFAULT_HISTORY_LIMIT, 0))}</p>;
+  if (rebuild.kind === 'lost') {
+    const since = timeOf(rebuild.plant, rebuild.since, text);
+    return <p className="text-changed">{rebuild.isOpened ? t.beforeOpened(since) : t.lost(since, fixed(DEFAULT_HISTORY_LIMIT, 0))}</p>;
+  }
   const { tick, since, isShort, before, after } = rebuild;
   const sides = [before, after] as const;
   const time = timeOf(after.plant, tick, text);
@@ -134,6 +137,7 @@ function RebuildTable({ rebuild, text }: { readonly rebuild: Rebuild | null; rea
   return (
     <>
       {isShort ? <p className="text-muted">{t.short(time)}</p> : null}
+      {before.openedAt === null ? null : <p className="text-changed">{t.opened(timeOf(before.plant, before.openedAt, text))}</p>}
       {sides.some(({ isOperated }) => isOperated) ? <p className="text-changed">{t.operated}</p> : null}
       <Table label={t.names.rebuild} columns={[[t.columns.before, time], [t.columns.after, time]]} rows={rows} text={text} />
     </>

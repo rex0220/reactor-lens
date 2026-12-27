@@ -31,7 +31,14 @@ export function setCalm(next: boolean): void {
   });
 }
 
+// happy-dom は、`history.replaceState()` の後にも、遅れて `hashchange` を出す。本物のブラウザーは出さないので、止める。
+// テストが出すのは、ふつうの `Event`
+addEventListener('hashchange', (event) => {
+  if (event instanceof HashChangeEvent) event.stopImmediatePropagation();
+});
+
 beforeEach(() => {
+  history.replaceState(null, '', '/');
   Object.assign(clock, { now: 0, cost: 0 });
   frames = [];
   isCalm = false;

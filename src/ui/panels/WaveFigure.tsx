@@ -169,5 +169,8 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
 export function blankReason({ player: { shown, oldest, recordAt, plant } }: PlayerHandle, span: Span, text: Text, write: (seconds: number) => string): string | null {
   const [from] = rangeOf(shown.state.tick, span * plant.ticksPerSecond);
   const { tick } = recordAt(oldest).state;
-  return oldest > 0 && tick > from ? text.wave.dropped(write(tick / plant.ticksPerSecond)) : null;
+  if (tick <= from) return null;
+  // 上限で捨てた記録が無ければ、共有 URL で途中から開いた履歴の始まり（5.12）
+  const { dropped, opened } = text.wave;
+  return (oldest > 0 ? dropped : opened)(write(tick / plant.ticksPerSecond));
 }

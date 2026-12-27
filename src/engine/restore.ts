@@ -8,7 +8,7 @@ import { totalReactivity } from './kinetics';
 import { steamVolume, waterVolume } from './pressurizer';
 import { type Added, controlRecord, sectionRecord } from './record';
 import { markAfter, SECTION_LENGTHS, startSection, type Watcher } from './section';
-import { boilingMargin, type Controls, currentReactivity, type RangeEnd, rangeEnd, type Scram, type ScramReason, type State } from './state';
+import { boilingMargin, type Controls, currentReactivity, initialState, type RangeEnd, rangeEnd, type Scram, type ScramReason, type State } from './state';
 import { fromPcm, fromPercent, MPA } from './units';
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -117,6 +117,9 @@ function matches(a: State, b: State, { temperature, share, relative, scram }: To
     similarAll(a.decay, b.decay)
   );
 }
+
+/** 定義の初めの状態か。別の機械で作ったものは、最後の桁が違うことがある */
+export const isStart = (plant: Plant, state: State): boolean => matches(state, initialState(plant), RECOMPUTED);
 
 /** `before` から `state` までに変えた、操作の値。手動のスクラムだけは、ほかの操作と一緒に入らない */
 function changeBetween(before: State, state: State): Change {
