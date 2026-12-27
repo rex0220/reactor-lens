@@ -23,6 +23,13 @@ export function frame(milliseconds = 16, look?: () => void): void {
 }
 export const isBooked = (): boolean => frames.length > 0;
 export const setCost = (cost: number): void => void (clock.cost = cost);
+/** 本物のブラウザーは、`<dialog>` の close の出来事を、閉じた後の別の仕事として届ける。ためておき、`deliverClose` で届ける */
+const closing: HTMLDialogElement[] = [];
+export function deliverClose(): void {
+  act(() => {
+    for (const element of closing.splice(0)) element.dispatchEvent(new Event('close'));
+  });
+}
 /** OS の「視差効果を減らす」を切り替える */
 export function setCalm(next: boolean): void {
   isCalm = next;
@@ -53,10 +60,20 @@ beforeEach(() => {
     addEventListener: (_: string, tell: () => void) => void calmWatchers.add(tell),
     removeEventListener: (_: string, tell: () => void) => void calmWatchers.delete(tell),
   }));
+  vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(function (this: HTMLDialogElement) {
+    if (!this.open) return;
+    this.removeAttribute('open');
+    closing.push(this);
+  });
   vi.spyOn(console, 'error');
 });
 
 afterEach(() => {
+  // 遅れて届いても、案内が開いているかも、フォーカスも変わらない
+  const now = (): readonly unknown[] => [document.querySelector('dialog'), document.activeElement];
+  const before = now();
+  deliverClose();
+  expect(now()).toEqual(before);
   cleanup();
   expect(calmWatchers.size).toBe(0);
   // React の知らせ（鍵の重なりや、誤った入れ子など）が、1 つも無い

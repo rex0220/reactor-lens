@@ -1,0 +1,38 @@
+// 使い方の案内の「はじめに」の手順を、本物の Chrome で、書いてあるとおりに押して通す（HLP-04、設計書 5.13、付録 C.12）。2 つの言語で行う。
+// 押すものは、案内の文の [名前] から読む。結果の数も、案内の文から読んで、画面にあるかを見る。画面に出ない数（かかる秒数など）は、並べて出す。
+// 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-guide.mjs [ja / en]
+import { launch } from './chrome.mjs';
+const page = await launch(); let bad = 0;
+const help = `const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const seen = (e) => e.getBoundingClientRect().width > 0;
+const bare = (e) => e.textContent.replace(/[▶⏸■◀]/g, '').trim();
+const button = (name) => { const b = [...document.querySelectorAll('button')].filter((e) => bare(e) === name && seen(e)); if (b.length === 0) throw new Error('押すものが無い: ' + name); return b[0]; };
+const press = async (name, ms = 400) => { const b = button(name); if (b.disabled || b.getAttribute('aria-disabled') === 'true') throw new Error('押せない: ' + name); b.click(); await wait(ms); };
+const text = () => [...document.querySelectorAll('.figure, .story, .meters, .values, .changes, main, body')].at(-1).innerText;
+const now = () => document.querySelector('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext');
+const story = () => document.querySelector('.story').innerText.replace(/\\n+/g, ' / ');`;
+const act = (code) => page.run(`(async () => { ${help} ${code} })()`);
+for (const lang of process.argv[2] ? [process.argv[2]] : ['ja', 'en']) {
+  await page.size(1280, 800); await page.open('http://localhost:4417/'); await act(`document.querySelector('button[lang=${lang}]').click(); await wait(100);`);
+  const steps = await act(`document.querySelector('header button[aria-haspopup=dialog]').click(); await wait(100); const list = [...document.querySelectorAll('dialog ol li')].map((li) => { const [action, result] = li.querySelectorAll('p'); const names = (p) => [...p.querySelectorAll('strong')].map((s) => s.textContent); return { action: action.textContent, names: names(action), result: result.textContent, numbers: result.textContent.match(/[−+]?[\\d,.]*\\d(?: ?(?:%|MWt|℃|pcm))?/g) ?? [] }; }); [...document.querySelectorAll('dialog button')].at(-1).click(); await wait(100); return list;`);
+  const go = {
+    0: ([sample]) => `const s = document.querySelector('select'); const o = [...s.options].find((e) => e.textContent === ${JSON.stringify(lang === 'ja' ? steps[0].names[1] : steps[0].names[0])}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);`,
+    1: ([next]) => `await press(${JSON.stringify(next)}, 900);`,
+    2: (names) => { const [length, step] = lang === 'ja' ? names.slice(1) : [names[0], names[2]]; return `await press(${JSON.stringify(length)}); await press(${JSON.stringify(step)}, 900);`; },
+    3: ([step]) => `for (let i = 0; i < 5; i += 1) await press(${JSON.stringify(step)}, 700);`,
+    4: ([back]) => `await press(${JSON.stringify(back)});`,
+    5: ([figure, step]) => `await press(${JSON.stringify(figure)}); for (let i = 0; i < 3; i += 1) await press(${JSON.stringify(step)}, 700);`,
+    6: (names) => { const [speed, run, pause] = lang === 'ja' ? names.slice(1) : [names[0], names[2], names[3]]; return `await press(${JSON.stringify(speed)}); const from = performance.now(); await press(${JSON.stringify(run)}, 0); while (!/^1[0-9] (?:分|min)/.test(now())) { if (performance.now() - from > 20000) throw new Error('10 分に着かない: ' + now()); await wait(20); } const took = (performance.now() - from) / 1000; await press(${JSON.stringify(pause)}, 900); window.took = took;`; },
+    7: (names) => { const [tab, doppler, moderator, apply] = names; return `await press(${JSON.stringify(tab)}); for (const name of ${JSON.stringify([doppler, moderator])}) { const l = [...document.querySelectorAll('label')].find((e) => e.textContent.trim().startsWith(name)); const i = l.control ?? document.getElementById(l.htmlFor); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '0'); i.dispatchEvent(new Event('input', { bubbles: true })); await wait(50); } await press(${JSON.stringify(apply)}, 600);`; },
+    8: ([next]) => `await press(${JSON.stringify(next)}, 1200); await press(${JSON.stringify(next)}, 1500);`,
+    9: ([compare]) => `await press(${JSON.stringify(compare)}, 900);`,
+  };
+  for (const [i, { action, names, result, numbers }] of steps.entries()) {
+    let state;
+    try { state = await act(`${go[i](names)} return { now: now(), story: story(), all: document.body.innerText, took: window.took };`); } catch (error) { bad += 1; console.log(`${lang} ${i + 1} ✗ ${error.message.split('\\n')[0]}`); break; }
+    const missing = numbers.filter((n) => !state.all.includes(n));
+    console.log(`\n${lang} ${i + 1}. ${action}\n   → ${state.now} ｜ ${state.story.slice(0, 330)}${i === 6 ? ` ｜ ${state.took.toFixed(1)} 秒かかった` : ''}\n   案内: ${result}${missing.length ? `\n   画面に無い数: ${missing.join('、')}` : ''}`);
+  }
+}
+if (page.errors.length > 0) { bad += 1; console.log(page.errors); }
+console.log(`\n通せなかった手順と、画面の間違い: ${bad}`); await page.close();

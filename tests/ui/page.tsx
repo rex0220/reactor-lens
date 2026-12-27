@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import type { SampleId } from '../../src/samples';
 import { App } from '../../src/ui/App';
@@ -49,3 +49,29 @@ export const figure = (): SVGSVGElement => screen.getByRole('img', { name: /^系
 export const parts = (name: string): Element[] => [...figure().querySelectorAll(`[data-part="${name}"]`)];
 /** 止まったわけ。読み上げで知らせるもの */
 export const reason = (): string => within(region('解説')).getByRole('status').textContent;
+
+/** 使い方の案内 */
+export const dialogOrNull = (): HTMLDialogElement | null => document.querySelector('dialog');
+export function dialog(): HTMLDialogElement {
+  const found = dialogOrNull();
+  if (found === null) throw new Error('案内が開いていません');
+  return found;
+}
+/** `?` を押す。クリックではボタンにフォーカスが移らないブラウザーと同じに、フォーカスは動かさない */
+export function openHelp(name = '使い方'): HTMLDialogElement {
+  press(name);
+  return dialog();
+}
+/** Esc。ブラウザーは cancel を出し、止められなければ閉じる */
+export function pressEscape(): void {
+  const element = dialog();
+  act(() => {
+    if (element.dispatchEvent(new Event('cancel', { cancelable: true }))) element.close();
+  });
+}
+/** 案内のほかの画面。自動で付く ID は、案内を開くと番号がずれるので、除く */
+export function background(): string {
+  const page = document.body.cloneNode(true) as HTMLElement;
+  page.querySelector('dialog')?.remove();
+  return page.innerHTML.replace(/_r_[0-9a-z]+_/g, 'id');
+}

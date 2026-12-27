@@ -1,4 +1,4 @@
-// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare / back] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ。back は、「前と後」を開いたまま、10 分の区間の途中へ戻る
+// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare / back] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ。run help は、使い方の案内を開いたまま測る。back は、「前と後」を開いたまま、10 分の区間の途中へ戻る
 import { launch } from './chrome.mjs';
 const part = process.argv[2];
 const page = await launch();
@@ -61,7 +61,9 @@ const rebuild = async () => {
 };
 if (part === 'run' || part === 'wave' || part === 'compare') for (const speed of part === 'compare' ? process.argv.slice(3) : ['1 倍', '10', '100', '1000']) {
   if (part === 'compare') await rebuild(); else await choose('rod-out-1');
-  await click(speed); await click('▶ Run'); await sleep(300);
+  await click(speed); await click('▶ Run');
+  if (part === 'run' && process.argv[3] === 'help') await page.run(`void (document.querySelector('dialog') ?? document.querySelector('header button[aria-haspopup=dialog]').click())`);
+  await sleep(300);
   const r = await page.run(`new Promise((ok) => { const gaps = []; let before = performance.now(); const start = before; const long = []; const o = new PerformanceObserver((l) => long.push(...l.getEntries().map((e) => e.duration))); o.observe({ entryTypes: ['longtask'] }); const f = (now) => { gaps.push(performance.now() - before); before = performance.now(); if (before - start < 8000) requestAnimationFrame(f); else { gaps.sort((a, b) => a - b); ok({ frames: gaps.length, median: gaps[gaps.length >> 1], p99: gaps[Math.floor(gaps.length * 0.99)], max: gaps.at(-1), long }); } }; requestAnimationFrame(f); })`);
   console.log(`${speed}: 8 秒で ${r.frames} 回、間隔の中央値 ${r.median.toFixed(1)} ms、99% ${r.p99.toFixed(1)}、最大 ${r.max.toFixed(1)}、50 ms を超えた仕事 ${r.long.length} 回 ${r.long.join(' ')}`, await history());
   await click('⏸ Pause'); if (part === 'compare') { await sleep(100); console.log(await page.run(`document.querySelector('.compare thead').innerText + ' ' + document.querySelectorAll('.compare tbody tr')[1].innerText`)); }
