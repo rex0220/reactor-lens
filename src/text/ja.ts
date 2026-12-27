@@ -1,6 +1,7 @@
 import type { RangeEnd, ScramReason, SectionLength } from '../engine';
 import type { Compared, Drive, Part, Pending, Place, Reason } from '../explain';
 import type { SampleId } from '../samples';
+import type { SettingKey } from '../share/experiment';
 import type { Figure, Span, Tab, Wave } from '../share/look';
 import type { DestinationWords, LegWords, ReliefWords } from './story';
 
@@ -27,8 +28,6 @@ export const ja = {
     'load-drop-1': '負荷を急に減らす',
     'pump-stop-1': 'ポンプが止まる',
   } satisfies Record<SampleId, string>,
-  /** まだ作っていない欄に出す文。Phase 1 の実装が終われば無くなる */
-  pending: 'この欄は、まだ作っていません。',
   /** 続けて書く文の間 */
   gap: '',
   controls: {
@@ -216,7 +215,20 @@ export const ja = {
     latest: 'いちばん新しい記録に着きました。',
     interrupted: '途中で止めました。',
   },
-  changes: { title: '標準と違う値' },
+  /** 組み替える値の名前と、入り切りの書き方 */
+  settings: {
+    names: { doppler: 'ドップラーの係数', moderator: '減速材の係数', decay: '崩壊熱', auto: '自動スクラムの始めの値' } satisfies Record<SettingKey, string>,
+    decay: { on: '有り', off: '無し' },
+  },
+  changes: {
+    title: '標準と違う値',
+    none: 'なし',
+    standard: (value: string) => `（標準 ${value}）`,
+    restore: '戻す',
+    restart: '戻して始めから',
+    /** 読み上げの名前。左は、ボタンの字 */
+    action: (label: string, name: string) => `${name}を${label}`,
+  },
   figures: {
     title: '大きく見る図',
     names: { plant: '系統図', reactivity: '反応度', wave: '波形' } satisfies Record<Figure, string>,
@@ -311,6 +323,46 @@ export const ja = {
     pressurizerWater: '加圧器の水',
     trips: (power: string, high: string, low: string, flow: string) => `自動スクラムの条件: 核分裂の出力が ${power} を超える。1 次系の圧力が ${high} を超えるか、${low} を下回る。流量が ${flow} を下回る。`,
     tripsOff: 'いまは、自動スクラムを切ってあります。',
+  },
+  rebuild: {
+    apply: 'この値で、始めからやり直す',
+    note: '押すまでは、何も変わりません。やり直すと、制御棒・負荷・ポンプは始めの値に戻ります。自動スクラムは、いまの入り切りを引き継ぎます。',
+    lesson: '係数を 0 にするか、崩壊熱を無しにすると、その働きが無いときの動きを見られます。',
+    range: (min: string, max: string) => `${min}〜${max}`,
+    wrong: (min: string, max: string) => `${min} から ${max} までの数にしてください`,
+    decay: '崩壊熱を出す',
+  },
+  compare: {
+    title: '比べ方',
+    names: { operation: '操作の前と、いま', rebuild: '組み替えの前と後' },
+    columns: { item: '値', before: '前', now: 'いま', after: '後', change: '差' },
+    /** 値の名前に、単位などを添える */
+    named: (name: string, note: string) => `${name}（${note}）`,
+    joint: '、',
+    quantities: {
+      power: '熱出力',
+      electric: '発電',
+      rods: '反応度: 制御棒',
+      doppler: '反応度: ドップラー',
+      moderator: '反応度: 減速材',
+      fuel: '燃料の平均の温度',
+      water: '1 次系の平均の温度',
+      pressure: '1 次系の圧力',
+      margin: '沸騰までの余裕',
+      flow: '1 次系の流量',
+    },
+    pick: 'この記録を「前」にする',
+    kinds: { picked: '「前」は、選んだ記録です。', scheduled: '「前」は、予定の操作が入る直前の記録です。', start: '「前」は、始まりの記録です。' },
+    noBefore: 'この履歴には、操作の前の記録がありません。「この記録を『前』にする」を押すと、いまの記録を「前」にして、その後と比べられます。',
+    noEarlier: '組み替えると、組み替える前の原子炉と、同じ時刻の値を並べます。組み替える前に、比べたい時刻まで動かしてください。',
+    lost: (time: string, limit: string) => `${time}より前の記録が残っていないので、比べられません。履歴に残るのは、新しい ${limit} 件までです。`,
+    unchanged: { name: '変えた値', value: 'なし' },
+    highest: '熱出力の最大',
+    since: (time: string) => `${time}から`,
+    scram: { name: 'スクラム', none: 'していない', at: (time: string, reason: string) => `${time}（${reason}）` },
+    end: { name: '計算の範囲の端', none: '届いていない' },
+    operated: '途中で操作を変えたので、条件が違います。',
+    short: (time: string) => `組み替える前は、${time}までしか動かしていないので、その時刻で比べています。`,
   },
   history: {
     none: '残っている記録に、できごとはありません。',

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { type Comparer, createComparer } from '../model/compare';
 import { createDrift, type Drift } from '../model/plant';
 import type { Player, Shown } from '../model/player';
 import { createTeller, type Teller } from '../model/teller';
@@ -17,20 +18,24 @@ export interface PlayerHandle {
   readonly player: Player;
   /** いま出す解説 */
   readonly teller: Teller;
+  /** 前と後の表。組み替える前の原子炉も、ここが持つ */
+  readonly comparer: Comparer;
   /** 流れの印のずれ */
   readonly drift: Drift;
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
-  /** 別の再生に替える。速さ・1 区間の長さ・できごとで止めるかは保つ */
-  readonly open: (next: Player) => void;
+  /** 別の再生に替える。速さ・1 区間の長さ・できごとで止めるかは保つ。`earlier` は、組み替える前の原子炉 */
+  readonly open: (next: Player, earlier?: Player | null) => void;
   /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
   readonly watch: (tell: () => void) => () => void;
 }
 
-const begin = (player: Player): Pick<PlayerHandle, 'player' | 'teller' | 'drift'> => ({ player, teller: createTeller(player), drift: createDrift(player) });
+type Playing = Pick<PlayerHandle, 'player' | 'teller' | 'comparer' | 'drift'>;
+const begin = (player: Player, earlier: Player | null): Playing => ({ player, teller: createTeller(player), comparer: createComparer(player, earlier), drift: createDrift(player) });
 
 export function usePlayer(first: () => Player): PlayerHandle {
-  const [{ player, teller, drift }, setPlaying] = useState(() => begin(first()));
+  const [playing, setPlaying] = useState(() => begin(first(), null));
+  const { player, teller, comparer, drift } = playing;
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
   /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
@@ -50,6 +55,7 @@ export function usePlayer(first: () => Player): PlayerHandle {
       before = Math.max(now, before);
       player.advance(gap, () => performance.now() < deadline);
       teller.advance(gap);
+      comparer.advance(gap);
       drift.advance(gap);
       for (const tell of watchers.current) tell();
       isBooked.current = player.isBusy;
@@ -60,25 +66,26 @@ export function usePlayer(first: () => Player): PlayerHandle {
       if (isBooked.current) requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-  }, [player, teller, drift]);
+  }, [player, teller, comparer, drift]);
 
   const act = useCallback<PlayerHandle['act']>(
     (change) => {
       change(player);
       teller.advance(0);
+      comparer.advance(0);
       for (const tell of watchers.current) tell();
       refresh();
       start();
     },
-    [player, teller, start],
+    [player, teller, comparer, start],
   );
 
   const open = useCallback(
-    (next: Player): void => {
+    (next: Player, earlier: Player | null = null): void => {
       next.setSpeed(player.speed);
       next.setLength(player.length);
       next.setStopsAtEvents(player.stopsAtEvents);
-      setPlaying(begin(next));
+      setPlaying(begin(next, earlier));
     },
     [player],
   );
@@ -106,7 +113,7 @@ export function usePlayer(first: () => Player): PlayerHandle {
     return () => calm.removeEventListener('change', apply);
   }, [act]);
 
-  return { player, teller, drift, act, open, watch };
+  return { ...playing, act, open, watch };
 }
 
 /** 図に見せる瞬間。変わるたびに、呼んだ部品だけを描き直す */

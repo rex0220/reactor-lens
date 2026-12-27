@@ -5,6 +5,7 @@ import { inspect, type Plant, type SectionLength, type SessionOptions } from '..
 import { SAMPLES } from '../../src/samples';
 import { FIRST_LOOK, type Look } from '../../src/share/look';
 import { TEXTS } from '../../src/text';
+import type { ExperimentHandle } from '../../src/ui/hooks/use-experiment';
 import { type PlayerHandle, usePlayer } from '../../src/ui/hooks/use-player';
 import { createPlayer, type Player } from '../../src/ui/model/player';
 import { ControlPanel } from '../../src/ui/panels/ControlPanel';
@@ -19,6 +20,9 @@ import { frame, setCalm } from './setup';
 // 画面の数と形を、再生の状態から、ここで別に求めた値と比べる。
 
 const text = TEXTS.ja;
+/** 組み替えは、ここでは使わない（rebuild.test.tsx で試す） */
+const UNUSED = (): void => undefined;
+const EXPERIMENT: ExperimentHandle = { sample: 'steady-1', drafts: {}, comparison: 'operation', write: UNUSED, compare: UNUSED, choose: UNUSED, rebuild: UNUSED };
 /** 部品を並べ、再生を外から動かせるようにする */
 function mount(plant: Plant, options: SessionOptions = {}, first: Partial<Look> = {}) {
   let handle!: PlayerHandle;
@@ -31,7 +35,7 @@ function mount(plant: Plant, options: SessionOptions = {}, first: Partial<Look> 
         <ControlPanel {...handle} text={text} />
         <FigurePanel handle={handle} look={look} onLook={see} text={text} />
         <MiniFigures handle={handle} look={look} text={text} />
-        <ValuesPanel handle={handle} tab={look.tab} onTab={(tab) => see({ tab })} text={text} />
+        <ValuesPanel handle={handle} experiment={EXPERIMENT} tab={look.tab} onTab={(tab) => see({ tab })} text={text} />
       </>
     );
   }
@@ -484,18 +488,5 @@ describe('履歴の欄と、「直前へ」（UI-08・UI-09）', () => {
     stage.run((p) => p.control({ scram: true }));
     press(names[0]!);
     expect([player.record.state.scram, player.record.position]).toEqual([null, player.latest - 1]);
-  });
-
-  it('組み替えと前と後の欄は、まだ作っていないと書く。欄を替えても、履歴は変わらない', () => {
-    const stage = mount(plantFor('steady-1'));
-    stage.step(1);
-    const { record } = stage.player;
-    for (const name of ['組み替え', '前と後']) {
-      press(name);
-      expect(region('詳しい値').textContent).toContain('この欄は、まだ作っていません。');
-    }
-    press('履歴');
-    expect(button('履歴').getAttribute('aria-pressed')).toBe('true');
-    expect(stage.player.record).toBe(record);
   });
 });

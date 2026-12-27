@@ -7,7 +7,9 @@ const TONES = {
 } as const;
 
 interface ButtonProps {
-  readonly onClick: () => void;
+  readonly onClick?: () => void;
+  /** 欄に書いた値を送るボタンか。欄で Enter を押しても働く。押せないときに送らないことは、受け取る側で確かめる */
+  readonly isSubmit?: boolean;
   /** 押せないか。`disabled` にすると、押したばかりのボタンからキーボードの位置が外れ、押せないわけも読めないので、`aria-disabled` にする */
   readonly disabled?: boolean;
   /** 目立たせる操作（Run とスクラム） */
@@ -20,11 +22,11 @@ interface ButtonProps {
 }
 
 /** 操作のボタン。形は Engine Lens にそろえる（UI-12）。 */
-export function Button({ onClick, disabled = false, tone = 'usual', note, className = '', ref, children }: ButtonProps) {
+export function Button({ onClick, isSubmit = false, disabled = false, tone = 'usual', note, className = '', ref, children }: ButtonProps) {
   return (
     <button
       ref={ref}
-      type="button"
+      type={isSubmit ? 'submit' : 'button'}
       onClick={disabled ? undefined : onClick}
       aria-disabled={disabled || undefined}
       title={note}

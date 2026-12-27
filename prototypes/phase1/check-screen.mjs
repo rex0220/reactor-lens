@@ -19,7 +19,9 @@ const probe = `(async () => {
     add('並びが落ち着かない', innerWidth + '');
   };
   const controls = () => [...one('.controls').querySelectorAll('button')];
-  const press = async (i) => { controls()[i].click(); do await drawn(); while (one('.controls button').textContent.startsWith('■')); await drawn(); };
+  // 計算が 0.3 秒より短ければ「止める」に替わらないので、履歴が 0.2 秒動かなくなるまで待つ。計算の途中に押したものは、効かない
+  const now = () => one('.controls button').textContent + one('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext');
+  const press = async (i) => { controls()[i].click(); for (let before = '', same = 0; same < 4 || before.startsWith('■'); ) { await new Promise((ok) => setTimeout(ok, 50)); same = now() === before ? same + 1 : 0; before = now(); } await drawn(); };
   const choose = async (id) => { const s = one('select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, id); s.dispatchEvent(new Event('change', { bubbles: true })); await drawn(); };
   const NEXT = 3; // 次のできごとまで
   const slide = async (min, max, step, value) => { const e = one('.controls input[min="' + min + '"][max="' + max + '"][step="' + step + '"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 400)); await drawn(); };
@@ -30,6 +32,16 @@ const probe = `(async () => {
     '負荷': async () => { await choose('load-drop-1'); await press(NEXT); await press(NEXT); },
     // 自動スクラムを切って負荷を 10% にすると、逃がし弁が何度も開く。印と履歴が増える
     '逃がし弁': async () => { await choose('steady-1'); [...document.querySelectorAll('.controls input[type=checkbox]')].at(-1).click(); await slide(0, 110, 1, 10); for (let i = 0; i < 6; i += 1) await press(NEXT); await slide(0, 100, 0.5, 60); await press(NEXT); },
+    // 動かしてから、3 つの値と自動スクラムを変えて組み替え、同じ時刻の表と、「標準と違う値」がいちばん多い所を見る
+    '組み替え': async () => {
+      await choose('rod-out-1'); await press(NEXT); await press(NEXT);
+      [...document.querySelectorAll('.controls input[type=checkbox]')].at(-1).click();
+      segments(['詳しい値', 'Details']).children[1].click(); await drawn();
+      for (const e of document.querySelectorAll('.fields input[type=text]')) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '-0.123456789'); e.dispatchEvent(new Event('input', { bubbles: true })); }
+      await drawn(); one('.fields input[type=checkbox]').click(); await drawn();
+      one('.values button[type=submit]').click(); await drawn(); await press(NEXT); await press(NEXT); await slide(0, 110, 1, 90); await slide(50, 110, 1, 95);
+      if (document.querySelectorAll('[data-change]').length < 6) add('標準と違う値が足りない', '');
+    },
   };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
   for (const [turn, [scene, go]] of Object.entries(SCENES).entries()) {
@@ -38,7 +50,7 @@ const probe = `(async () => {
     for (const lang of ['ja', 'en']) for (const fig of [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
       one('button[lang=' + lang + ']').click(); await drawn();
       segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3][turn]].click(); await drawn(); }
+      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1][turn]].click(); await drawn(); }
       segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
       const more = one('button[aria-expanded]');
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
@@ -48,6 +60,8 @@ const probe = `(async () => {
       const panels = [...document.querySelectorAll('header, .controls, .story, .figure, .minis > section, .meters-panel, .values, .changes')].filter((e) => box(e).width > 0);
       panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => { if (hit(box(a), box(b))) add('欄が重なる ' + a.className.slice(0, 40) + ' / ' + b.className.slice(0, 40), at); }));
       for (const e of panels) if (e.scrollWidth > e.clientWidth + 1) add('中身が横にはみ出す ' + e.className.slice(0, 40) + ' ' + (e.scrollWidth - e.clientWidth), at);
+      for (const e of document.querySelectorAll('.scroll-pane')) if (box(e).width > 0 && e.scrollWidth > e.clientWidth + 1) add('送る欄が横にはみ出す ' + e.className.slice(0, 40) + ' ' + (e.scrollWidth - e.clientWidth), at);
+      for (const e of document.querySelectorAll('.changes button, .values input, .values table')) if (box(e).width > 0 && box(e).right > innerWidth) add('組み替えの部品が窓の外', at + ' ' + e.textContent.slice(0, 20));
       for (const e of document.querySelectorAll('.controls button, .controls label, header button, header h1, .figure button, .values button')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > innerWidth)) add('操作の文字が切れる', at + ' ' + e.textContent);
       for (const e of document.querySelectorAll('.meters dt, .meters dd')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > box(one('.meters-panel')).right)) add('計測が切れる', at + ' ' + e.textContent);
       if (!big && innerWidth < 768 && (innerWidth >= 480 || innerHeight >= 544)) { const [a, b] = [box(one('.story')), box(one('.figure'))]; const d = Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top); if (d > innerHeight) add('解説と図が一度に入らない ' + Math.round(d - innerHeight), at); }

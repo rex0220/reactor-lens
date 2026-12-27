@@ -13,6 +13,8 @@ export function signed(value: number, n: number): string {
   if (!/[1-9]/.test(text)) return `±${text}`;
   return value > 0 ? `+${text}` : text;
 }
+/** 書いた桁の数字で引いた差（5.11）。`fixed` と同じく、いちばん近い桁へ丸めてから引く */
+export const subtract = (from: number, to: number, n: number): string => signed(Number(to.toFixed(n)) - Number(from.toFixed(n)), n);
 /** 割合を % で書く */
 export const percent = (share: number, n: number): string => `${fixed(share * 100, n)}%`;
 /** 操作の値。いらない小数は書かない。`0.17 * 100` のような端数は、出さない */
@@ -23,7 +25,8 @@ export function knobPercent(share: number): string {
 
 /** 熱と発電（W を受け取る） */
 export const megawatts = (watts: number): string => fixed(watts / 1e6, 0);
-export const celsius = (kelvins: number, n: number): string => `${fixed(kelvins - KELVIN_AT_ZERO, n)} ℃`;
+export const inCelsius = (kelvins: number): number => kelvins - KELVIN_AT_ZERO;
+export const celsius = (kelvins: number, n: number): string => `${fixed(inCelsius(kelvins), n)} ℃`;
 /** 温度の差。1 K の差は、1 ℃ の差 */
 export const difference = (kelvins: number, n: number): string => `${fixed(kelvins, n)} ℃`;
 export const pressure = (pascals: number): string => `${fixed(pascals / 1e6, 2)} MPa`;

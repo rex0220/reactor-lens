@@ -12,4 +12,5 @@ export const isLanguage = (value: unknown): value is Language => typeof value ==
 export const languageFor = (preferred: string): Language => (/^ja\b/i.test(preferred) ? 'ja' : 'en');
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
 export { type Around, changeText, eventText, stopText } from './events';
+export { COEFFICIENT_UNIT, differenceText, longestOf, rangeOf, readNumber, settingText, writeNumber } from './settings';
 export { tellStory, type ToldStory } from './story';

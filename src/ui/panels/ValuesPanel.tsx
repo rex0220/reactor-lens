@@ -2,11 +2,14 @@ import { inspect } from '../../engine';
 import { type Tab, TABS } from '../../share/look';
 import type { Text } from '../../text';
 import { celsius, clock, cubicMetres, megajoules, megawatts, percent, pressure } from '../../text/format';
+import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Player } from '../model/player';
 import { Segments } from './Button';
+import { ComparePanel } from './ComparePanel';
 import { HistoryPanel } from './HistoryPanel';
 import { Panel } from './Panel';
+import { RebuildPanel } from './RebuildPanel';
 
 type Row = readonly [name: string, value: string, note?: string];
 function Rows({ rows }: { readonly rows: readonly Row[] }) {
@@ -88,17 +91,19 @@ function Readings({ player: { plant, shown }, text: { values: t } }: ValuesProps
 
 interface ValuesPanelProps {
   readonly handle: PlayerHandle;
+  readonly experiment: ExperimentHandle;
   readonly tab: Tab;
   readonly onTab: (tab: Tab) => void;
   readonly text: Text;
 }
 
 /** 詳しい値の欄（UI-08・5.10）。 */
-export function ValuesPanel({ handle, tab, onTab, text }: ValuesPanelProps) {
+export function ValuesPanel({ handle, experiment, tab, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
   const draw = () => {
     if (tab === 'history') return <HistoryPanel {...handle} text={text} />;
-    if (tab !== 'values') return <p className="text-faint">{text.pending}</p>;
+    if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
+    if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
     return (
       <>
         <Balance {...handle} text={text} />

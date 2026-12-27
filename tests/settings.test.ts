@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import type { Controls } from '../src/engine';
+import { BUILD_RANGES, NUMBER_KEYS, type Settings, STANDARD, STANDARD_CONTROLS } from '../src/share/experiment';
+import { differenceText, longestOf, rangeOf, readNumber, settingText, TEXTS, writeNumber } from '../src/text';
+import { subtract } from '../src/text/format';
+import { randomNumbers } from './helpers';
+
+// 組み替える値の書き方と読み方（UI-10。設計書 5.11）
+
+describe('数の書き方と読み方（UI-10）', () => {
+  it('丸めず、指数の形にもせず、負の符号は「−」で書く', () => {
+    expect([-2.5, -20, 0, -0, -0.1, -1e-7, -12.345, -1.5e-10, 40, 0.25].map(writeNumber)).toEqual(['−2.5', '−20', '0', '0', '−0.1', '−0.0000001', '−12.345', '−0.00000000015', '40', '0.25']);
+  });
+  it('書いた文字を読み戻すと、ビットまで同じ値になる', () => {
+    const random = randomNumbers(5);
+    for (const key of NUMBER_KEYS) {
+      const { min } = BUILD_RANGES[key];
+      const values = [min, 0, ...Array.from({ length: 500 }, () => min * random()), ...Array.from({ length: 200 }, () => min * random() ** 30), ...Array.from({ length: 200 }, () => Math.round(min * random() * 100) / 100)];
+      for (const value of values) {
+        expect(readNumber(key, writeNumber(value))).toBe(value + 0);
+        expect(writeNumber(value).length).toBeLessThanOrEqual(longestOf(value));
+      }
+    }
+    expect([longestOf(-2.5), longestOf(-2.123456789012345)]).toEqual([12, 18]);
+  });
+  it('負の符号とみなす字と、全角の数字、書きかけの小数点を読む', () => {
+    for (const written of ['−2.5', '-2.5', '－2.5', 'ー２．５', ' −2.50 ', '-02.5']) expect(readNumber('doppler', written), written).toBe(-2.5);
+    expect(['0', '-0', '−0.0', '-3.', '-.5'].map((written) => readNumber('doppler', written))).toEqual([0, 0, 0, -3, -0.5]);
+    expect(Object.is(readNumber('doppler', '-0'), 0)).toBe(true);
+  });
+  it('数でないものと、範囲の外は読まない。符号を忘れても、黙って負の数にしない', () => {
+    for (const written of ['', '-', '−', '.', '-.', 'abc', '-2,5', '1e0', '-1e0', '--1', '-2.5.1', '- 2', '0x1', '①', '²', 'Infinity', 'NaN', '−2−', '2.5', '0.1', '-5.0001', '-40']) expect(readNumber('doppler', written), written).toBeNull();
+    expect([readNumber('doppler', '-5'), readNumber('moderator', '-40'), readNumber('moderator', '-40.1')]).toEqual([-5, -40, null]);
+  });
+  it('範囲は、定義の検査と同じ（DEF-07）', () => {
+    expect([rangeOf('doppler'), rangeOf('moderator')]).toEqual([['−5', '0'], ['−40', '0']]);
+  });
+});
+
+describe('標準と違う値の書き方（UI-10）', () => {
+  const { ja, en } = TEXTS;
+  const settings: Settings = { doppler: 0, moderator: -10.5, decay: false, auto: false };
+  const controls: Controls = { rod: 0.175, load: 0.9, pump: false, pumpSpeed: 0.5, autoScram: false };
+  it('組み替えた値', () => {
+    const list = (['doppler', 'moderator', 'decay', 'auto'] as const).map((key) => Object.values(differenceText({ kind: 'setting', key }, ja, settings, controls)));
+    expect(list).toEqual([
+      ['ドップラーの係数', '0 pcm/K', '−2.5 pcm/K'],
+      ['減速材の係数', '−10.5 pcm/K', '−20 pcm/K'],
+      ['崩壊熱', '無し', '有り'],
+      ['自動スクラムの始めの値', '切', '入'],
+    ]);
+    expect([settingText('decay', STANDARD, en), settingText('decay', settings, en), settingText('auto', STANDARD, en), settingText('auto', settings, en)]).toEqual([en.settings.decay.on, en.settings.decay.off, en.controls.on, en.controls.off]);
+  });
+  it('いまの操作の値', () => {
+    const list = (Object.keys(STANDARD_CONTROLS) as (keyof Controls)[]).map((key) => Object.values(differenceText({ kind: 'control', key }, ja, settings, controls)).join());
+    expect(list.sort()).toEqual(['ポンプ,切,入', 'ポンプの回転,50%,100%', '制御棒,17.5%,20%', '自動スクラム,切,入', '負荷,90%,100%'].sort());
+  });
+});
+
+describe('差（UI-11）', () => {
+  it('書いた桁の数字で引く', () => {
+    expect([subtract(100.04, 100.06, 1), subtract(100.06, 100.14, 1), subtract(100, 108.6, 1), subtract(108.6, 100, 1), subtract(-0.04, 0.04, 1), subtract(15.5, 15.514, 2), subtract(1000.4, 999.6, 0), subtract(-63.84, -10.04, 1)]).toEqual(['+0.1', '±0.0', '+8.6', '−8.6', '±0.0', '+0.01', '±0', '+53.8']);
+  });
+});

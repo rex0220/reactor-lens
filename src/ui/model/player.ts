@@ -1,5 +1,6 @@
 import { type Change, type Computation, createSession, type HistoryRecord, isMajor, type Plant, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
 import type { Digest } from '../../explain';
+import { type Before, createMemory } from './before';
 import { createDigests } from './digests';
 import { createNotes, type Landmark, type Note } from './landmarks';
 import { createLines, type Line, type Point, pointOf } from './line';
@@ -82,6 +83,10 @@ export interface Player {
   digestOf(record: HistoryRecord): Digest | null;
   /** 「直前へ」で移る記録の番号。無ければ null（UI-09） */
   before(kind: Landmark): number | null;
+  /** 「操作の前」とする記録（5.11）。無ければ null */
+  readonly baseline: Before | null;
+  /** 初めの手の操作の記録の番号。その記録が捨てられた後も覚えている。操作していなければ null */
+  readonly firstControl: number | null;
 
   run(): void;
   /** `Run` を、そこまでの記録で止める。計算の途中なら、途中の区間を捨てて終える */
@@ -98,6 +103,8 @@ export interface Player {
   adjust(key: KnobKey, value: number, isHeld: boolean): void;
   /** つまみを離した */
   release(): void;
+  /** いまの記録を「前」にする（5.11） */
+  pickBaseline(): void;
   reset(): void;
 
   /** 速さは、次の 1 件から効く。記録も、つまみの待ち時間も変えない */
@@ -138,6 +145,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
   const lines = createLines(plant);
   const digests = createDigests(plant, () => session.current);
   const notes = createNotes(session);
+  const memory = createMemory(session);
   const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
   let motion: Motion = 'still';
   let speed: Speed = 10;
@@ -206,6 +214,7 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       if (session.current !== before) {
         lines.attach(session.current, session.oldest);
         digests.attach(session.current, session.oldest);
+        memory.added();
       }
       if (end !== null) {
         drop();
@@ -283,7 +292,9 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     } else settle();
     stop = null;
     notes.forgetLater();
+    memory.forgetLater();
     session.control(change);
+    memory.added();
     forgetRod();
     if (motion === 'run' && isStop()) motion = 'still';
     look();
@@ -366,6 +377,12 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
     pointOf: (state) => pointOf(plant, state),
     digestOf: digests.of,
     before: notes.before,
+    get baseline() {
+      return memory.before;
+    },
+    get firstControl() {
+      return memory.firstControl;
+    },
 
     run() {
       if (begin()) motion = 'run';
@@ -399,12 +416,16 @@ export function createPlayer(plant: Plant, options: SessionOptions = {}): Player
       draft = { key, value, wait: isHeld ? null : KEY_SECONDS };
     },
     release: commit,
+    pickBaseline() {
+      if (begin()) memory.pick();
+    },
     reset() {
       draft = null;
       stop = null;
       settle();
       session.reset();
       notes.forgetLater();
+      memory.restart();
       look();
     },
 

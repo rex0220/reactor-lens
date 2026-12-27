@@ -1,4 +1,4 @@
-// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / run / wave / step] [波形の組] [横軸の番号]
+// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ
 import { launch } from './chrome.mjs';
 const part = process.argv[2];
 const page = await launch();
@@ -28,13 +28,43 @@ if (part === 'keys') {
   await focus('スクラム'); await key('Enter', 13, '\r'); console.log('スクラムの後の位置:', await focused());
   console.log('縁取り:', await page.run(`getComputedStyle(document.activeElement).outline`));
 }
+// 組み替えの欄と「標準と違う値」を、キーボードだけで使う
+if (part === 'form') {
+  const focused = () => page.run(`(() => { const e = document.activeElement; return e === document.body ? '（どこにも無い）' : e.getAttribute('aria-label') ?? e.closest('label')?.textContent ?? (e.id ? document.querySelector('label[for="' + e.id + '"]')?.textContent : null) ?? e.textContent; })()`);
+  const changes = () => page.run(`document.querySelector('.changes').textContent`);
+  /** `name` に着くまで Tab を押し、通った所を返す */
+  const tabTo = async (name) => { const seen = []; for (let i = 0; i < 60; i += 1) { await key('Tab', 9); const now = await focused(); seen.push(now); if (now === name) return seen; } throw new Error(`着かない: ${name}（${seen.join(' → ')}）`); };
+  const enter = async () => { await key('Enter', 13, '\r'); await sleep(500); };
+  await choose('rod-out-1'); await page.run('document.activeElement.blur()');
+  await tabTo('Step ▶'); await enter(); await enter();
+  await tabTo('組み替え'); await enter();
+  const [doppler, decay] = ['ドップラーの係数', '崩壊熱を出す'];
+  console.log('組み替えから先:', (await tabTo(doppler)).join(' → '));
+  // 欄に Tab で入ると、中の字がすべて選ばれるので、打てば置き換わる
+  for (const c of '-1.5') await key(c, 0, c);
+  console.log('書いた値:', await page.run('document.activeElement.value'), '/', await changes());
+  console.log('その先:', (await tabTo(decay)).join(' → ')); await key(' ', 32, ' '); await sleep(100);
+  await page.run(`document.querySelector('.fields input').focus()`); await enter();
+  console.log('Enter の後:', await changes(), '/', await history(), '/ いまの位置:', await focused());
+  await page.run('document.activeElement.blur()');
+  for (const name of ['崩壊熱を戻して始めから', 'ドップラーの係数を戻して始めから']) { await tabTo(name); await enter(); console.log(`${name}:`, await changes(), '/ いまの位置:', await focused()); }
+  await key('Tab', 9); console.log('次の Tab:', await focused());
+}
 // wave は、波形を大きくして、run と同じことをする
 if (part === 'wave') { await click('波形'); await click(process.argv[3] ?? '出力と反応度'); await page.run(`document.querySelector('[role=group][aria-label="横軸の長さ"]').children[${process.argv[4] ?? 0}].click()`); }
-if (part === 'run' || part === 'wave') for (const speed of ['1 倍', '10', '100', '1000']) {
-  await choose('rod-out-1'); await click(speed); await click('▶ Run'); await sleep(300);
+// 組み替える前を、10 分ずつ 4 時間動かしておく。同じ時刻の値は、区間の途中から計算し直すことになる
+const rebuild = async () => {
+  await choose('rod-out-1'); await click('10 分'); for (let i = 0; i < 24; i += 1) { await click('Step ▶'); await sleep(700); }
+  await click('組み替え'); await page.run(`(() => { const e = document.querySelector('.fields input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '-1'); e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(50);
+  await click('この値で、始めからやり直す'); await click('前と後'); await sleep(100);
+  console.log('比べ方:', await page.run(`document.querySelector('.values [aria-label="比べ方"] [aria-pressed=true]').textContent`));
+};
+if (part === 'run' || part === 'wave' || part === 'compare') for (const speed of part === 'compare' ? process.argv.slice(3) : ['1 倍', '10', '100', '1000']) {
+  if (part === 'compare') await rebuild(); else await choose('rod-out-1');
+  await click(speed); await click('▶ Run'); await sleep(300);
   const r = await page.run(`new Promise((ok) => { const gaps = []; let before = performance.now(); const start = before; const long = []; const o = new PerformanceObserver((l) => long.push(...l.getEntries().map((e) => e.duration))); o.observe({ entryTypes: ['longtask'] }); const f = (now) => { gaps.push(performance.now() - before); before = performance.now(); if (before - start < 8000) requestAnimationFrame(f); else { gaps.sort((a, b) => a - b); ok({ frames: gaps.length, median: gaps[gaps.length >> 1], p99: gaps[Math.floor(gaps.length * 0.99)], max: gaps.at(-1), long }); } }; requestAnimationFrame(f); })`);
-  console.log(`${speed}: 8 秒で ${r.frames} 回、間隔の中央値 ${r.median.toFixed(1)} ms、99% ${r.p99.toFixed(1)}、最大 ${r.max.toFixed(1)}、50 ms を超えた仕事 ${r.long.length} 回`, await history());
-  await click('⏸ Pause');
+  console.log(`${speed}: 8 秒で ${r.frames} 回、間隔の中央値 ${r.median.toFixed(1)} ms、99% ${r.p99.toFixed(1)}、最大 ${r.max.toFixed(1)}、50 ms を超えた仕事 ${r.long.length} 回 ${r.long.join(' ')}`, await history());
+  await click('⏸ Pause'); if (part === 'compare') { await sleep(100); console.log(await page.run(`document.querySelector('.compare thead').innerText + ' ' + document.querySelectorAll('.compare tbody tr')[1].innerText`)); }
 }
 if (part === 'step') {
   // 押してから記録が進むまでと、「止める」が出たか
