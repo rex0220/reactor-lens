@@ -1,10 +1,10 @@
 // 状態から読み出す値（設計書 3.7）。画面に出す数値は、ここで求める
-import { boilingPoint } from './constants';
+import { boilingPoint, scramShare } from './constants';
 import type { Plant } from './definition/compile';
 import { decayHeat, type ReactivityParts, thermalPower, totalReactivity } from './kinetics';
 import { waterVolume } from './pressurizer';
-import { boilingMargin, currentReactivity, type RangeEnd, rangeEnd, type State } from './state';
-import { coreRise, type HeatFlows, heatFlows } from './thermal';
+import { boilingMargin, currentReactivity, droppingFor, type RangeEnd, rangeEnd, type State } from './state';
+import { coreRise, type HeatFlows, heatFlows, liftForce, pumpHead } from './thermal';
 
 /** その瞬間の値。熱は W、温度は K、圧力は Pa、反応度は比 */
 export interface Readings extends HeatFlows {
@@ -31,13 +31,18 @@ export interface Readings extends HeatFlows {
   readonly pressurizerWater: number;
   /** 流量。定格を 1 とする */
   readonly flow: number;
+  /** 流れを動かす力（ポンプと、温まった水の浮く力）と、止める力（こすれ）。定格の流量を保つ力を 1 とする */
+  readonly forces: { readonly pump: number; readonly lift: number; readonly friction: number };
+  /** スクラムで落ちた棒の、入った反応度の割合（0〜1）。スクラムしていなければ `null` */
+  readonly dropped: number | null;
   /** 計算の範囲の端に届いているか */
   readonly end: RangeEnd | null;
 }
 
 export function inspect(plant: Plant, state: State): Readings {
   const { kinetics, rated } = plant;
-  const { neutron, decay, fuel, water, steamSide, pressure, flow } = state;
+  const { neutron, decay, fuel, water, steamSide, pressure, flow, controls } = state;
+  const dropping = droppingFor(plant, state);
   const flows = heatFlows(plant, state, state.load);
   const parts = currentReactivity(plant, state);
   const half = coreRise(plant, flows.fuelToWater, flow) / 2;
@@ -58,6 +63,8 @@ export function inspect(plant: Plant, state: State): Readings {
     pressure,
     pressurizerWater: waterVolume(plant, water),
     flow,
+    forces: Object.freeze({ pump: pumpHead(plant, controls.pump, controls.pumpSpeed), lift: liftForce(plant, flows.fuelToWater, flow), friction: flow * flow }),
+    dropped: dropping === null ? null : scramShare(dropping),
     end: rangeEnd(plant, state),
   });
 }

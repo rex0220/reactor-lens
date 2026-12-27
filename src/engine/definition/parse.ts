@@ -26,7 +26,8 @@ type NumberKeys<T> = { [K in keyof T]-?: T[K] extends number ? K : never }[keyof
 type Ranges<T> = Readonly<Record<NumberKeys<T>, Range>>;
 
 // 範囲の端は、十進の数で書く。`36 × 1.2` のように計算すると、丸め誤差で、端の値そのものが外れる
-const CORE: Ranges<PlantDefinition['core']> = {
+/** 炉心の値の範囲。画面で組み替えられるのは、`doppler` と `moderator`（pcm/K） */
+export const CORE_RANGES: Ranges<PlantDefinition['core']> = {
   power: only(3000),
   fuelTemperature: between(581.6, 718.4),
   fuelHeatCapacity: between(28.8, 43.2),
@@ -152,7 +153,7 @@ export function parsePlant(input: unknown): ParseResult {
   for (const key of FUTURE) if (Object.hasOwn(top, key)) report(key, 'この項目は、まだ計算できません。', 'unsupported');
   const name = read(top, '', 'name', isName, `1〜${MAX_NAME} 文字の文字列`);
   const groups = {
-    core: readGroup('core', CORE, ['decayHeat']),
+    core: readGroup('core', CORE_RANGES, ['decayHeat']),
     rods: readGroup('rods', RODS),
     primary: readGroup('primary', PRIMARY),
     pressurizer: readGroup('pressurizer', PRESSURIZER),

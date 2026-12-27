@@ -37,9 +37,13 @@ export function heatFlows({ heat, rated, secondary }: Plant, { fuel, water, stea
 /** ポンプが水を押す力。定格の流量を保つ力を 1 とし、浮く力の分を除く。止めたら 0 */
 export const pumpHead = ({ flow }: Plant, running: boolean, speed: number): number => (running ? speed * speed * (1 - flow.buoyancy) : 0);
 
+/** 温まった水が浮く力。`fuelToWater` は、燃料から水へ伝わる熱（W） */
+export const liftForce = ({ flow, rated }: Plant, fuelToWater: number, speed: number): number => (flow.buoyancy * (fuelToWater / rated.power)) / speed;
+
 /** 温度と流量の、1 秒あたりの変化。`power` は熱出力（W）、`head` はポンプの力、`flows` は `at` での熱 */
-export function thermalRates({ heat, rated, flow }: Plant, at: Thermal, flows: HeatFlows, power: number, head: number): Thermal {
-  const lift = (flow.buoyancy * (flows.fuelToWater / rated.power)) / at.flow;
+export function thermalRates(plant: Plant, at: Thermal, flows: HeatFlows, power: number, head: number): Thermal {
+  const { heat, flow } = plant;
+  const lift = liftForce(plant, flows.fuelToWater, at.flow);
   return {
     fuel: (power - flows.fuelToWater) / heat.fuelCapacity,
     water: (flows.fuelToWater - flows.waterToSteam) / heat.waterCapacity,

@@ -16,7 +16,7 @@ export type PlantEvent =
   | { readonly kind: 'scram'; readonly tick: number; readonly reason: ScramReason }
   | { readonly kind: 'range-end'; readonly tick: number; readonly reason: RangeEnd };
 
-/** 計算できない理由（ENG-07）。中性子の式が解けないか、温度・流量・圧力が有限の値でない */
+/** 計算できない理由（ENG-07）。中性子の式が解けないか、温度・流量・圧力が有限でない。流量と圧力は、0 以下も含む（設計書 5.3 の 3） */
 export type Failure = 'neutron' | 'not-finite';
 
 /** 刻みの間に出入りした熱（J） */
@@ -71,7 +71,7 @@ export function advanceTick(plant: Plant, state: State): TickResult | Failure {
   const flows = heatFlows(plant, middle, toward(state.load, loadGoal, loadReach / 2));
   const { fuel, water, steamSide, flow } = moveThermal(state, thermalRates(plant, middle, flows, fissionPower + decayPower, head), tickSeconds);
   const { pressure, boilingPressure, reliefOpen, switchedAt } = advancePressure(plant, state, state.water, water, controls.pump);
-  if (!Number.isFinite(fuel + water + steamSide + flow + pressure)) return 'not-finite';
+  if (!(Number.isFinite(fuel + water + steamSide + flow + pressure) && flow > 0 && pressure > 0)) return 'not-finite';
 
   // スクラムの条件。越えた時刻に、動いていた棒を止め、そこから全部の棒が落ち始める
   const trip = controls.autoScram && !scram ? firstTrip(plant, state, { neutron: neutrons.neutron, pressure, flow }) : null;

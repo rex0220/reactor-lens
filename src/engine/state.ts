@@ -72,8 +72,11 @@ export function applyChange(state: State, { scram, rod, ...others }: Change): St
   return { ...state, scram: state.scram ?? (scram ? { reason: 'manual', tick: state.tick } : null), controls: { ...state.controls, ...others, ...moved } };
 }
 
+/** スクラムで棒が落ち始めてからの秒数。スクラムしていなければ `null` */
+export const droppingFor = ({ tickSeconds }: Plant, { scram, tick }: State): number | null => scram && (tick - scram.tick) * tickSeconds;
+
 /** いまの反応度の内訳（PHY-01） */
-export const currentReactivity = (plant: Plant, { rod, scram, tick, fuel, water }: State): ReactivityParts => reactivityParts(plant, rod, scram && (tick - scram.tick) * plant.tickSeconds, fuel, water);
+export const currentReactivity = (plant: Plant, state: State): ReactivityParts => reactivityParts(plant, state.rod, droppingFor(plant, state), state.fuel, state.water);
 
 /** 沸騰までの余裕（K）。圧力から求めた沸点と、炉心の出口の温度の差 */
 export const boilingMargin = (plant: Plant, state: State): number =>

@@ -242,6 +242,19 @@ describe('計算できないとき（ENG-07、AD-03）', () => {
     expect(advance(plant, { ...start, pressure: Number.NaN }, 1)).toEqual({ kind: 'cannot-compute', reason: 'not-finite' });
     expect(start).toEqual(initialState(plant));
   });
+
+  it('流量か圧力が 0 以下になる刻みも、計算できないとする（設計書 5.3 の 3、AD-27）', () => {
+    // 燃料が水より冷たければ、浮く力は逆向き。流量がごく小さいと、1 刻みで 0 を越える
+    const reversed = (flow: number) => advanceTick(plant, { ...control(start, { pump: false }), flow, fuel: start.water - 40 });
+    const slow = reversed(1e-4);
+    expect(typeof slow === 'object' && slow.state.flow).toBeGreaterThan(0);
+    expect(reversed(5e-5)).toBe('not-finite');
+    // 2 次側が冷えて 1 次系が縮むと、圧力が下がる
+    const shrinking = (pressure: number) => advanceTick(plant, { ...start, pressure, boilingPressure: pressure, steamSide: start.steamSide - 20 });
+    const low = shrinking(1e4);
+    expect(typeof low === 'object' && low.state.pressure).toBeGreaterThan(0);
+    expect(shrinking(1e3)).toBe('not-finite');
+  });
 });
 
 describe('初めの状態の検査（DEF-04、設計書 3.2）', () => {

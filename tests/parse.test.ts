@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parsePlant } from '../src/engine';
+import { CONTROL_RANGES, CORE_RANGES, parsePlant } from '../src/engine';
 import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, standard, TWELVE } from './helpers';
 
 const broken = (...changes: ((json: Json) => void)[]): string[] => problems(changed((json) => changes.forEach((change) => change(json))));
@@ -122,6 +122,11 @@ describe('値の範囲（DEF-07、P9）', () => {
     for (const value of [min - 1e-9, max + 1e-9, String(min), null, true, Number.NaN, JSON.parse('1e400')]) {
       expect(broken(put(path, value)), String(value)).toEqual([`error ${path}`]);
     }
+  });
+
+  it('画面の操作と組み替えに出す範囲は、検査に使う範囲と同じ（STP-07・UI-10）', () => {
+    const { doppler, moderator } = CORE_RANGES;
+    expect({ doppler, moderator, ...CONTROL_RANGES }).toEqual({ doppler: { min: -5, max: 0 }, moderator: { min: -40, max: 0 }, rod: { min: 0, max: 100 }, load: { min: 0, max: 110 }, pumpSpeed: { min: 50, max: 110 } });
   });
 
   it('標準の 0.8 倍と 1.2 倍が、範囲に入る（TST-03 の 12 個）', () => {

@@ -62,6 +62,35 @@ describe('読み出す値（設計書 3.7）', () => {
     expect(after.electric).toBe(0);
   });
 
+  it('流れを動かす力から、止める力を引くと、流量の変化の速さになる（PHY-09・UI-05・UI-08）', () => {
+    const rated = plantOf(standard());
+    const { forces } = inspect(rated, initialState(rated));
+    expect(forces.pump).toBeCloseTo(0.989, 12);
+    expect(forces.lift).toBeCloseTo(0.011, 12);
+    expect(forces.friction).toBe(1);
+
+    const plant = after10({ pump: false });
+    for (const seconds of [11, 30, 90, 400]) {
+      const [before, now, after] = [seconds - 0.1, seconds, seconds + 0.1].map((time) => stateAt(plant, time)) as [State, State, State];
+      const { pump, lift, friction } = inspect(plant, now).forces;
+      expect(pump).toBe(0);
+      expect((lift - friction) / 10 / ((after.flow - before.flow) / 0.2)).toBeCloseTo(1, 2); // 惰性で回る時間は 10 秒
+    }
+  });
+
+  it('落ちた棒の割合は、スクラムしていなければ無く、0 から 1 へ増える（PHY-10・UI-03・UI-05）', () => {
+    const plant = after10({ scram: true });
+    const at = (seconds: number) => inspect(plant, stateAt(plant, seconds));
+    expect(at(10).dropped).toBeNull();
+    const shares = [10.5, 11, 12, 14].map((seconds) => at(seconds).dropped as number);
+    expect(shares).toEqual([...shares].sort((a, b) => a - b));
+    expect(shares[0]).toBeGreaterThan(0);
+    expect(shares.at(-1)).toBe(1);
+    // 入った反応度は、いまの棒の位置のぶんと、この割合のぶん
+    const [before, after] = [at(10), at(11)];
+    expect((after.reactivity.rods - before.reactivity.rods) * 1e5).toBeCloseTo(-4526 * (after.dropped as number), 6);
+  });
+
   it('合計は、内訳の足し算。余裕は、沸点と出口の温度の差（PHY-01・PHY-11）', () => {
     const plant = after10({ load: 50 });
     const values = inspect(plant, stateAt(plant, 40));

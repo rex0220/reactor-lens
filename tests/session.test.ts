@@ -85,7 +85,7 @@ describe('履歴（STP-01〜STP-10、AD-18）', () => {
     const random = (): number => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
     const plant = quick([{ at: 1.5, set: { load: 95 } }, { at: 2, set: { rod: 25, pumpSpeed: 100 } }, { at: 600, set: { rod: 21, load: 100 } }, { at: 3600, set: { scram: true } }, { at: 4000, set: { rod: 0, load: 50 } }], 10);
-    const session = createSession(plant, limit);
+    const session = createSession(plant, { limit });
     const plain = new PlainHistory(plant, limit);
     const seen = new Set<string>();
     for (let i = 0; i < 600; i += 1) {
@@ -138,7 +138,7 @@ describe('履歴（STP-01〜STP-10、AD-18）', () => {
   });
 
   it('残っていない位置は読めない。上限は 1 以上の整数', () => {
-    const session = createSession(quick([]), 3);
+    const session = createSession(quick([]), { limit: 3 });
     for (let i = 0; i < 5; i += 1) session.step(0.1);
     expect(range(session)).toEqual([3, 5, 5]);
     for (const position of [2, 6, 3.5, Number.NaN, -1]) {
@@ -146,13 +146,13 @@ describe('履歴（STP-01〜STP-10、AD-18）', () => {
       expect(() => session.record(position)).toThrow(RangeError);
     }
     expect(session.current.position).toBe(5);
-    for (const limit of [0, -1, 1.5, Number.NaN]) expect(() => createSession(quick([]), limit)).toThrow(RangeError);
+    for (const limit of [0, -1, 1.5, Number.NaN]) expect(() => createSession(quick([]), { limit })).toThrow(RangeError);
     expect(DEFAULT_HISTORY_LIMIT).toBe(20_000);
   });
 
   it('いちばん古い記録は「始まり」とみなし、できごとも収支も持たない。番号は振り直さない（STP-06）', () => {
     const plant = quick([{ at: 1, set: { pump: false } }]);
-    const [all, few] = [createSession(plant), createSession(plant, 4)];
+    const [all, few] = [createSession(plant), createSession(plant, { limit: 4 })];
     for (let i = 0; i < 40; i += 1) {
       all.step(0.1);
       few.step(0.1);
@@ -164,7 +164,7 @@ describe('履歴（STP-01〜STP-10、AD-18）', () => {
   });
 
   it('Reset は、定義の初めの状態からやり直す（STP-10）', () => {
-    const session = createSession(quick([]), 3);
+    const session = createSession(quick([]), { limit: 3 });
     for (let i = 0; i < 9; i += 1) session.step(1);
     session.control({ rod: 0.1 });
     session.reset();
@@ -327,13 +327,13 @@ describe('次のできごとまで（STP-03、AD-16）', () => {
   });
 
   it.each([1, 2, 3])('上限 %d 件でも、いま起きたことを見落とさない', (limit) => {
-    const session = createSession(quick([{ at: 10, set: { pump: false } }]), limit);
+    const session = createSession(quick([{ at: 10, set: { pump: false } }]), { limit });
     expect([1, 2, 3].map(() => session.nextEvent().kind)).toEqual(['scheduled', 'event', 'mark']);
     expect(session.latest - session.oldest).toBe(limit - 1);
   });
 
   it.each([1, 2, 3, 100])('上限 %d 件: 途中で計算できなくなっても、済んだ区間は残す（ENG-07）', (limit) => {
-    const session = createSession(broken(quick([]), 1500), limit);
+    const session = createSession(broken(quick([]), 1500), { limit });
     expect([session.nextEvent().kind, at(session)]).toEqual(['scheduled', 1500]);
     const before = snapshot(session);
     for (const attempt of [() => session.step(1), () => session.nextEvent()]) expect(attempt()).toMatchObject({ kind: 'cannot-compute' });
@@ -344,7 +344,7 @@ describe('次のできごとまで（STP-03、AD-16）', () => {
 
 describe('途中で止める（ENG-08）', () => {
   it.each([1, 2, 3])('上限 %d 件でも、止めた後は、新しい区間を始めず、済んだ区間は残る', (limit) => {
-    const session = createSession(quick([]), limit);
+    const session = createSession(quick([]), { limit });
     const search = session.startNextEvent();
     expect([search.next(), search.next()]).toEqual([null, null]);
     search.interrupt();
@@ -386,7 +386,7 @@ describe('途中で止める（ENG-08）', () => {
     ['Reset', (session: Session) => session.reset()],
   ])('途中で %s をしたら、続きを計算しない', (_, act) => {
     for (const limit of [1, 100]) {
-      const session = createSession(quick([]), limit);
+      const session = createSession(quick([]), { limit });
       const search = session.startNextEvent();
       search.next();
       const { position } = session.current;
@@ -426,7 +426,7 @@ describe('途中で止める（ENG-08）', () => {
   });
 
   it.each([1, 2, 4, 100])('上限 %d 件: 3 つの探索とでたらめな操作を混ぜても、履歴が動いた後の探索だけが止まる', (limit) => {
-    const session = createSession(quick([{ at: 900, set: { load: 95 } }, { at: 4000, set: { pump: false } }], 10), limit);
+    const session = createSession(quick([{ at: 900, set: { load: 95 } }, { at: 4000, set: { pump: false } }], 10), { limit });
     const random = randomNumbers(limit);
     const pick = (count: number): number => Math.floor(random() * count);
     /** 探索と、最後に進めてから履歴が動いたか。`stop` は、止まった後の答え */
