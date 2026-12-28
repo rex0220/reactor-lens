@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { SampleId } from '../../samples';
 import { type BuildKey, type BuildSettings, type NumberKey, plantOf, settingsOf } from '../../share/experiment';
-import type { Look } from '../../share/look';
+import { FIRST_LOOK, type Look, wavesOf } from '../../share/look';
 import { hasMoved } from '../model/compare';
 import { type Notice, type Opened, openStart, openText, textOf } from '../model/opened';
 import { createPlayer, type Player } from '../model/player';
@@ -81,8 +81,11 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const compare: ExperimentHandle['compare'] = (comparison) => change({ comparison });
   const see: ExperimentHandle['see'] = (changes) => setExperiment((now) => ({ ...now, look: { ...now.look, ...changes } }));
   const choose: ExperimentHandle['choose'] = (next) => {
-    change({ sample: next, drafts: {}, comparison: 'operation' });
-    restart(createPlayer(plantOf(next)), null);
+    const plant = plantOf(next);
+    // 「キセノン」の波形は、計算する実験だけで選べる
+    const wave = wavesOf(plant).includes(look.wave) ? look.wave : FIRST_LOOK.wave;
+    change({ sample: next, drafts: {}, comparison: 'operation', look: { ...look, wave } });
+    restart(createPlayer(plant), null);
   };
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {
     const { player, comparer } = handle;

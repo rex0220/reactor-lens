@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, type PlantEvent, type RangeEnd, type ScramReason, type Stop } from '../src/engine';
+import { SAMPLES } from '../src/samples';
 import { type Around, changeText, eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
-import { celsius, clock, difference, fixed, knobPercent, megajoules, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';
+import { barPcm, celsius, clock, concentration, difference, fixed, knobPercent, megajoules, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';
 import { plantOf, standard } from './helpers';
 
 // 数値の書き方と、できごとの文（UI-05・07、GEN-04。設計書 5.9・5.10）
@@ -22,6 +23,11 @@ describe('数値の書き方（UI-07）', () => {
 
   it('操作の値は、いらない小数を書かない', () => {
     expect([0.17, 0.175, 1, 1.1, 0, 0.29, 0.1234, 0.07 * 1.1].map(knobPercent)).toEqual(['17%', '17.5%', '100%', '110%', '0%', '29%', '12.34%', '7.7%']);
+  });
+
+  it('ホウ素の濃度は小数 1 桁までで、整数なら整数で書く。反応度の図の数は、10,000 pcm 以上なら小数を書かない（P39）', () => {
+    expect([10, 799.96, 799.94, 1500, 800.04, 1.5].map(concentration)).toEqual(['10', '800', '799.9', '1,500', '800', '1.5']);
+    expect([-0.0999994, 0.0999996, -0.1, -0.1592406, 0.0008, 0].map(barPcm)).toEqual(['−9,999.9', '+10,000', '−10,000', '−15,924', '+80.0', '±0.0']);
   });
 });
 
@@ -129,9 +135,13 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
       { kind: 'cannot-compute', reason: 'not-finite' },
     ];
     for (const text of [TEXTS.ja, TEXTS.en]) {
-      const written = stops.map((stop) => stopText(stop, text));
+      const written = stops.map((stop) => stopText(stop, text, { slow: null }));
       expect(written[0]).toBeNull();
       expect(new Set(written).size).toBe(stops.length);
+      // 計算する実験では、目盛りの間隔だけが違う（P31）
+      const slow = stops.map((stop) => stopText(stop, text, plantOf(SAMPLES['xenon-pit-1'])));
+      expect(slow.filter((each, i) => each !== written[i])).toEqual([text.stops.slowMark]);
+      expect([written[2], slow[2]].map((each) => each!.includes('24'))).toEqual([false, true]);
       const reasons = (['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] satisfies ScramReason[]).map((reason) => eventText({ kind: 'scram', tick: 0, reason }, text));
       expect(new Set(reasons).size).toBe(5);
     }

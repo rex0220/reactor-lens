@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, createSession, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
+import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
 import type { SampleId } from '../src/samples';
-import { createLines, pointOf, type Point, QUANTITIES, TOLERANCE } from '../src/ui/model/line';
+import { createLines, pointOf, type Point, QUANTITIES, type Quantity, SLOW_QUANTITIES, TOLERANCE, valueAt } from '../src/ui/model/line';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { SAMPLES } from '../src/samples';
-import { plantOf, randomNumbers } from './helpers';
+import { FAST_SAMPLE_IDS, plantOf, randomNumbers, SLOW_SAMPLE_IDS } from './helpers';
 
 // 波形に残す点（UI-06、AD-25。設計書 5.8）。残した点を結んだ線を、0.1 秒ごとの状態を取り直した値と比べる。
 
@@ -23,40 +23,46 @@ function step(player: Player, length: SectionLength): void {
   settle(player);
 }
 const sampleOf = (id: SampleId): Plant => plantOf(SAMPLES[id]);
-const PLANTS = (['steady-1', 'rod-out-1', 'load-drop-1', 'pump-stop-1'] as const).map((id) => [id, sampleOf(id)] as const);
+const PLANTS = FAST_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
+const SLOW_PLANTS = SLOW_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
+/** その原子炉の点に残す値 */
+const keysOf = ({ slow }: Plant): readonly Quantity[] => (slow === null ? QUANTITIES : [...QUANTITIES, ...SLOW_QUANTITIES]);
 
 /** 画面に出す値を、`inspect()` から、別の書き方で求める */
-function valuesOf(plant: Plant, state: State): Readonly<Record<(typeof QUANTITIES)[number], number>> {
+function valuesOf(plant: Plant, state: State): Point {
   const r = inspect(plant, state);
-  return { power: r.power / 3e9, neutron: state.neutron, electric: r.electric / 1e9, reactivity: r.reactivity.rods + r.reactivity.doppler + r.reactivity.moderator, fuel: state.fuel, water: state.water, pressure: state.pressure };
+  const { rods, doppler, moderator, xenon, boron } = r.reactivity;
+  const usual = { tick: state.tick, power: r.power / 3e9, neutron: state.neutron, electric: r.electric / 1e9, reactivity: rods + doppler + moderator + xenon + boron, fuel: state.fuel, water: state.water, pressure: state.pressure };
+  return state.slow === null ? usual : { ...usual, iodine: state.slow.iodine, xenon: state.slow.xenon, rodsOut: r.rodsOut };
 }
 /** `from` から `to` までの、0.1 秒ごとと終わりの状態 */
 function statesOf(plant: Plant, from: State, to: State): State[] {
   const states: State[] = [];
-  const run = startSection(plant, from, 600, { onState: (state) => void states.push(state) });
+  const run = startSection(plant, from, 3600, { onState: (state) => void states.push(state) });
   while ((states.at(-1)?.tick ?? 0) < to.tick) if (run.next(20) !== null) break;
   // 区間の終わりが 0.1 秒の目盛りの間なら（できごと）、エンジンも、そこで終わっている
   return states.filter(({ tick }) => tick <= to.tick);
 }
 /** 2 つの点を結ぶ直線の、時刻 `tick` での値 */
-const on = (a: Point, b: Point, tick: number, key: (typeof QUANTITIES)[number]): number => (b.tick === tick ? b[key] : a[key] + ((b[key] - a[key]) * (tick - a.tick)) / (b.tick - a.tick));
+const on = (a: Point, b: Point, tick: number, key: Quantity): number => (b.tick === tick ? valueAt(b, key) : valueAt(a, key) + ((valueAt(b, key) - valueAt(a, key)) * (tick - a.tick)) / (b.tick - a.tick));
 /** 記録 1 件の線を、すべて調べる。最大の大きさも返す */
 function check(player: Player, position: number): void {
   const { plant } = player;
   const [before, record] = [player.recordAt(position - 1), player.recordAt(position)];
   const { points, reach } = player.lineOf(record);
   const line = [pointOf(plant, before.state), ...points];
-  expect(points.at(-1)).toEqual({ tick: record.state.tick, ...valuesOf(plant, record.state) });
+  expect(points.at(-1)).toEqual(valuesOf(plant, record.state));
   for (let i = 1; i < line.length; i += 1) expect(line[i]!.tick).toBeGreaterThanOrEqual(line[i - 1]!.tick);
   if (record.cause.kind !== 'section') return void expect(points).toHaveLength(1);
   let [most, after] = [0, 0];
   for (const state of statesOf(plant, before.state, record.state)) {
     const values = valuesOf(plant, state);
-    const { rods, doppler, moderator, total } = inspect(plant, state).reactivity;
-    most = Math.max(most, ...[rods, doppler, moderator, total].map(Math.abs));
+    const { reactivity, rodsOut } = inspect(plant, state);
+    // 「全部抜くと」の棒は、計算する原子炉の図だけにある
+    most = Math.max(most, ...[...Object.values(reactivity), ...(plant.slow ? [rodsOut] : [])].map(Math.abs));
     while (line[after]!.tick < state.tick) after += 1;
-    for (const key of QUANTITIES) {
-      const gap = Math.abs(on(line[Math.max(after - 1, 0)]!, line[after]!, state.tick, key) - values[key]);
+    for (const key of keysOf(plant)) {
+      const gap = Math.abs(on(line[Math.max(after - 1, 0)]!, line[after]!, state.tick, key) - valueAt(values, key));
       // 許すずれの 100 万分の 1 は、足し引きの丸めのぶん
       if (gap > TOLERANCE[key] * 1.000001) throw new Error(`記録 ${position} の ${key} が、刻み ${state.tick} で ${gap} ずれています`);
     }
@@ -66,22 +72,27 @@ function check(player: Player, position: number): void {
 
 describe('波形に残す点（UI-06、AD-25）', () => {
   it('許すずれは、設計書 5.8 の表のとおり（1C-07）', () => {
-    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa。中は、比と SI 単位
-    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000 });
+    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）。中は、比と SI 単位
+    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6 });
   });
 
-  it.each(PLANTS)('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {
+  it.each([...PLANTS, ...SLOW_PLANTS])('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {
     const player = createPlayer(plant);
     for (const length of [1, 60, 0.1, 1, 60, 600, 600] as const) step(player, length);
     for (let position = 1; position <= player.latest; position += 1) check(player, position);
   });
 
-  it('でたらめな操作と区間の長さでも、離れない。過去位置で操作した後の記録も、自分の線を持つ（1A-07）', () => {
-    for (let seed = 1; seed <= 8; seed += 1) {
+  it('ヨウ素・キセノン・棒を全部抜いたときの反応度は、計算する原子炉の点だけが持つ（6.8）', () => {
+    for (const [, plant] of PLANTS) expect(Object.keys(pointOf(plant, initialState(plant)))).toEqual(['tick', ...QUANTITIES]);
+    for (const [, plant] of SLOW_PLANTS) expect(Object.keys(pointOf(plant, initialState(plant)))).toEqual(['tick', ...QUANTITIES, ...SLOW_QUANTITIES]);
+  });
+
+  it.each([['計算しない', PLANTS, 8], ['キセノンとホウ素を計算する', SLOW_PLANTS, 4]] as const)('%s実験の、でたらめな操作と区間の長さでも、離れない。過去位置で操作した後の記録も、自分の線を持つ（1A-07）', (_, plants, seeds) => {
+    for (let seed = 1; seed <= seeds; seed += 1) {
       const random = randomNumbers(seed);
-      const player = createPlayer(PLANTS[seed % 4]![1]);
+      const player = createPlayer(plants[seed % plants.length]![1]);
       const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
-      const changes: readonly (() => Change)[] = [() => ({ rod: random() * 0.5 }), () => ({ load: random() * 1.1 }), () => ({ pump: random() < 0.7 }), () => ({ autoScram: random() < 0.5 })];
+      const changes: readonly (() => Change)[] = [() => ({ rod: random() * 0.5 }), () => ({ load: random() * 1.1 }), () => ({ pump: random() < 0.7 }), () => ({ autoScram: random() < 0.5 }), ...(player.plant.slow ? [() => ({ boron: 1 + random() * 1999 })] : [])];
       for (let move = 0; move < 14; move += 1) {
         if (random() < 0.3) player.seek(Math.floor(random() * (player.latest + 1)));
         if (random() < 0.4) player.control(pick(changes)());
@@ -181,7 +192,7 @@ describe('いちばん古い記録の線（1B-07・1RA-04）', () => {
   const single = (player: Player, record: HistoryRecord): void => {
     const { points, reach } = player.lineOf(record);
     const { rods, doppler, moderator, total } = inspect(player.plant, record.state).reactivity;
-    expect(points).toEqual([{ tick: record.state.tick, ...valuesOf(player.plant, record.state) }]);
+    expect(points).toEqual([valuesOf(player.plant, record.state)]);
     expect(reach).toBe(Math.max(...[rods, doppler, moderator, total].map(Math.abs)));
   };
 

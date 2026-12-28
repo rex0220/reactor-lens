@@ -53,14 +53,14 @@ export function HistoryPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
               onClick={player.working === null ? () => act((p) => p.seek(note.position)) : undefined}
               className={`w-full border-b border-raised text-left focus-visible:-outline-offset-2 ${note.position === record.position ? 'text-here' : ''} ${player.working === null ? 'hover:bg-raised' : 'cursor-not-allowed'}`}
             >
-              <span className="mr-2 font-mono whitespace-nowrap text-muted tabular-nums">{timeOf(note.what.tick)}</span>
+              <span className="mr-2 font-mono text-muted tabular-nums">{timeOf(note.what.tick)}</span>
               {write(note)}
             </button>
           </li>
         ))}
         {planned().map(({ tick, written }) => (
           <li key={`planned ${tick}`} className="border-b border-raised text-muted">
-            <span className="mr-2 font-mono whitespace-nowrap tabular-nums">{timeOf(tick)}</span>
+            <span className="mr-2 font-mono tabular-nums">{timeOf(tick)}</span>
             {written}
           </li>
         ))}

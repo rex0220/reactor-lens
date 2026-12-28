@@ -2,8 +2,8 @@
 import { initialState, type Plant, type State } from '../../src/engine';
 import { compilePlant } from '../../src/engine/definition/compile';
 import { currentReactivity, rodsOut } from '../../src/engine/state';
-import { type SlowSampleId, SLOW_SAMPLES } from '../../src/samples';
-import { COMBINATIONS, type Json, plantOf, variant } from '../helpers';
+import { SAMPLES } from '../../src/samples';
+import { COMBINATIONS, type Json, plantOf, type SlowSampleId, variant } from '../helpers';
 import { runTicks } from '../run';
 import { every, type Report, Tally } from './report';
 import { ENDS, kindOf } from './steps';
@@ -91,7 +91,7 @@ export function checkSlowOutcomes(id: SlowSampleId, indexes: Iterable<number>): 
   const { kinds: expected, rules, ticksPerSecond } = SLOW_RULES[id];
   const tally = new Tally();
   const runs = cover(indexes, (representative) => {
-    const { kinds, state, values, unused } = observeSlow(id, variant(SLOW_SAMPLES[id], representative));
+    const { kinds, state, values, unused } = observeSlow(id, variant(SAMPLES[id], representative));
     const write = (index: number): void => {
       tally.checked += 1;
       tally.count(kinds.join('・') || 'できごと無し');
@@ -130,4 +130,4 @@ export function compareTicks(id: SlowSampleId, jsons: Iterable<Json>, seconds = 
 }
 
 /** 標準の値と、511 個おきの 9 通り（TST-08） */
-export const compared = (id: SlowSampleId): Json[] => [SLOW_SAMPLES[id], ...every(511, COMBINATIONS).map((index) => variant(SLOW_SAMPLES[id], index))];
+export const compared = (id: SlowSampleId): Json[] => [SAMPLES[id], ...every(511, COMBINATIONS).map((index) => variant(SAMPLES[id], index))];

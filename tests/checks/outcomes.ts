@@ -2,8 +2,8 @@
 import { initialState, type Plant, type PlantEvent, type State } from '../../src/engine';
 import { thermalPower } from '../../src/engine/kinetics';
 import { boilingMargin, currentReactivity } from '../../src/engine/state';
-import { type SampleId, SAMPLES } from '../../src/samples';
-import { COMBINATIONS, plantOf, variant } from '../helpers';
+import { SAMPLES } from '../../src/samples';
+import { COMBINATIONS, type FastSampleId, plantOf, variant } from '../helpers';
 import { endOf, runTicks } from '../run';
 import { every, type Report, Tally } from './report';
 import { cover, watchUse } from './unused';
@@ -24,7 +24,7 @@ interface Outcome {
 const within = (value: number, low: number, high: number): boolean => value >= low && value <= high;
 
 /** 実験ごとの、終わりの時刻（s）と、満たすべきこと */
-const RULES: Record<SampleId, { seconds: number; rules: Record<string, (plant: Plant, outcome: Outcome, events: readonly PlantEvent[]) => boolean> }> = {
+const RULES: Record<FastSampleId, { seconds: number; rules: Record<string, (plant: Plant, outcome: Outcome, events: readonly PlantEvent[]) => boolean> }> = {
   'steady-1': {
     seconds: 600,
     rules: {
@@ -64,7 +64,7 @@ const RULES: Record<SampleId, { seconds: number; rules: Record<string, (plant: P
 };
 
 /** 番号で選んだ組み合わせを、実験の最後まで計算する */
-export function checkOutcomes(id: SampleId, indexes: Iterable<number>): Report {
+export function checkOutcomes(id: FastSampleId, indexes: Iterable<number>): Report {
   const { seconds, rules } = RULES[id];
   const tally = new Tally();
   const runs = cover(indexes, (representative) => {

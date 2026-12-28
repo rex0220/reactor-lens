@@ -5,6 +5,7 @@ import { clock, fixed, shortClock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import { LANDMARKS } from '../model/landmarks';
 import { SPEEDS } from '../model/player';
+import { BoronField } from './BoronField';
 import { Actions, Button, Segments } from './Button';
 import { KnobSlider } from './KnobSlider';
 
@@ -18,6 +19,8 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const t = text.controls;
   const { record, oldest, latest, plant, planned } = player;
   const { scram } = record.state;
+  // キセノンとホウ素を計算する実験では、できごとと、目盛りの間隔が違う（P31）
+  const notes = plant.slow === null ? { nextEvent: t.nextEventNote, stopsAtEvents: t.stopsAtEventsNote } : t.slowNotes;
   /** 長い計算の間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = player.working !== null;
   /** 押せないわけ。長い計算の途中なら、それを先に書く */
@@ -47,7 +50,7 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
         <Button disabled={isLocked} note={noteFor()} onClick={() => act((p) => p.step())}>
           {t.step}
         </Button>
-        <Button disabled={isLocked} note={noteFor(t.nextEventNote)} onClick={() => act((p) => p.nextEvent())}>
+        <Button disabled={isLocked} note={noteFor(notes.nextEvent)} onClick={() => act((p) => p.nextEvent())}>
           {t.nextEvent}
         </Button>
         <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="rounded border border-line px-2 py-1 text-sm font-semibold hover:bg-raised md:hidden">
@@ -58,6 +61,10 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
         <Button note={t.resetNote} onClick={() => act((p) => p.reset())}>
           {t.reset}
         </Button>
+        <label className={LABEL} title={notes.stopsAtEvents}>
+          <input type="checkbox" checked={player.stopsAtEvents} onChange={({ target }) => act((p) => p.setStopsAtEvents(target.checked))} className={CHECK} />
+          {t.stopsAtEvents}
+        </label>
         <div className={LABEL} title={t.lengthNote}>
           <span aria-hidden="true">{t.length}</span>
           <Segments label={t.length} current={player.length} choices={SECTION_LENGTHS.map((key) => ({ key, label: t.lengths[key] }))} onChoose={(length) => act((p) => p.setLength(length))} />
@@ -66,10 +73,6 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
           <span aria-hidden="true">{t.speed}</span>
           <Segments label={t.speed} current={player.speed} choices={SPEEDS.map((key) => ({ key, label: t.speeds[key], note: t.speedNote(fixed(key, 0)) }))} onChoose={(speed) => act((p) => p.setSpeed(speed))} />
         </div>
-        <label className={LABEL} title={t.stopsAtEventsNote}>
-          <input type="checkbox" checked={player.stopsAtEvents} onChange={({ target }) => act((p) => p.setStopsAtEvents(target.checked))} className={CHECK} />
-          {t.stopsAtEvents}
-        </label>
         <div className={LABEL}>
           <span aria-hidden="true">{t.before}</span>
           <Actions label={t.before} actions={landmarks} onPress={(key) => act((p) => p.seekBefore(key))} />
@@ -101,6 +104,7 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
           </label>
           <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
         </div>
+        <BoronField player={player} act={act} disabled={isLocked} reason={noteFor()} text={text} />
         <label className={LABEL} title={noteFor()}>
           <input type="checkbox" checked={planned.autoScram} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
           {t.autoScram}

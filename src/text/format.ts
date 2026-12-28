@@ -28,6 +28,8 @@ export function knobPercent(share: number): string {
   return `${fixed(value, Number.isInteger(value) ? 0 : Number.isInteger(value * 10) ? 1 : 2)}%`;
 }
 
+/** ホウ素の濃度（ppm）の数。小数 1 桁までで、整数なら整数で書く */
+export const concentration = (ppm: number): string => fixed(ppm, Number.isInteger(rounded(ppm, 1)) ? 0 : 1);
 /** 熱と発電（W を受け取る） */
 export const megawatts = (watts: number): string => fixed(watts / 1e6, 0);
 export const inCelsius = (kelvins: number): number => kelvins - KELVIN_AT_ZERO;
@@ -37,6 +39,8 @@ export const difference = (kelvins: number, n: number): string => `${fixed(kelvi
 export const pressure = (pascals: number): string => `${fixed(pascals / 1e6, 2)} MPa`;
 /** 反応度の数だけ。単位は、図の見出しに書く */
 export const pcm = (rho: number): string => signed(rho * 1e5, 1);
+/** 反応度の図の数（P39）。10,000 pcm 以上なら、小数を書かない。欄を広げて、棒の場所を狭めないため */
+export const barPcm = (rho: number): string => (Math.abs(rounded(rho * 1e5, 1)) >= 10_000 ? signed(rho * 1e5, 0) : pcm(rho));
 export const reactivity = (rho: number): string => `${pcm(rho)} pcm`;
 /** 出入りした熱（J を受け取る）。`largest` は、並べて書く中でいちばん大きいもので、これで桁をそろえる */
 export const megajoules = (joules: number, largest: number): string => `${signed(joules / 1e6, largest >= 1e10 ? 0 : largest >= 1e8 ? 1 : 2)} MJ`;

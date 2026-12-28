@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { type SampleId, SAMPLES, type SlowSampleId, SLOW_SAMPLES } from '../src/samples';
+import { type SampleId, SAMPLES } from '../src/samples';
 import { differences } from './checks/steps';
-import type { Json } from './helpers';
+import type { Json, SlowSampleId } from './helpers';
 
 const withLoad = (load: number): Json => ({ ...structuredClone(SAMPLES['load-drop-1']), schedule: [{ at: 10, set: { load } }] });
 
@@ -27,7 +27,7 @@ describe('刻みの誤差（ENG-05）', () => {
     ['xenon-day-1', 3600, 4e-6, 4e-6, 1.1e-6, 0.0017, 2e-8],
     ['boron-dilute-1', 1800, 0.00016, 0.00015, 0.000025, 0.0002, 1.6e-7],
   ])('%s: 初めの %d 秒のすべての刻みで、ヨウ素・キセノン・ホウ素も含めて、差が小さい（TST-06）', (id, seconds, neutron, power, temperature, pressure, slow) => {
-    const { most, kinds, exactKinds, end } = differences(SLOW_SAMPLES[id], seconds);
+    const { most, kinds, exactKinds, end } = differences(SAMPLES[id], seconds);
     expect([kinds, end]).toEqual([exactKinds, undefined]);
     expect(kinds).toEqual(id === 'boron-dilute-1' ? ['boron-arrived'] : []);
     for (const [key, limit] of Object.entries({ neutron, power, temperature, pressure, slow })) expect(most[key as keyof typeof most], key).toBeLessThan(limit);

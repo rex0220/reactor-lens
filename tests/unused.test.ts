@@ -1,7 +1,7 @@
 // 使われなかった仮の値だけが違う組を省いても、結果が変わらないこと（設計書 6.12）
 import { describe, expect, it } from 'vitest';
 import { initialState, type State } from '../src/engine';
-import { SAMPLES, SLOW_SAMPLES } from '../src/samples';
+import { SAMPLES } from '../src/samples';
 import { checkOutcomes } from './checks/outcomes';
 import { every, type Report, Tally } from './checks/report';
 import { checkSlowOutcomes, COARSE, observeSlow } from './checks/slow-outcomes';
@@ -33,7 +33,7 @@ describe('使われなかった値を見分ける', () => {
     ['制御棒を少し抜く', SAMPLES['rod-out-1'], 120, RELIEF | DUMP],
     ['負荷を急に減らす', SAMPLES['load-drop-1'], 120, RELIEF | DUMP],
     ['ポンプが止まる', SAMPLES['pump-stop-1'], 120, RELIEF | SPRAY],
-    ['ホウ素を薄める', SLOW_SAMPLES['boron-dilute-1'], 120, RELIEF | DUMP],
+    ['ホウ素を薄める', SAMPLES['boron-dilute-1'], 120, RELIEF | DUMP],
     ['負荷を 10% へ', withLoad(10), 60, 0],
   ])('%s: 使われなかった値を変えても、すべての刻みがビットまで同じ。使われた値を変えると違う', (_, json, seconds, expected) => {
     for (const index of [1755, 2340]) {
@@ -71,7 +71,7 @@ describe('使われなかった値を見分ける', () => {
 
   it('値を 1 分ごとに調べる実験でも、使われたかは、すべての刻みで見る', () => {
     // スクラムの直後の 20 秒ほどだけ、スプレーと 2 次側の弁が動く
-    expect(observeSlow('xenon-pit-1', variant(SLOW_SAMPLES['xenon-pit-1'], 1022), COARSE, 50).unused).toBe(RELIEF);
+    expect(observeSlow('xenon-pit-1', variant(SAMPLES['xenon-pit-1'], 1022), COARSE, 50).unused).toBe(RELIEF);
   });
 });
 

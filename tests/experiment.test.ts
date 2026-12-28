@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Controls, initialState, parsePlant } from '../src/engine';
-import { SAMPLE_IDS, SAMPLES } from '../src/samples';
-import { changesFrom, differing, plantOf, type Settings, settingsOf, STANDARD, STANDARD_CONTROLS } from '../src/share/experiment';
+import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
+import { changesFrom, differing, plantOf, type Settings, settingsOf, STANDARD, standardControls } from '../src/share/experiment';
 import { isDeepFrozen } from './helpers';
 
 // 組み替える値と、標準と違う値（UI-10、DEF-05。設計書 5.11、AD-26）
@@ -9,7 +9,9 @@ import { isDeepFrozen } from './helpers';
 describe('組み替え（UI-10）', () => {
   it('標準の値は、定格運転の始めの値', () => {
     expect(STANDARD).toEqual({ doppler: -2.5, moderator: -20, decay: true, auto: true });
-    expect(STANDARD_CONTROLS).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true, boron: null });
+    expect(standardControls(plantOf('steady-1'))).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true, boron: null });
+    // ホウ素の目標は、その実験の始めの濃度（6.8）
+    expect(SAMPLE_IDS.map((id) => standardControls(plantOf(id)).boron)).toEqual([null, null, null, null, 10, 800, 800]);
   });
 
   it.each(SAMPLE_IDS)('%s: 値を渡さなければ、実験の定義のまま', (id) => {
@@ -27,7 +29,7 @@ describe('組み替え（UI-10）', () => {
     expect(isDeepFrozen(settingsOf(plant.definition))).toBe(true);
     expect(plant.schedule).toEqual(plantOf(id).schedule);
     // 制御棒・負荷・ポンプは、始めの値。引き継ぐのは、自動スクラムだけ（P18）
-    expect(initialState(plant).controls).toEqual({ ...STANDARD_CONTROLS, autoScram: false });
+    expect(initialState(plant).controls).toEqual({ ...standardControls(plant), autoScram: false });
     // 崩壊熱の有無だけで、始めの出力は変わらない
     expect(initialState(plant).decay).toEqual([]);
   });
@@ -38,11 +40,21 @@ describe('組み替え（UI-10）', () => {
 });
 
 describe('標準と違う値（UI-10）', () => {
-  const list = (settings: Partial<Settings>, controls: Partial<Controls> = {}): string[] => changesFrom({ ...STANDARD, ...settings }, { ...STANDARD_CONTROLS, ...controls }).map(({ kind, key }) => `${kind} ${key}`);
+  const list = (settings: Partial<Settings>, controls: Partial<Controls> = {}, id: SampleId = 'steady-1'): string[] => {
+    const plant = plantOf(id, { ...STANDARD, ...settings });
+    return changesFrom(plant, { ...standardControls(plant), ...controls }).map(({ kind, key }) => `${kind} ${key}`);
+  };
   it('組み替えた値、いまの操作の値の順に、違うものだけを挙げる', () => {
     expect(list({})).toEqual([]);
     expect(list({ decay: false, moderator: 0, doppler: 0 }, { pumpSpeed: 0.9, autoScram: false, load: 0.9, pump: false, rod: 0.17 })).toEqual(['setting doppler', 'setting moderator', 'setting decay', 'control rod', 'control load', 'control pump', 'control pumpSpeed', 'control autoScram']);
     expect(list({ moderator: -20.5 }, { load: 1.1 })).toEqual(['setting moderator', 'control load']);
+  });
+  it('ホウ素の目標は、始めの濃度と違うときだけ、ポンプの回転の次に挙げる（6.8）', () => {
+    for (const [id, start, other] of [['xenon-pit-1', 10, 800], ['xenon-day-1', 800, 10]] as const) {
+      expect(list({}, { boron: start }, id)).toEqual([]);
+      expect(list({}, { boron: other, autoScram: false, pumpSpeed: 0.9 }, id)).toEqual(['control pumpSpeed', 'control boron', 'control autoScram']);
+      expect(list({}, { boron: start + 1e-9 }, id)).toEqual(['control boron']);
+    }
   });
   it('自動スクラムの始めの値は、いまの値が標準のときだけ挙げる。同じことを 2 つ並べない', () => {
     expect(list({ auto: false }, { autoScram: false })).toEqual(['control autoScram']);

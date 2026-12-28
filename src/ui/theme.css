@@ -30,9 +30,11 @@
   --color-shutdown: #7d84a5; /* 停止用の棒 */
   --color-electric: #4a90e2;
 
-  /* 反応度の内訳と波形。色の見え方の違う人にも見分けられる組（docs/architecture.md 付録 D.2）。燃料の温度はドップラーと、水の温度は減速材と、同じ色にする */
+  /* 反応度の内訳と波形。色の見え方の違う人にも見分けられる組（docs/architecture.md 付録 D.2）。燃料の温度はドップラーと、水の温度は減速材と、同じ色にする。後の 2 色は付録 C.17 */
   --color-doppler: #d08a30;
   --color-moderator: #2f9fb8;
+  --color-xenon: #d95b7d;
+  --color-boron: #7a792a;
   --color-thermal: #e0604a;
   --color-fission: #c3c8dc;
 

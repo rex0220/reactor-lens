@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { changesFrom, type Difference, settingsOf, STANDARD, STANDARD_CONTROLS } from '../../share/experiment';
+import { changesFrom, type Difference, STANDARD, standardControls } from '../../share/experiment';
 import { differenceText, type Text } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -11,11 +11,11 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
   const row = useRef<HTMLElement>(null);
   const t = text.changes;
   const { controls, scram } = player.record.state;
-  const settings = settingsOf(player.plant.definition);
-  const changes = changesFrom(settings, controls);
+  const { plant } = player;
+  const changes = changesFrom(plant, controls);
 
   const restore = ({ kind, key }: Difference): void => {
-    if (kind === 'control') act((p) => p.control({ [key]: STANDARD_CONTROLS[key] }));
+    if (kind === 'control') act((p) => p.control({ [key]: standardControls(plant)[key] }));
     // 自動スクラムの始めの値は、いまの値を引き継ぐ。いまの値が標準のときだけ、ここに来る
     else rebuild(key === 'auto' ? {} : { [key]: STANDARD[key] });
     row.current?.focus(); // 押したボタンは消えるので、行にフォーカスを残す
@@ -27,7 +27,7 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
       </h2>
       {changes.map((change) => {
         const { kind, key } = change;
-        const { name, value, standard } = differenceText(change, text, settings, controls);
+        const { name, value, standard } = differenceText(change, text, plant, controls);
         const label = kind === 'control' ? t.restore : t.restart;
         const reason = player.working !== null ? text.controls.locked : kind === 'control' && key === 'rod' && scram !== null ? text.controls.scrammed : undefined;
         const isOff = reason !== undefined;

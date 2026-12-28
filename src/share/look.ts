@@ -1,15 +1,17 @@
-import type { SectionLength } from '../engine';
+import type { Plant, SectionLength } from '../engine';
 
 // 見え方（docs/architecture.md 5.6・5.8、SHR-03）。左の端が、初めの見え方。
 
 /** 図。系統図・反応度・波形。大きく見ないものは、小さい図になる */
 export const FIGURES = ['plant', 'reactivity', 'wave'] as const;
 export type Figure = (typeof FIGURES)[number];
-/** 波形に出す値の組。出力と反応度か、温度と圧力 */
-export const WAVES = ['power', 'heat'] as const;
+/** 波形に出す値の組。出力と反応度、温度と圧力、キセノン */
+const WAVES = ['power', 'heat', 'slow'] as const;
 export type Wave = (typeof WAVES)[number];
-/** 波形の横軸の長さ（秒）。1 分・10 分・1 時間・1 日 */
-export const SPANS = [60, 600, 3600, 86_400] as const;
+/** その原子炉で選べる組。キセノンは、計算する原子炉だけ（SHR-03、設計書 6.8） */
+export const wavesOf = ({ slow }: Pick<Plant, 'slow'>): readonly Wave[] => (slow === null ? WAVES.filter((wave) => wave !== 'slow') : WAVES);
+/** 波形の横軸の長さ（秒）。1 分・10 分・1 時間・1 日・2 日 */
+export const SPANS = [60, 600, 3600, 86_400, 172_800] as const;
 export type Span = (typeof SPANS)[number];
 /** 値の欄。値・組み替え・前と後・履歴 */
 export const TABS = ['values', 'rebuild', 'compare', 'history'] as const;

@@ -27,7 +27,7 @@ export function Chart({ size: { width, height }, font, label, children }: ChartP
 /** 図の下に書く、線や印の名前 */
 export function Key({ color, isLine = true, children }: { readonly color: string; readonly isLine?: boolean; readonly children: ReactNode }) {
   return (
-    <span className="mr-2.5 inline-block whitespace-nowrap">
+    <span className="mr-2.5 inline-block">
       <span aria-hidden="true" className={`mr-1 inline-block rounded-full align-middle ${isLine ? 'h-0.75 w-3.5' : 'h-3 w-0.5'}`} style={{ backgroundColor: `var(--color-${color})` }} />
       {children}
     </span>

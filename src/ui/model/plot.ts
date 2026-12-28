@@ -1,5 +1,5 @@
 import type { HistoryRecord, State } from '../../engine';
-import { type Line, type Point, QUANTITIES } from './line';
+import type { Line, Point } from './line';
 
 // 反応度の内訳と波形の、範囲・目盛り・線・印の名前（docs/architecture.md 5.8）。
 
@@ -47,7 +47,8 @@ export function currentOf(reader: Reader, position: number, state: State): reado
 /** `tick` での値。2 つの点の間を直線で結ぶ */
 function between(before: Point, after: Point, tick: number): Point {
   const share = (tick - before.tick) / (after.tick - before.tick);
-  return Object.fromEntries([['tick', tick], ...QUANTITIES.map((key) => [key, before[key] + share * (after[key] - before[key])])]) as unknown as Point;
+  const all = Object.entries(before).map(([key, value]) => [key, key === 'tick' ? tick : value + share * ((after[key as keyof Point] as number) - value)]);
+  return Object.fromEntries(all) as unknown as Point;
 }
 /** 左の端 `from` から後の点。端が 2 つの点の間なら、端での値を足す */
 export function visibleOf(points: readonly Point[], from: number): readonly Point[] {
@@ -57,7 +58,7 @@ export function visibleOf(points: readonly Point[], from: number): readonly Poin
   return [between(before, after, from), ...points.slice(first)];
 }
 
-/** 波形に出ている範囲に掛かる区間での、反応度の内訳と合計の、大きさの最大 */
+/** 波形に出ている範囲に掛かる区間での、反応度の図の棒の、大きさの最大 */
 export function reachOf(reader: Reader, position: number, span: number): number {
   if (position < reader.oldest) return 0;
   const from = reader.recordAt(position).state.tick - span;

@@ -1,6 +1,6 @@
 // 長いテスト（設計書 3.9）。`vitest.full.config.ts` が、試験ごとに組に分けて、このファイルを何度も並列に動かす
 import { expect, inject, it } from 'vitest';
-import { COMBINATIONS } from '../helpers';
+import { COMBINATIONS, SLOW_SAMPLE_IDS } from '../helpers';
 import { checkCorners, CORNERS } from '../checks/corners';
 import { checkOutcomes } from '../checks/outcomes';
 import { checkPrompt, PROMPT_TRIALS } from '../checks/prompt';
@@ -11,7 +11,6 @@ import { checkSlowOutcomes, compared, compareTicks } from '../checks/slow-outcom
 import { checkStart } from '../checks/start';
 import { checkSteps } from '../checks/steps';
 import { together } from '../checks/unused';
-import { SLOW_SAMPLE_IDS } from '../../src/samples';
 
 const CHECKS = {
   'TST-03 定格運転': (part: number, parts: number) => checkOutcomes('steady-1', together(part, parts)),

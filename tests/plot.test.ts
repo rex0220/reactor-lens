@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Plant, SectionLength } from '../src/engine';
 import { SAMPLES } from '../src/samples';
 import { SPANS } from '../src/share/look';
-import { type Point, QUANTITIES } from '../src/ui/model/line';
+import { type Point, QUANTITIES, SLOW_QUANTITIES, valueAt } from '../src/ui/model/line';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { currentOf, digitsFor, labelsFor, pastOf, pathOf, rangeOf, reachOf, thinned, ticksOf, timesIn, visibleOf, widthFor } from '../src/ui/model/plot';
 import { plantOf, randomNumbers } from './helpers';
@@ -52,6 +52,22 @@ describe('波形に出す範囲（UI-06）', () => {
       }
     }
     expect(player.oldest).toBeGreaterThan(0);
+  });
+
+  it('計算する原子炉では、左の端で補う点に、ヨウ素・キセノン・棒を全部抜いたときの反応度も入る（6.8）', () => {
+    const player = createPlayer(plantFor('xenon-pit-1'));
+    step(player, 60, 600, 600);
+    const { position, state } = player.record;
+    const from = state.tick - 660 * 200;
+    const whole = wholeOf(player, position);
+    const after = whole.findIndex(({ tick }) => tick > from);
+    const [before, next] = [whole[after - 1]!, whole[after]!];
+    const [edge, ...others] = visibleOf(whole, from);
+    expect([edge!.tick, others]).toEqual([from, whole.slice(after)]);
+    expect(Object.keys(edge!)).toEqual(['tick', ...QUANTITIES, ...SLOW_QUANTITIES]);
+    const share = (from - before.tick) / (next.tick - before.tick);
+    expect([share > 0, share < 1]).toEqual([true, true]);
+    for (const key of SLOW_QUANTITIES) expect(valueAt(edge!, key), key).toBeCloseTo(valueAt(before, key) + share * (valueAt(next, key) - valueAt(before, key)), 12);
   });
 
   it('途中を見せている間は、その状態までの点。時刻が先の点は出さない', () => {

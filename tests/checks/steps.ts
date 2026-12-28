@@ -2,8 +2,8 @@
 import { initialState, type PlantEvent, type State } from '../../src/engine';
 import { compilePlant } from '../../src/engine/definition/compile';
 import { thermalPower } from '../../src/engine/kinetics';
-import { type SlowSampleId, SLOW_SAMPLES } from '../../src/samples';
-import { type Json, plantOf } from '../helpers';
+import { SAMPLES } from '../../src/samples';
+import { type Json, plantOf, type SlowSampleId } from '../helpers';
 import { endOf, stepper } from '../run';
 import { type Report, Tally } from './report';
 
@@ -52,7 +52,7 @@ export function checkSteps(ids: Iterable<SlowSampleId>, seconds = Infinity): Rep
   const tally = new Tally();
   for (const id of ids) {
     const until = Math.min(seconds, ENDS[id]);
-    const { most, kinds, exactKinds, end, ticks } = differences(SLOW_SAMPLES[id], until);
+    const { most, kinds, exactKinds, end, ticks } = differences(SAMPLES[id], until);
     tally.checked += 1;
     tally.count(`${id}: ${kinds.join('・') || 'できごと無し'}`);
     if (end !== undefined || ticks !== until * 200) tally.failures.push(`${id}: 最後まで進まない`);

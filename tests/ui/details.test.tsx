@@ -1,74 +1,17 @@
 import { act, render, screen, within } from '@testing-library/react';
-import { type ReactNode, useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { inspect, type Plant, type SectionLength, type SessionOptions } from '../../src/engine';
-import { SAMPLES } from '../../src/samples';
-import { FIRST_LOOK, type Look } from '../../src/share/look';
-import { TEXTS } from '../../src/text';
-import type { ExperimentHandle } from '../../src/ui/hooks/use-experiment';
-import { type PlayerHandle, usePlayer } from '../../src/ui/hooks/use-player';
+import { inspect } from '../../src/engine';
+import type { PlayerHandle } from '../../src/ui/hooks/use-player';
 import { createPlayer, type Player } from '../../src/ui/model/player';
-import { ControlPanel } from '../../src/ui/panels/ControlPanel';
-import { FigurePanel, MiniFigures } from '../../src/ui/panels/Figures';
 import { ReactivityFigure } from '../../src/ui/panels/ReactivityFigure';
-import { ValuesPanel } from '../../src/ui/panels/ValuesPanel';
 import { changed, plantOf } from '../helpers';
-import { button, isOff, press, region, settle } from './page';
+import { button, isOff, press, region } from './page';
 import { frame, setCalm } from './setup';
+import { across, bars, mount, number, plantFor, pointsOf, read, readerOf, text, textsIn, values, wave } from './stage';
 
 // 反応度の内訳・波形・値・履歴・「直前へ」（UI-04・UI-06〜09、GEN-02。設計書 5.8・5.10）。
 // 画面の数と形を、再生の状態から、ここで別に求めた値と比べる。
 
-const text = TEXTS.ja;
-/** 組み替えと共有 URL は、ここでは使わない（rebuild.test.tsx と share.test.tsx で試す） */
-const UNUSED = (): void => undefined;
-const EXPERIMENT: ExperimentHandle = { sample: 'steady-1', drafts: {}, comparison: 'operation', look: FIRST_LOOK, notice: null, write: UNUSED, compare: UNUSED, see: UNUSED, choose: UNUSED, rebuild: UNUSED, closeNotice: UNUSED, copy: UNUSED };
-/** 部品を並べ、再生を外から動かせるようにする */
-function mount(plant: Plant, options: SessionOptions = {}, first: Partial<Look> = {}) {
-  let handle!: PlayerHandle;
-  function Stage(): ReactNode {
-    const [player] = useState(() => createPlayer(plant, options));
-    handle = usePlayer(player);
-    const [look, setLook] = useState<Look>({ ...FIRST_LOOK, ...first });
-    const see = (changes: Partial<Look>): void => setLook((now) => ({ ...now, ...changes }));
-    return (
-      <>
-        <ControlPanel {...handle} text={text} />
-        <FigurePanel handle={handle} look={look} onLook={see} text={text} />
-        <MiniFigures handle={handle} look={look} text={text} />
-        <ValuesPanel handle={handle} experiment={EXPERIMENT} tab={look.tab} onTab={(tab) => see({ tab })} text={text} />
-      </>
-    );
-  }
-  setCalm(true); // 途中を見せずに、すぐ着かせる
-  render(<Stage />);
-  const run = (change: (player: Player) => void): void => {
-    act(() => handle.act(change));
-    settle();
-  };
-  return {
-    get player() {
-      return handle.player;
-    },
-    run,
-    step: (...lengths: readonly SectionLength[]): void => {
-      for (const length of lengths) run((p) => (p.setLength(length), p.step()));
-    },
-    next: (): void => run((p) => p.nextEvent()),
-  };
-}
-const plantFor = (id: keyof typeof SAMPLES): Plant => plantOf(SAMPLES[id]);
-const figure = (name: RegExp): SVGSVGElement => screen.getByRole('img', { name }) as unknown as SVGSVGElement;
-const bars = (): SVGSVGElement => figure(/^反応度の内訳/);
-const wave = (): SVGSVGElement => figure(/^波形/);
-const textsIn = (parent: Element): string[] => [...parent.querySelectorAll('text')].map(({ textContent }) => textContent);
-const number = (element: Element | null, name: string): number => Number(element?.getAttribute(name) ?? NaN);
-/** `d` の、すべての点 */
-const pointsOf = (path: Element | null): number[][] => [...(path?.getAttribute('d') ?? '').matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]);
-/** 縦の線の横の位置 */
-const across = (path: Element | null): number => pointsOf(path)[0]?.[0] ?? NaN;
-/** 画面の書き方の数を、数に戻す */
-const read = (written: string): number => Number(written.replace(/[,+±]/g, '').replace('−', '-').replace(/[^\d.-].*$/, ''));
 const PARTS = ['rods', 'doppler', 'moderator', 'total'] as const;
 
 describe('反応度の内訳（UI-04・GEN-02）', () => {
@@ -188,15 +131,6 @@ describe('反応度の内訳（UI-04・GEN-02）', () => {
   });
 });
 
-/** 1 段の、縦の目盛りの字と場所から、画面の場所を値に戻す */
-function readerOf(lane: Element): (y: number) => number {
-  const marks = [...lane.querySelectorAll('g > text')].map((label) => [number(label, 'y'), read(label.textContent)] as const);
-  const [[lowY, low], [highY, high]] = [marks[0]!, marks.at(-1)!];
-  // 字の場所は、線より少し下。段の中では同じだけずれる
-  const shift = lowY - pointsOf(lane.firstElementChild!.querySelector('path'))[0]![1]!;
-  return (y) => low + ((high - low) * (y + shift - lowY)) / (highY - lowY);
-}
-
 describe('波形（UI-06）', () => {
   const VALUES = {
     power: (p: Player) => inspect(p.plant, p.shown.state).power / 3e7,
@@ -240,8 +174,10 @@ describe('波形（UI-06）', () => {
     const times = (): string[] => [...wave().querySelectorAll('[data-part=time]')].map(({ textContent }) => textContent);
     const choices = (label: string): HTMLElement[] => within(screen.getByRole('group', { name: label })).getAllByRole('button');
     expect([times()[0], times().at(-1)]).toEqual(['0:00', '1:00']);
-    expect(choices('横軸の長さ').map(({ textContent }) => textContent)).toEqual(['1 分', '10 分', '1 時間', '1 日']);
-    for (const [i, last] of [[1, '10:00'], [2, '1:00:00'], [3, '24:00:00']] as const) {
+    expect(choices('横軸の長さ').map(({ textContent }) => textContent)).toEqual(['1 分', '10 分', '1 時間', '1 日', '2 日']);
+    expect(choices('波形に出す値').map(({ textContent }) => textContent)).toEqual(['出力と反応度', '温度と圧力']);
+    // 目盛りの間隔が 1 時間以上なら、「6:00:00」ではなく「6 時間」と書く（6.8）
+    for (const [i, last] of [[1, '10:00'], [2, '1:00:00'], [3, '24 時間'], [4, '48 時間'], [3, '24 時間']] as const) {
       act(() => choices('横軸の長さ')[i]!.click());
       expect(times().at(-1)).toBe(last);
     }
@@ -334,9 +270,6 @@ describe('波形（UI-06）', () => {
     expect(new Set(places).size).toBeGreaterThan(5);
   });
 });
-
-/** 値の欄の、名前と値 */
-const values = (): Readonly<Record<string, string>> => Object.fromEntries([...region('詳しい値').querySelectorAll('dt')].map((name) => [name.textContent, name.nextElementSibling!.textContent]));
 
 describe('値の欄（UI-08・5.10）', () => {
   it('この瞬間の値が、状態から別に換算した値と同じ', () => {

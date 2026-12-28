@@ -1,6 +1,6 @@
-import type { Controls } from '../engine';
-import { BUILD_RANGES, type Difference, type NumberKey, type SettingKey, type Settings, STANDARD, STANDARD_CONTROLS } from '../share/experiment';
-import { knobPercent } from './format';
+import type { Controls, Plant } from '../engine';
+import { BORON_GOALS, BUILD_RANGES, type Difference, type NumberKey, type SettingKey, type Settings, settingsOf, STANDARD, standardControls } from '../share/experiment';
+import { concentration, knobPercent } from './format';
 import type { Text } from './index';
 
 // 組み替える数の書き方と読み方（docs/architecture.md 5.11）。単位は、定義の JSON と同じ pcm/K。
@@ -37,14 +37,25 @@ export function readNumber(key: NumberKey, written: string): number | null {
   return value >= min && value <= max ? value : null;
 }
 
+/** ホウ素の目標の欄に書いた数（ppm）を読む。受け付けるのは、範囲の中の整数だけ（P36）。ほかは null */
+export function readBoron(written: string): number | null {
+  const text = narrow(written.trim());
+  const value = Number(text);
+  return /^\d+$/.test(text) && value >= BORON_GOALS.min && value <= BORON_GOALS.max ? value : null;
+}
+/** ホウ素の目標を、欄に書く。小数 1 桁までで、整数なら整数で書く。読み戻せるように、3 桁ごとの区切りは入れない */
+export const writeBoron = (ppm: number): string => String(Number(ppm.toFixed(1)));
+
 /** 標準と違う値 1 つの、名前、いまの値、標準の値 */
-export function differenceText({ kind, key }: Difference, text: Text, settings: Settings, controls: Controls): { readonly name: string; readonly value: string; readonly standard: string } {
-  if (kind === 'setting') return { name: text.settings.names[key], value: settingText(key, settings, text), standard: settingText(key, STANDARD, text) };
-  const write = (value: number | boolean): string => (typeof value === 'number' ? knobPercent(value) : value ? text.controls.on : text.controls.off);
-  const [now, standard] = [controls[key], write(STANDARD_CONTROLS[key])];
+export function differenceText({ kind, key }: Difference, text: Text, plant: Plant, controls: Controls): { readonly name: string; readonly value: string; readonly standard: string } {
+  if (kind === 'setting') return { name: text.settings.names[key], value: settingText(key, settingsOf(plant.definition), text), standard: settingText(key, STANDARD, text) };
+  const isBoron = key === 'boron';
+  const write = (value: number | boolean | null): string => (typeof value !== 'number' ? (value ? text.controls.on : text.controls.off) : isBoron ? `${concentration(value)} ppm` : knobPercent(value));
+  const [now, standard] = [controls[key], write(standardControls(plant)[key])];
   // 共有 URL からは、標準とわずかに違う値も入る。同じ数字が並ばないように、そのときだけ、丸めずに書く（1E-08）
-  const isSame = parseFloat(write(now)) === parseFloat(standard); // 「20.00%」と「20%」も、同じ数字
-  return { name: text.controls[key], value: typeof now === 'number' && isSame ? `${writeShifted(now, 2)}%` : write(now), standard };
+  const numberIn = (written: string): number => parseFloat(written.replace(',', ''));
+  const isSame = numberIn(write(now)) === numberIn(standard); // 「20.00%」と「20%」も、同じ数字
+  return { name: text.controls[key], value: typeof now !== 'number' || !isSame ? write(now) : isBoron ? `${writeNumber(now)} ppm` : `${writeShifted(now, 2)}%`, standard };
 }
 /** 組み替える値 1 つ。数には、単位を付ける */
 export function settingText(key: SettingKey, settings: Settings, { settings: { decay }, controls }: Text): string {

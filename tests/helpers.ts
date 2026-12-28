@@ -1,4 +1,5 @@
 import { parsePlant, type Plant } from '../src/engine';
+import type { SampleId } from '../src/samples';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
 export type Json = any;
@@ -29,6 +30,13 @@ export function changed(change: (json: Json) => void): Json {
   change(json);
   return json;
 }
+
+/** v1.0.0 の 4 つの実験。キセノンとホウ素を計算しない */
+export const FAST_SAMPLE_IDS = ['steady-1', 'rod-out-1', 'load-drop-1', 'pump-stop-1'] as const satisfies readonly SampleId[];
+export type FastSampleId = (typeof FAST_SAMPLE_IDS)[number];
+/** キセノンとホウ素を計算する 3 つの実験（6.7） */
+export const SLOW_SAMPLE_IDS = ['xenon-pit-1', 'xenon-day-1', 'boron-dilute-1'] as const satisfies readonly SampleId[];
+export type SlowSampleId = (typeof SLOW_SAMPLE_IDS)[number];
 
 /** キセノンとホウ素の項目。始めの濃度（ppm）だけを選べる（DEF-10） */
 export const slowItems = (start = 800): Json => ({

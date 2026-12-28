@@ -2,26 +2,30 @@ import { useMemo } from 'react';
 import type { Happening } from '../../explain';
 import type { Span, Wave } from '../../share/look';
 import type { Text } from '../../text';
-import { fixed, shortClock } from '../../text/format';
+import { clock, fixed, shortClock } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
 import type { Size } from '../hooks/use-size';
 import type { Note } from '../model/landmarks';
-import type { Point, Quantity } from '../model/line';
+import { type Point, type Quantity, valueAt } from '../model/line';
 import { currentOf, digitsFor, labelsFor, pastOf, pathOf, rangeOf, ticksOf, timesIn, visibleOf } from '../model/plot';
 import { Chart, fontFor, middle, widthOf } from './chart';
 
+const HOUR = 3600;
 /** 画面に出す単位への換算 */
 const percent = (share: number): number => share * 100;
 const celsius = (kelvins: number): number => kelvins - 273.15;
-const CONVERT: Readonly<Record<Quantity, (value: number) => number>> = { power: percent, neutron: percent, electric: percent, reactivity: (rho) => rho * 1e5, fuel: celsius, water: celsius, pressure: (pascals) => pascals / 1e6 };
-/** 線の色（theme.css）。燃料の温度はドップラーと、水の温度は減速材と、同じ色 */
-export const LINE_COLORS: Readonly<Record<Quantity, string>> = { power: 'thermal', neutron: 'fission', electric: 'electric', reactivity: 'ink', fuel: 'doppler', water: 'moderator', pressure: 'accent' };
+const pcm = (rho: number): number => rho * 1e5;
+const same = (value: number): number => value;
+const CONVERT: Readonly<Record<Quantity, (value: number) => number>> = { power: percent, neutron: percent, electric: percent, reactivity: pcm, fuel: celsius, water: celsius, pressure: (pascals) => pascals / 1e6, iodine: same, xenon: same, rodsOut: pcm };
+/** 線の色（theme.css）。燃料の温度はドップラーと、水の温度は減速材と、ヨウ素の量は、それを生む核分裂の出力と、同じ色 */
+export const LINE_COLORS: Readonly<Record<Quantity, string>> = { power: 'thermal', neutron: 'fission', electric: 'electric', reactivity: 'ink', fuel: 'doppler', water: 'moderator', pressure: 'accent', iodine: 'fission', xenon: 'xenon', rodsOut: 'ink' };
 
 /** 同じ単位の値を入れる、横に長い 1 段 */
 interface Lane {
   /** 下に敷くものから */
   readonly quantities: readonly Quantity[];
-  readonly unit: string;
+  /** 単位。無ければ null で、1 が、定格で釣り合った量 */
+  readonly unit: string | null;
   /** 縦の範囲の、いちばん狭い幅（画面に出す単位） */
   readonly least: number;
   /** 0 より下へ広げないか */
@@ -39,17 +43,22 @@ const LANES: Readonly<Record<Wave, readonly Lane[]>> = {
     { quantities: ['water'], unit: '℃', least: 5, isPositive: true, share: 1 },
     { quantities: ['pressure'], unit: 'MPa', least: 0.2, isPositive: true, share: 1 },
   ],
+  slow: [
+    { quantities: ['iodine', 'xenon'], unit: null, least: 0.2, isPositive: true, share: 1 },
+    { quantities: ['rodsOut'], unit: 'pcm', least: 200, isPositive: false, share: 1 },
+  ],
 };
 /** その組で描く線。凡例は、この順に書く */
-export const LINES: Readonly<Record<Wave, readonly Quantity[]>> = { power: ['power', 'neutron', 'electric', 'reactivity'], heat: ['fuel', 'water', 'pressure'] };
+export const LINES: Readonly<Record<Wave, readonly Quantity[]>> = { power: ['power', 'neutron', 'electric', 'reactivity'], heat: ['fuel', 'water', 'pressure'], slow: ['iodine', 'xenon', 'rodsOut'] };
 
 type Mark = keyof Text['wave']['marks'];
-/** 印を付けるできごと。制御棒が着いたことには付けない */
+/** 印を付けるできごと。制御棒とホウ素が着いたことには付けない。`rods-out` は、向きで名前を分ける（6.8） */
 const MARKS: Readonly<Partial<Record<Happening['kind'], Mark>>> = { control: 'operation', scheduled: 'operation', scram: 'scram', 'relief-open': 'relief', 'relief-close': 'relief', 'range-end': 'end' };
+const markOf = (what: Happening): Mark | undefined => (what.kind === 'rods-out' ? (what.isEnough ? 'enough' : 'short') : MARKS[what.kind]);
 /** 図に出ている範囲の印。いま見せている記録より後のものは、時刻が同じでも出さない */
 const marksIn = (notes: readonly Note[], position: number, from: number, now: number): readonly { readonly tick: number; readonly name: Mark }[] =>
   notes.flatMap(({ position: at, what }) => {
-    const name = MARKS[what.kind];
+    const name = markOf(what);
     return name !== undefined && at <= position && what.tick >= from && what.tick <= now ? [{ tick: what.tick, name }] : [];
   });
 
@@ -68,7 +77,7 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const { player } = handle;
   const { state, position } = useShown(handle);
   const { oldest, notes } = player;
-  const { ticksPerSecond } = player.plant;
+  const { ticksPerSecond, slow } = player.plant;
   const ticks = span * ticksPerSecond;
   // いま見せている区間のほかは、記録が替わるまで変わらない
   const past = useMemo(() => pastOf(player, position, ticks), [player, position, ticks, oldest]);
@@ -79,8 +88,9 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const { width, height } = size;
   const font = fontFor(size, 12);
   const lanes = LANES[wave];
-  const names = lanes.map(({ quantities, unit }) => t.lane(quantities.length > 1 ? t.rated : t.quantities[quantities[0] as Quantity], unit));
-  const [margin, end] = [font * 4.1, width - 12];
+  const names = lanes.map(({ quantities, unit }) => unit === null ? t.balanced : t.lane(quantities.length > 1 ? t.rated : t.quantities[quantities[0] as Quantity], unit));
+  // 縦の目盛りの字の欄。計算する実験では、反応度が −5,000 pcm を下回り、「−10,000」と書く
+  const [margin, end] = [slow === null ? font * 4.1 : widthOf('−10,000', font) + 7, width - 12];
   // 目盛りの字が入る高さか、段の名前が入る幅が無ければ、小さい図と同じにする。線の名前は、図の下で分かる
   const isPlain = isSmall || height < font * (3 + 4 * lanes.length) || names.some((name) => widthOf(name, font) > end - margin);
   const [left, right, top, below, gap] = isPlain ? [4, width - 4, 2, 2, 5] : [margin, end, font * 1.25, font * 2, font * 1.45];
@@ -94,11 +104,11 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const drawLane = ({ quantities, least, isPositive, share }: Lane, i: number) => {
     const tall = (room * share) / whole;
     const high = topOf(i);
-    const values = quantities.flatMap((key) => points.map((point) => CONVERT[key](point[key])));
+    const values = quantities.flatMap((key) => points.map((point) => CONVERT[key](valueAt(point, key))));
     const [lowest, highest] = [values.reduce((a, b) => Math.min(a, b), Infinity), values.reduce((a, b) => Math.max(a, b), -Infinity)];
     const scale = ticksOf(lowest, highest, Math.min(Math.max(Math.floor(tall / (font * 1.8)), 2), 5), least, isPositive);
     const y = (value: number): number => high + tall * (1 - (value - scale.low) / (scale.high - scale.low));
-    const lineOf = (key: Quantity): string => pathOf(points.map((point: Point) => ({ x: x(point.tick), y: y(CONVERT[key](point[key])) })));
+    const lineOf = (key: Quantity): string => pathOf(points.map((point: Point) => ({ x: x(point.tick), y: y(CONVERT[key](valueAt(point, key))) })));
     // 字が重なる高さなら、両端だけに書く
     const isTight = tall / (scale.values.length - 1) < font * 1.15;
     return (
@@ -120,7 +130,8 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
     );
   };
 
-  const marks = marksIn(notes, position, from, state.tick).map(({ tick, name }) => ({ x: x(tick), name }));
+  const found = marksIn(notes, position, from, state.tick);
+  const marks = found.map(({ tick, name }) => ({ x: x(tick), name }));
   const markText = (names: readonly Mark[]): string => {
     const all = names.map((name) => t.marks[name]).join(t.joint);
     return widthOf(all, font) <= right || names.length < 2 ? all : t.others(t.marks[names.includes('scram') ? 'scram' : (names[0] as Mark)]);
@@ -128,16 +139,22 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const labels = isPlain ? [] : labelsFor(marks, (names) => widthOf(markText(names), font), 0, right, font * 0.8);
   const seconds = (tick: number): number => tick / ticksPerSecond;
   const widest = widthOf(shortClock(seconds(to)), font);
-  const times = isPlain ? [] : timesIn(seconds(from), seconds(to), (span * (widest + Math.max(widest / 2, font))) / (right - left));
+  const least = (span * (widest + Math.max(widest / 2, font))) / (right - left);
+  const times = isPlain ? [] : timesIn(seconds(from), seconds(to), least);
+  // どの目盛りも 1 時間の倍数なら、「6:00:00」ではなく「6 時間」と書く
+  const isHourly = least > HOUR / 2;
+  const timeText = (time: number): string => (isHourly ? `${fixed(time / HOUR, 0)} ${text.time.hour}` : shortClock(time));
+  /** 臨界に届かなくなった時刻と、届くようになった時刻は、読み上げにも入れる */
+  const spoken = found.flatMap(({ tick, name }) => (name === 'short' || name === 'enough' ? [`${t.marks[name]} ${clock(seconds(tick), text.time)}`] : []));
   return (
-    <Chart size={size} font={font} label={t.heading(t.names[wave], t.spans[span])}>
+    <Chart size={size} font={font} label={[t.heading(t.names[wave], t.spans[span]), ...spoken].join(t.joint)}>
       {times.map((time) => {
         const at = x(time * ticksPerSecond);
         return (
           <g key={time}>
             <path d={`M${at} ${top + gap}V${bottom}`} className="stroke-raised" />
-            <text data-part="time" x={Math.min(at, width - widthOf(shortClock(time), font) / 2 - 1)} y={bottom + font * 1.7} textAnchor="middle">
-              {shortClock(time)}
+            <text data-part="time" x={Math.min(at, width - widthOf(timeText(time), font) / 2 - 1)} y={bottom + font * 1.7} textAnchor="middle">
+              {timeText(time)}
             </text>
           </g>
         );

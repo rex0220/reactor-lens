@@ -36,9 +36,9 @@ export type Motion = 'still' | 'run' | 'follow' | 'work';
 
 /** つまみで変えられる値 */
 export type KnobKey = 'rod' | 'load' | 'pumpSpeed';
-/** つまみの、まだ記録にしていない値 */
+/** つまみか、ホウ素の数の欄の、まだ記録にしていない値。ホウ素は目標の濃度（ppm） */
 export interface Draft {
-  readonly key: KnobKey;
+  readonly key: KnobKey | 'boron';
   readonly value: number;
 }
 
@@ -118,10 +118,12 @@ export interface Player {
   seekBefore(kind: Landmark): void;
   /** 操作の値を変えて、記録にする。`Run` は続ける */
   control(change: Change): void;
-  /** つまみを動かす。`isHeld` は、つかんでいる間。キーで動かしたときは、少し待って記録にする */
-  adjust(key: KnobKey, value: number, isHeld: boolean): void;
-  /** つまみを離した */
+  /** つまみを動かす。`isHeld` は、つかんでいる間と、数の欄に打っている間。キーで動かしたときと、欄を離れたときは、少し待って記録にする */
+  adjust(key: Draft['key'], value: number, isHeld: boolean): void;
+  /** つまみを離した。数の欄なら、Enter を押した */
   release(): void;
+  /** まだ記録にしていない値を取り消す。数の欄で、Esc を押したか、読めない数を書いた（6.8） */
+  forget(key: Draft['key']): void;
   /** いまの記録を「前」にする（5.11） */
   pickBaseline(): void;
   reset(): void;
@@ -151,8 +153,8 @@ export interface PlayerOptions extends Pick<SessionOptions, 'limit'> {
 /** 計算の間に押されたこと */
 interface Waiting {
   readonly go: () => void;
-  /** つまみを動かしたなら、その値 */
-  readonly draft?: Draft;
+  /** つまみか数の欄を変えたなら、その前の値から、変えた後の値を返す。取り消したなら null */
+  readonly edit?: (last: Draft | null) => Draft | null;
   /** 入り切りと、履歴の位置を選んだなら、その値 */
   readonly planned?: Partial<Planned>;
 }
@@ -378,6 +380,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     if (motion !== 'work') go();
     else if (worked < LONG_SECONDS) waiting.push({ go, ...shown });
   };
+  const without = (last: Draft | null, key: Draft['key']): Draft | null => (last?.key === key ? null : last);
   const seek = (position: number): void => {
     begin();
     // つまみの値を記録にしたとき、後の記録が捨てられていることがある
@@ -453,7 +456,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
       return stop;
     },
     get draft() {
-      return waiting.reduce<Draft | null>((last, { draft: own }) => own ?? last, draft);
+      return waiting.reduce<Draft | null>((last, { edit }) => (edit === undefined ? last : edit(last)), draft);
     },
     get planned() {
       const { position, state } = session.current;
@@ -527,17 +530,26 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     },
     adjust(key, value, isHeld) {
       const own = { key, value };
+      // 打っている途中の数は、待つ間に長い計算になったら、取り消す。「790」の途中の「79」を決めないため（2RB-05）
+      const isCut = (): boolean => key === 'boron' && isHeld && worked >= LONG_SECONDS;
       whenFree(
         () => {
           if (key === 'rod' && session.current.state.scram !== null) return;
           if (draft !== null && draft.key !== key) commit();
           // 待つ間に長い計算になると、つまみが押せなくなり、離したことが届かない
-          draft = { ...own, wait: isHeld && worked < LONG_SECONDS ? null : KEY_SECONDS };
+          draft = isCut() ? null : { ...own, wait: isHeld && worked < LONG_SECONDS ? null : KEY_SECONDS };
         },
-        { draft: own },
+        { edit: (last) => (isCut() ? without(last, key) : own) },
       );
     },
     release: () => whenFree(commit),
+    forget: (key) =>
+      whenFree(
+        () => {
+          if (draft?.key === key) draft = null;
+        },
+        { edit: (last) => without(last, key) },
+      ),
     pickBaseline: () =>
       whenFree(() => {
         begin();

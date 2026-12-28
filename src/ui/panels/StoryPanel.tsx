@@ -10,7 +10,7 @@ export function StoryPanel({ player: { plant, stop, working }, teller: { story }
   const { story: t } = text;
   const { headline, topics, events } = tellStory(story, text);
   // 止まったわけだけを、読み上げで知らせる。ほかまで知らせると、動いている間、読み上げが続く
-  const reason = stop === null ? null : stopText(stop, text);
+  const reason = stop === null ? null : stopText(stop, text, plant);
   return (
     <Panel title={t.title} heading={headline} isStrong area="story" scrolls>
       <div className="text-[0.8125rem] leading-[1.45]">

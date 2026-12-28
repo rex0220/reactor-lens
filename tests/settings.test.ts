@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Controls } from '../src/engine';
-import { BUILD_RANGES, NUMBER_KEYS, type Settings, STANDARD, STANDARD_CONTROLS } from '../src/share/experiment';
+import type { SampleId } from '../src/samples';
+import { BUILD_RANGES, NUMBER_KEYS, plantOf, type Settings, STANDARD, standardControls } from '../src/share/experiment';
 import { differenceText, longestOf, rangeOf, readNumber, settingText, TEXTS, writeNumber } from '../src/text';
 import { fixed, signed, subtract } from '../src/text/format';
 import { randomNumbers } from './helpers';
@@ -42,7 +43,7 @@ describe('標準と違う値の書き方（UI-10）', () => {
   const settings: Settings = { doppler: 0, moderator: -10.5, decay: false, auto: false };
   const controls: Controls = { rod: 0.175, load: 0.9, pump: false, pumpSpeed: 0.5, autoScram: false, boron: null };
   it('組み替えた値', () => {
-    const list = (['doppler', 'moderator', 'decay', 'auto'] as const).map((key) => Object.values(differenceText({ kind: 'setting', key }, ja, settings, controls)));
+    const list = (['doppler', 'moderator', 'decay', 'auto'] as const).map((key) => Object.values(differenceText({ kind: 'setting', key }, ja, plantOf('steady-1', settings), controls)));
     expect(list).toEqual([
       ['ドップラーの係数', '0 pcm/K', '−2.5 pcm/K'],
       ['減速材の係数', '−10.5 pcm/K', '−20 pcm/K'],
@@ -52,17 +53,27 @@ describe('標準と違う値の書き方（UI-10）', () => {
     expect([settingText('decay', STANDARD, en), settingText('decay', settings, en), settingText('auto', STANDARD, en), settingText('auto', settings, en)]).toEqual([en.settings.decay.on, en.settings.decay.off, en.controls.on, en.controls.off]);
   });
   it('いまの操作の値', () => {
-    const list = (Object.keys(STANDARD_CONTROLS) as (keyof Controls)[]).filter((key) => key !== 'boron').map((key) => Object.values(differenceText({ kind: 'control', key }, ja, settings, controls)).join());
+    const list = (Object.keys(standardControls(plantOf('steady-1'))) as (keyof Controls)[]).filter((key) => key !== 'boron').map((key) => Object.values(differenceText({ kind: 'control', key }, ja, plantOf('steady-1', settings), controls)).join());
     expect(list.sort()).toEqual(['ポンプ,切,入', 'ポンプの回転,50%,100%', '制御棒,17.5%,20%', '自動スクラム,切,入', '負荷,90%,100%'].sort());
   });
 });
 
 describe('標準とわずかに違う値（1E-08）', () => {
   const controls: Controls = { rod: 0.2, load: 1, pump: true, pumpSpeed: 1, autoScram: true, boron: null };
-  const tell = (key: 'rod' | 'load' | 'pumpSpeed', value: number): readonly string[] => {
-    const { value: now, standard } = differenceText({ kind: 'control', key }, TEXTS.ja, STANDARD, { ...controls, [key]: value });
+  const tell = (key: 'rod' | 'load' | 'pumpSpeed' | 'boron', value: number, id: SampleId = 'steady-1'): readonly string[] => {
+    const { value: now, standard } = differenceText({ kind: 'control', key }, TEXTS.ja, plantOf(id), { ...controls, [key]: value });
     return [now, standard];
   };
+  it('ホウ素の濃度は、小数 1 桁までで、整数なら整数で書く。標準と同じ数字になるときだけ、丸めずに書く（6.8）', () => {
+    expect([tell('boron', 790, 'xenon-day-1'), tell('boron', 795.24, 'xenon-day-1'), tell('boron', 1500, 'xenon-day-1'), tell('boron', 800.04, 'xenon-day-1'), tell('boron', 11, 'xenon-pit-1'), tell('boron', 10 - 1e-9, 'xenon-pit-1')]).toEqual([
+      ['790 ppm', '800 ppm'],
+      ['795.2 ppm', '800 ppm'],
+      ['1,500 ppm', '800 ppm'],
+      ['800.04 ppm', '800 ppm'],
+      ['11 ppm', '10 ppm'],
+      ['9.999999999 ppm', '10 ppm'],
+    ]);
+  });
   it('書くと標準と同じ数字になるときだけ、丸めずに書く', () => {
     expect([tell('rod', 0.2000001), tell('rod', 0.19999999), tell('rod', 0.2 + 1e-15), tell('load', 1 - 2 ** -53), tell('pumpSpeed', 0.9999999)]).toEqual([
       ['20.00001%', '20%'],

@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_HISTORY_LIMIT, inspect, type Readings, SECTION_LENGTHS } from '../src/engine';
 import { moveThermal, thermalRates } from '../src/engine/thermal';
 import { DECAY_GROUPS, DELAYED_GROUPS, PRESSURE_LIMIT, scramShare, TICKS_PER_SECOND, VOLUME_LIMIT } from '../src/engine/constants';
-import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
+import { type SampleId, SAMPLES } from '../src/samples';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
 import { FIGURES } from '../src/share/look';
 import { LANGUAGES, type Language, TEXTS, tellStory } from '../src/text';
@@ -13,8 +13,15 @@ import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTexts, REA
 import { createPlayer, type Player, SPEEDS } from '../src/ui/model/player';
 import { rangeOf } from '../src/ui/model/plot';
 import { createTeller } from '../src/ui/model/teller';
-import { TWELVE } from './helpers';
+import { FAST_SAMPLE_IDS, TWELVE } from './helpers';
 import { stepResponse } from './point-kinetics';
+
+/**
+ * 案内と README に書いた実験と、横軸の長さ。v1.0.0 の 4 つと、1 日まで。
+ * キセノンとホウ素を計算する 3 つの実験と「2 日」は、案内を書き足すとき（設計書 6.13 の 5）に、ここも `SAMPLE_IDS` と `SPANS` の全部に戻す。
+ */
+const WRITTEN_IDS = FAST_SAMPLE_IDS;
+const isWritten = (span: string): boolean => Number(span) <= 86_400;
 
 // 使い方の案内の文と決まり（HLP-02・04、GEN-04〜07）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -106,7 +113,7 @@ describe('案内の中身（HLP-02）', () => {
     expect(HELP_TABS).toHaveLength(5);
     for (const language of BOTH) {
       const { rows } = HELP_TEXTS[language].start.experiments;
-      expect(rows.map(([name]) => name)).toEqual(SAMPLE_IDS.map((id) => `[${TEXTS[language].samples[id]}]`));
+      expect(rows.map(([name]) => name)).toEqual(WRITTEN_IDS.map((id) => `[${TEXTS[language].samples[id]}]`));
       expect(rows.filter(([, , look]) => look === undefined)).toEqual([]);
     }
   });
@@ -329,8 +336,8 @@ const CHECKS: Readonly<Record<string, () => void>> = {
   '4 つの実験の見どころ': () => {
     const { rod, load, pump } = facts;
     const [all, electric] = [count(core.power), count(secondary.electric)];
-    expect(SAMPLE_IDS).toHaveLength(4);
-    expectWords((texts) => texts.start.experiments.heading, [`${SAMPLE_IDS.length} つの実験`], [`the ${SAMPLE_IDS.length} experiments`]);
+    expect(WRITTEN_IDS).toHaveLength(4);
+    expectWords((texts) => texts.start.experiments.heading, [`${WRITTEN_IDS.length} つの実験`], [`the ${WRITTEN_IDS.length} experiments`]);
     expect(DEFINITION.schedule).toEqual([]);
     expectWords(look(0), ['反応度は 0 のまま', `出る熱 ${all} MW のうち`, `電気になるのは ${electric} MW`, `残りの ${WASTE} MW`], ['reactivity stays at 0', `the ${all} MW of heat`, `${electric} MW becomes electricity`, `The other ${WASTE} MW`]);
     const [out, drop, stop] = [SAMPLES['rod-out-1'], SAMPLES['load-drop-1'], SAMPLES['pump-stop-1']];
@@ -344,7 +351,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
   },
   '画面の見かたと、動かし方': () => {
     expectWords(rowOf('screen', 0, 2), ['0 から左右に', '[1 つ前の記録]'], ['left or right from 0']);
-    const spans = (language: Language): readonly string[] => Object.values(TEXTS[language].wave.spans).map((span) => `[${span}]`);
+    const spans = (language: Language): readonly string[] => Object.entries(TEXTS[language].wave.spans).flatMap(([span, name]) => (isWritten(span) ? [`[${name}]`] : []));
     expectWords(rowOf('screen', 0, 3), [spans('ja').join('・')], [`${spans('en').slice(0, -1).join(', ')} or ${spans('en').at(-1)}`]);
     expectWords(noteOf('screen', 0), ['1 つ選びます', `ほかの ${FIGURES.length - 1} つは`], ['Choose one figure', 'The other two are shown small']);
     expect(FIGURES.length - 1).toBe(2);
@@ -428,7 +435,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     const change = `${Math.round((1 - low / core.fuelHeatCapacity) * 100)}%`;
     expect(high / core.fuelHeatCapacity).toBeCloseTo(1.2, 12);
     // 結末が変わらないことは、samples.test.ts と、`npm run test:full`（TST-03）で確かめている
-    expectWords(noteOf('about', 5), [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `${SAMPLE_IDS.length} つの実験の結末`], [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.length} experiments`]);
+    expectWords(noteOf('about', 5), [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `${WRITTEN_IDS.length} つの実験の結末`], [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${WRITTEN_IDS.length} experiments`]);
   },
 };
 
@@ -502,7 +509,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     for (const language of BOTH) {
       const text = readme(language).replaceAll(/```[\s\S]*?```/g, '').replaceAll(/`src\/[a-z]+\/`/g, '').replaceAll('src/samples/', '');
       const rows = sectionOf(language, 2).split('\n').filter((line) => /^\| (?!実験 |Experiment )/.test(line));
-      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS.map((id) => TEXTS[language].samples[id]));
+      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(WRITTEN_IDS.map((id) => TEXTS[language].samples[id]));
       const names = [...text.matchAll(/`([^`/]+)`/g)].map(([, name]) => name!).filter((name) => name !== '?');
       expect(names.length).toBeGreaterThan(5);
       expect(names.filter((name) => !NAMES[language].has(name))).toEqual([]);
@@ -514,12 +521,12 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
   it('書いた数は、計算と決まりから求めた値と同じで、確かめていない数が無い', () => {
     const { rod, load, pump } = facts;
     const [all, electric, limit, records] = [count(core.power), count(secondary.electric), `${count(core.fuelLimit)} ℃`, count(DEFAULT_HISTORY_LIMIT)];
-    expect([FIGURES.length, SAMPLE_IDS.length]).toEqual([3, 4]);
+    expect([FIGURES.length, WRITTEN_IDS.length]).toEqual([3, 4]);
     expect(SAMPLES['load-drop-1'].schedule[0]!.set.load).toBe(90);
     const lengths = (language: Language): readonly string[] => SECTION_LENGTHS.map((length) => TEXTS[language].controls.lengths[length]);
     const words: Readonly<Record<Language, readonly string[]>> = {
       ja: [
-        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `${SAMPLE_IDS.length} つの実験`,
+        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `${WRITTEN_IDS.length} つの実験`,
         `少し抜いて ${rod.end - rod.at} 秒後の画面`, `熱出力が ${rod.peak} で山`, '始めから 10 分の画面', '100% に戻るまで',
         `出る熱 ${all} MW と`, '反応度は 0 のまま', `電気になるのは ${electric} MW で、残りの ${WASTE} MW`, `熱出力は ${rod.peak} まで上がる`, `${rod.settled} に戻る`, '負荷を 90% に下げると', `熱出力も ${load.settled} まで`, `${pump.after} 秒後にスクラム`, `1 時間後にまだ ${pump.decay} MW の崩壊熱`,
         '炉心は 1 点と', `タービンが使う熱の ${EFFICIENCY}`, `反応度が ${core.delayedFraction} pcm に`, `平均の温度が ${limit}`, `遅発中性子の ${DELAYED_GROUPS.length} つの群`, `崩壊熱の ${DECAY_GROUPS.length} つの群`, '出力 0 で待つとき', 'Node.js 22.12 以上（23 と 25 を除く）',

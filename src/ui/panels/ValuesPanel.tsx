@@ -1,7 +1,7 @@
 import { inspect } from '../../engine';
 import { type Tab, TABS } from '../../share/look';
 import type { Text } from '../../text';
-import { celsius, clock, cubicMetres, megajoules, megawatts, percent, pressure } from '../../text/format';
+import { celsius, clock, concentration, cubicMetres, fixed, megajoules, megawatts, percent, pressure, reactivity, signed } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Player } from '../model/player';
@@ -58,6 +58,40 @@ function Balance({ player: { plant, shown, oldest, recordAt }, text }: ValuesPro
   );
 }
 
+const HOUR = 3600;
+/** キセノンとホウ素の値。計算しない原子炉では、そう書く（UI-13・PHY-16） */
+function SlowReadings({ player: { plant, shown }, text: { values: t, reactivity: r } }: ValuesProps) {
+  const { slow, rodsOut } = inspect(plant, shown.state);
+  const { boron: goal } = shown.state.controls;
+  if (slow === null || goal === null) return <p className="mt-1 text-muted">{r.noSlow}</p>;
+  const { fromIodine, fromFission, absorbed, decayed } = slow.rates;
+  const amount = (share: number): string => fixed(share, 3);
+  const hourly = (rate: number): string => signed(rate * HOUR, 3);
+  return (
+    <>
+      <h3 className="mt-1 font-semibold text-muted">{t.slow}</h3>
+      <Rows
+        rows={[
+          [t.rodsOut, reactivity(rodsOut), t.rodsOutNote],
+          [t.iodine, amount(slow.iodine)],
+          [t.xenon, amount(slow.xenon)],
+          [t.boron, `${concentration(slow.boron)} ppm`],
+          [t.boronGoal, `${concentration(goal)} ppm`],
+        ]}
+      />
+      <h3 className="mt-1 font-semibold text-muted">{t.rates}</h3>
+      <Rows
+        rows={[
+          [t.fromIodine, hourly(fromIodine)],
+          [t.fromFission, hourly(fromFission)],
+          [t.absorbed, hourly(-absorbed)],
+          [t.decayed, hourly(-decayed)],
+        ]}
+      />
+    </>
+  );
+}
+
 /** 図と同じ瞬間の、計測に無い値 */
 function Readings({ player: { plant, shown }, text: { values: t } }: ValuesProps) {
   const { fuelToWater, waterToSteam, turbine, dump, electric, inlet, outlet, steamSide, flow, pressurizerWater } = inspect(plant, shown.state);
@@ -108,6 +142,7 @@ export function ValuesPanel({ handle, experiment, tab, onTab, text }: ValuesPane
       <>
         <Balance {...handle} text={text} />
         <Readings {...handle} text={text} />
+        <SlowReadings {...handle} text={text} />
       </>
     );
   };

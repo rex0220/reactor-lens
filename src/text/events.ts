@@ -1,5 +1,5 @@
 import type { Change, Controls, Plant, PlantEvent, State, Stop } from '../engine';
-import { knobPercent, percent, pressure } from './format';
+import { concentration, knobPercent, percent, pressure } from './format';
 import type { Text } from './index';
 
 // できごとと、止まったわけの文（docs/architecture.md 3.5・3.6）。
@@ -15,7 +15,7 @@ export function changeText({ rod, load, pump, pumpSpeed, autoScram, boron, scram
     ...written(t.pump, pump, before.pump, onOff),
     ...written(t.pumpSpeed, pumpSpeed, before.pumpSpeed, knobPercent),
     ...written(t.autoScram, autoScram, before.autoScram, onOff),
-    ...written(t.boron, boron, before.boron ?? undefined, (value) => `${value.toFixed(1).replace(/\.0$/, '')} ppm`),
+    ...written(t.boron, boron, before.boron ?? undefined, (value) => `${concentration(value)} ppm`),
     ...(scram ? [t.scram] : []),
   ].join(joint);
 }
@@ -75,7 +75,7 @@ function plainText(event: Exclude<PlantEvent, { readonly kind: 'scheduled' }>, t
 }
 
 /** 止まったわけ。大きなできごとで止まったなら、できごとの一覧に出るので、書かない */
-export function stopText(stop: Stop, { stops: t, events }: Text): string | null {
+export function stopText(stop: Stop, { stops: t, events }: Text, { slow }: Pick<Plant, 'slow'>): string | null {
   switch (stop.kind) {
     case 'event':
       return null;
@@ -83,6 +83,8 @@ export function stopText(stop: Stop, { stops: t, events }: Text): string | null 
       return t.atEnd(events.ends[stop.reason]);
     case 'cannot-compute':
       return t[stop.reason];
+    case 'mark':
+      return slow === null ? t.mark : t.slowMark; // 目盛りの間隔が違う（P31）
     default:
       return t[stop.kind];
   }

@@ -12,8 +12,10 @@ interface Column {
   readonly unit: string;
   readonly digits: number;
   readonly of: (readings: Readings, plant: Plant) => number;
+  /** キセノンとホウ素を計算する原子炉だけの値か */
+  readonly isSlow?: boolean;
 }
-const pcm = (key: 'rods' | 'doppler' | 'moderator'): Column => ({ unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity[key] * 1e5 });
+const pcm = (key: 'rods' | 'doppler' | 'moderator' | 'xenon' | 'boron'): Column => ({ unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity[key] * 1e5 });
 const POWER: Column = { unit: '%', digits: 1, of: ({ power }, { rated }) => (power / rated.power) * 100 };
 /** 並べる値（5.11）。単位と桁は、計測の欄と解説にそろえる */
 const QUANTITIES: Readonly<Record<Quantity, Column>> = {
@@ -22,6 +24,9 @@ const QUANTITIES: Readonly<Record<Quantity, Column>> = {
   rods: pcm('rods'),
   doppler: pcm('doppler'),
   moderator: pcm('moderator'),
+  xenon: { ...pcm('xenon'), isSlow: true },
+  boron: { ...pcm('boron'), isSlow: true },
+  rodsOut: { unit: 'pcm', digits: 1, of: ({ rodsOut }) => rodsOut * 1e5, isSlow: true },
   fuel: { unit: '℃', digits: 1, of: ({ fuel }) => inCelsius(fuel) },
   water: { unit: '℃', digits: 1, of: ({ water }) => inCelsius(water) },
   pressure: { unit: 'MPa', digits: 2, of: ({ pressure }) => pressure / 1e6 },
@@ -45,7 +50,8 @@ function rowOf(name: string, { unit, digits }: Column, from: number, to: number,
 /** 2 つの瞬間の値 */
 function readingRows(before: Moment, after: Moment, text: Text): readonly Row[] {
   const [from, to] = [before, after].map(({ plant, state }) => inspect(plant, state)) as [Readings, Readings];
-  return (Object.keys(QUANTITIES) as Quantity[]).map((key) => {
+  const keys = (Object.keys(QUANTITIES) as Quantity[]).filter((key) => after.plant.slow !== null || !QUANTITIES[key].isSlow);
+  return keys.map((key) => {
     const quantity = QUANTITIES[key];
     return rowOf(text.compare.quantities[key], quantity, quantity.of(from, before.plant), quantity.of(to, after.plant), text);
   });

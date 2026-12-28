@@ -1,6 +1,8 @@
-// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare / back] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ。run help は、使い方の案内を開いたまま測る。back は、「前と後」を開いたまま、10 分の区間の途中へ戻る
+// 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare / back] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ。run help は、使い方の案内を開いたまま測る。back は、「前と後」を開いたまま、10 分の区間の途中へ戻る。slow は、キセノンの波形を 2 日ぶん出したまま、動かして、1 時間と 24 時間を進める
+// SAMPLE=xenon-day-1 のように書けば、keys と run で使う実験を替える（設計書 付録 C.17）
 import { launch } from './chrome.mjs';
 const part = process.argv[2];
+const sample = process.env.SAMPLE;
 const page = await launch();
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const key = async (name, code, text) => { await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code }); };
@@ -12,7 +14,7 @@ await page.size(1440, 900); await page.open('http://localhost:4417/'); await cli
 if (part === 'keys') {
   const focused = () => page.run(`(() => { const e = document.activeElement; return e === document.body ? '' : (e.getAttribute('aria-label') ?? e.closest('label')?.textContent ?? '') + '|' + e.tagName + '|' + (e.type ?? '') + '|' + (e.textContent || ''); })()`);
   for (const [w, lang] of [[1440, 'JA'], [390, 'EN']]) {
-    await page.size(w, 844); await page.open('http://localhost:4417/'); await click(lang); await page.run('document.activeElement.blur()');
+    await page.size(w, 844); await page.open('http://localhost:4417/'); await click(lang); if (sample) await choose(sample); await sleep(100); await page.run('document.activeElement.blur()');
     if (w < 768) await page.run(`document.querySelector('button[aria-expanded]').click()`);
     const reached = [];
     for (let i = 0; i < 60; i += 1) { await key('Tab', 9); const now = await focused(); if (now === '' || (reached.length && now === reached[0])) break; reached.push(now); }
@@ -59,8 +61,15 @@ const rebuild = async () => {
   await click('この値で、始めからやり直す'); await click('前と後'); await sleep(100);
   console.log('比べ方:', await page.run(`document.querySelector('.values [aria-label="比べ方"] [aria-pressed=true]').textContent`));
 };
-if (part === 'run' || part === 'wave' || part === 'compare') for (const speed of part === 'compare' ? process.argv.slice(3) : ['1 倍', '10', '100', '1000']) {
-  if (part === 'compare') await rebuild(); else await choose('rod-out-1');
+const until = async (ready) => { for (let i = 0; i < 600; i += 1) { if (await page.run(ready)) return; await sleep(50); } throw new Error('終わりません'); };
+if (part === 'slow') {
+  await choose('xenon-pit-1'); await click('波形'); await click('キセノン'); await click('2 日');
+  const time = async (name) => { const from = await history(); const start = Date.now(); await click(name); await sleep(30); await until(`!document.querySelector('.controls button').textContent.startsWith('■') && document.querySelector('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext') !== ${JSON.stringify(from)}`); return `${from} → ${await history()}: ${Date.now() - start} ms`; };
+  for (let i = 0; i < 5; i += 1) console.log('次のできごとまで', await time('次のできごとまで'));
+  await click('1 時間'); for (let i = 0; i < 3; i += 1) { console.log('1 時間の Step', await time('Step ▶')); await sleep(500); }
+}
+if (part === 'run' || part === 'wave' || part === 'compare' || part === 'slow') for (const speed of part === 'compare' ? process.argv.slice(3) : ['1 倍', '10', '100', '1000']) {
+  if (part === 'compare') await rebuild(); else if (part !== 'slow') await choose(sample ?? 'rod-out-1');
   await click(speed); await click('▶ Run');
   if (part === 'run' && process.argv[3] === 'help') await page.run(`void (document.querySelector('dialog') ?? document.querySelector('header button[aria-haspopup=dialog]').click())`);
   await sleep(300);

@@ -1,54 +1,21 @@
 // 共有 URL の書き方・検査・開いた履歴（SHR-01〜05、STP-10、設計書 5.12）
 import { describe, expect, it } from 'vitest';
-import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type SectionLength, type State } from '../src/engine';
+import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type State } from '../src/engine';
 import { SAMPLE_IDS, type SampleId } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH, type Shared, type ShareProblem } from '../src/share';
-import { plantOf, type Settings, settingsOf, usualOf } from '../src/share/experiment';
-import { FIGURES, FIRST_LENGTH, FIRST_LOOK, type Look, SPANS, TABS, WAVES } from '../src/share/look';
-import { type Opened, openStart, openText, textOf } from '../src/ui/model/opened';
-import { createPlayer, type Player } from '../src/ui/model/player';
-import { randomNumbers } from './helpers';
+import { plantOf, settingsOf } from '../src/share/experiment';
+import { FIGURES, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from '../src/share/look';
+import { openStart, textOf } from '../src/ui/model/opened';
+import { createPlayer } from '../src/ui/model/player';
+import { FAST_SAMPLE_IDS, randomNumbers } from './helpers';
 import { productRecords } from './records';
+import { checkReopen, go, opened, play, problem, read, settle, written } from './share-tools';
 
-const NO_BREAK = (): boolean => true;
-const play = (sample: SampleId, settings: Partial<Settings> = {}): Player => {
-  const player = createPlayer(plantOf(sample, { ...usualOf(sample), ...settings }));
-  player.setAnimated(false);
-  return player;
-};
-const settle = (player: Player): void => {
-  while (player.isBusy) player.advance(1 / 64, NO_BREAK);
-};
-const go = (player: Player, ...lengths: readonly SectionLength[]): Player => {
-  for (const length of lengths) {
-    player.setLength(length);
-    player.step();
-    settle(player);
-  }
-  return player;
-};
-const written = (sample: SampleId, player: Player, look: Look = FIRST_LOOK, length: SectionLength = FIRST_LENGTH): string => {
-  const text = textOf({ sample, player, look }, length);
-  if (text === null) throw new Error('URL にできません');
-  return text;
-};
-const read = (text: string): Shared => {
-  const result = decodeShare(text);
-  if (!result.ok) throw new Error(`${result.problem}: ${text}`);
-  return result.shared;
-};
-const problem = (text: string): ShareProblem | null => {
-  const result = decodeShare(text);
-  return result.ok ? null : result.problem;
-};
-const opened = (text: string): Opened => {
-  const result = openText(text);
-  if (typeof result === 'string') throw new Error(`${result}: ${text}`);
-  return result;
-};
 /** 状態の中の、すべての値。文書の表の順に並べる（5.12） */
-const valuesOf = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, controls: c }: State): readonly unknown[] => [
-  tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', c.rod, c.pump, c.pumpSpeed, c.load, c.autoScram,
+const valuesOf = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls: c }: State): readonly unknown[] => [
+  tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', c.rod, c.pump, c.pumpSpeed, c.load,
+  ...(slow === null ? [] : [slow.iodine, slow.xenon, slow.boron, c.boron]),
+  c.autoScram,
 ];
 const isSame = (one: State, other: State): boolean => {
   const [left, right] = [valuesOf(one), valuesOf(other)];
@@ -67,9 +34,9 @@ describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
   it.each([1, 2, 3, 4])('種 %d: 組み替えと操作を混ぜた、すべての記録と直前の記録が、ビットまで同じに戻り、2,000 文字に収まる', (seed) => {
     const random = randomNumbers(seed + 100);
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
-    const seen = { rebuilt: 0, cold: 0, scram: 0, start: 0, longest: 0 };
+    const seen = { rebuilt: 0, cold: 0, scram: 0, start: 0, slow: 0, longest: 0 };
     productRecords(seed, 400, (plant, before, { state }, sample) => {
-      const shared: Shared = { sample, plant, opening: { state, before }, look: { figure: pick(FIGURES), wave: pick(WAVES), span: pick(SPANS), tab: pick(TABS) }, length: pick(SECTION_LENGTHS) };
+      const shared: Shared = { sample, plant, opening: { state, before }, look: { figure: pick(FIGURES), wave: pick(wavesOf(plant)), span: pick(SPANS), tab: pick(TABS) }, length: pick(SECTION_LENGTHS) };
       const text = encodeShare(shared);
       if (text === null || text.length > MAX_LENGTH || !/^[\w.:,=&-]+$/.test(text)) throw new Error(`書けない: ${text}`);
       const { plant: found, opening, ...rest } = read(text);
@@ -80,50 +47,31 @@ describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
       if (text.includes('&set=')) seen.rebuilt += 1;
       if (state.decay.length === 0) seen.cold += 1;
       if (state.scram) seen.scram += 1;
+      if (state.slow) seen.slow += 1;
       if (before.tick === 0) seen.start += 1;
       seen.longest = Math.max(seen.longest, text.length);
     });
-    expect(Math.min(seen.rebuilt, seen.cold, seen.scram, seen.start)).toBeGreaterThan(5);
+    expect(Math.min(seen.rebuilt, seen.cold, seen.scram, seen.start, seen.slow)).toBeGreaterThan(5);
     expect(seen.longest).toBeGreaterThan(1000);
   });
 
-  it.each(SAMPLE_IDS)('%s: できごとのある記録も、ほかの記録も、URL を開くと、直前の記録・できごと・熱の収支まで同じで、1 件戻れる（SHR-04）', (sample) => {
-    const player = play(sample);
-    go(player, 0.1, 1, 60);
-    player.control({ scram: true });
-    for (let i = 0; i < 2; i += 1) {
-      player.nextEvent();
-      settle(player);
-      go(player, 0.1, 1, 60);
-    }
-    let events = 0;
-    for (let position = 0; position <= player.latest; position += 1) {
-      const isNear = [position - 1, position].some((each) => each >= 0 && player.recordAt(each).events.length > 0);
-      if (!isNear && position > 6 && position % 10 !== 0) continue;
-      player.seek(position);
-      const { record } = player;
-      const { player: other, notice } = opened(written(sample, player));
-      expect([other.record.position, other.latest, other.droppedBefore, notice]).toEqual([position === 0 ? 0 : 1, position === 0 ? 0 : 1, false, null]);
-      expect(other.record).toStrictEqual({ ...record, position: other.record.position });
-      events += record.events.length;
-      if (position === 0) continue;
-      other.stepBack();
-      expect(other.record.state).toStrictEqual(player.recordAt(position - 1).state);
-      expect(other.record.cause.kind).toBe(position === 1 ? 'initial' : 'opened');
-    }
-    expect(events).toBeGreaterThan(0);
+  it.each(FAST_SAMPLE_IDS)('%s: できごとのある記録も、ほかの記録も、URL を開くと、直前の記録・できごと・熱の収支まで同じで、1 件戻れる（SHR-04）', (sample) => {
+    checkReopen(sample, 2);
   });
 
   it('見え方と 1 区間の長さの、すべての組（SHR-03）', () => {
-    const player = go(play('rod-out-1'), 1);
     let count = 0;
-    for (const figure of FIGURES) for (const wave of WAVES) for (const span of SPANS) for (const tab of TABS) for (const length of SECTION_LENGTHS) {
-      const look: Look = { figure, wave, span, tab };
-      const found = opened(written('rod-out-1', player, look, length));
-      expect([found.look, found.player.length]).toEqual([look, length]);
-      count += 1;
+    for (const sample of ['rod-out-1', 'xenon-pit-1'] as const) {
+      const player = go(play(sample), 1);
+      for (const figure of FIGURES) for (const wave of wavesOf(player.plant)) for (const span of SPANS) for (const tab of TABS) for (const length of SECTION_LENGTHS) {
+        const look: Look = { figure, wave, span, tab };
+        const found = opened(written(sample, player, look, length));
+        expect([found.look, found.player.length]).toEqual([look, length]);
+        count += 1;
+      }
     }
-    expect(count).toBe(3 * 2 * 4 * 4 * 5);
+    // 「キセノン」の波形は、計算する実験だけにある
+    expect(count).toBe(3 * (2 + 3) * 5 * 4 * 5);
   });
 });
 
@@ -148,6 +96,26 @@ describe('共有 URL の書き方（SHR-01、設計書 5.12）', () => {
     stopped.control({ scram: true });
     expect(partOf(written('steady-1', stopped), 'now').split(',').slice(26, 28)).toEqual(['manual', '200']);
     expect(partOf(written('steady-1', stopped), 'last').split(',').slice(26, 28)).toEqual(['', '']);
+  });
+  it('キセノンとホウ素を計算する実験では、自動スクラムの前に 4 つを足して、37 個（崩壊熱が無ければ 28 個）になる（6.10）', () => {
+    const player = go(play('xenon-pit-1'), 1);
+    player.control({ boron: 790 });
+    go(player, 1);
+    const text = written('xenon-pit-1', player, { figure: 'wave', wave: 'slow', span: 172_800, tab: 'values' }, 3600);
+    expect(text).toBe(`v=1&e=xenon-pit-1&now=${listed(player.record.state)}&last=${listed(player.recordAt(2).state)}&fig=wave&wave=slow&span=172800&len=3600`);
+    const { iodine, xenon, boron } = player.record.state.slow!;
+    expect(partOf(text, 'now').split(',').slice(31)).toEqual(['1', String(iodine), String(xenon), String(boron), '790', '1']);
+    expect([boron > 10, boron < 11]).toEqual([true, true]); // 濃くしている途中
+    expect(partOf(written('xenon-day-1', go(play('xenon-day-1', { decay: false }), 1)), 'now').split(',')).toHaveLength(28);
+  });
+  it('いちばん長い書き方でも、2,000 文字に収まる（SHR-05）', () => {
+    // どの数も、いちばん長い書き方（正の数で 23 文字、負の係数で 24 文字）で、スクラムの理由も、いちばん長いもの
+    const number = '-1.2345678901234567e-300';
+    const special: Readonly<Record<number, string>> = { 0: String(LAST_TICK), 23: '1', 26: 'high-pressure', 27: String(LAST_TICK), 29: '1', 36: '1' };
+    const values = Array.from({ length: 37 }, (_, i) => special[i] ?? number.slice(1)).join();
+    const text = `v=1&e=boron-dilute-1&set=doppler:${number},moderator:${number},decay:0,auto:0&now=${values}&last=${values}&fig=reactivity&wave=slow&span=172800&tab=history&len=3600`;
+    expect(number).toHaveLength(24);
+    expect(text.length).toBeLessThan(MAX_LENGTH);
   });
   it('履歴の始まりでは `last` を書かない。初めの状態に着いた 2 件目以降なら、省かない', () => {
     const player = go(play('steady-1'), 1);
@@ -177,9 +145,10 @@ describe('共有 URL の書き方（SHR-01、設計書 5.12）', () => {
 describe('共有 URL の検査（SHR-02）', () => {
   const full = written('load-drop-1', go(play('load-drop-1', { doppler: -2, decay: false }), 60, 1), { figure: 'wave', wave: 'heat', span: 600, tab: 'history' }, 600);
   const usual = written('steady-1', go(play('steady-1'), 1, 1));
+  const slow = written('xenon-day-1', go(play('xenon-day-1'), 1, 1));
 
   it('もとの文字は読める', () => {
-    expect([problem(full), problem(usual)]).toEqual([null, null]);
+    expect([problem(full), problem(usual), problem(slow)]).toEqual([null, null, null]);
   });
 
   const cases: Readonly<Record<string, readonly [ShareProblem, ...string[]]>> = {
@@ -193,11 +162,13 @@ describe('共有 URL の検査（SHR-02）', () => {
       'unreadable', ...['', 'doppler', 'doppler:', 'doppler:0:0', 'doppler:x', 'doppler:NaN', 'doppler:Infinity', 'doppler:-0', 'doppler:0.0', 'doppler:+1', 'doppler: 0', 'doppler:1e0', 'doppler:0x0', 'doppler:0,doppler:0', 'doppler:0,', ',doppler:0', 'doppler:-2.5', 'moderator:-20', 'decay:1', 'auto:1', 'decay:2', 'decay:false', 'auto:', 'power:50', 'rod:0', 'Doppler:0', '__proto__:0', 'toString:0'].map((set) => `v=1&e=steady-1&set=${set}`),
     ],
     '組み替えの値が範囲の外': ['out-of-range', ...['doppler:0.001', 'doppler:-1e+300', 'moderator:1000', 'moderator:-1000', 'doppler:0,moderator:1e+21'].map((set) => `v=1&e=steady-1&set=${set}`)],
-    '見え方と長さ': ['unreadable', ...['fig=plant', 'fig=', 'fig=x', 'fig=Wave', 'wave=power', 'wave=x', 'span=60', 'span=61', 'span=600.0', 'tab=values', 'tab=log', 'len=1', 'len=0.10', 'len=.1', 'len=5', 'len='].map((item) => `v=1&e=steady-1&${item}`)],
+    '見え方と長さ': ['unreadable', ...['fig=plant', 'fig=', 'fig=x', 'fig=Wave', 'wave=power', 'wave=x', 'span=60', 'span=61', 'span=600.0', 'tab=values', 'tab=log', 'len=1', 'len=0.10', 'len=.1', 'len=5', 'len=', 'wave=slow&fig=wave'].map((item) => `v=1&e=steady-1&${item}`), ...['wave=power', 'wave=Slow', 'span=172801', 'len=7200'].map((item) => `v=1&e=xenon-day-1&${item}`)],
     '状態の数が合わない': [
       'unreadable', `${usual},1`, usual.slice(0, -2), 'v=1&e=steady-1&now=', 'v=1&e=steady-1&now=0', usual.replace('&now=', '&now=0,'), 'v=1&e=steady-1&now=&last=',
       // 崩壊熱の数は、原子炉で決まる
       usual.replace('e=steady-1', 'e=steady-1&set=decay:0'), full.replace(',decay:0', ''),
+      // キセノンとホウ素の 4 つも、原子炉で決まる
+      usual.replace('e=steady-1', 'e=xenon-day-1'), slow.replace('e=xenon-day-1', 'e=steady-1'), slow.slice(0, slow.lastIndexOf(',')), `${slow},1`,
     ],
     '`last` だけがある': ['unreadable', `v=1&e=steady-1&last=${partOf(usual, 'last')}`],
     '長すぎる': ['unreadable', `v=1&e=steady-1&set=doppler:0.${'0'.repeat(MAX_LENGTH)}1`, `v=2&x=${'0'.repeat(MAX_LENGTH)}`],
@@ -213,14 +184,14 @@ describe('共有 URL の検査（SHR-02）', () => {
 
   it('状態の、どの数も、同じ値の別の書き方と、数でないものを断る。`last` も同じ', () => {
     const wrong = ['', ' ', 'x', 'NaN', 'Infinity', '-0', '+1', '01', '1.0', '1e0', '0x1', '1_0', '１', 'null', 'true'];
-    for (const key of ['now', 'last']) {
-      const values = partOf(usual, key).split(',');
+    for (const text of [usual, slow]) for (const key of ['now', 'last']) {
+      const values = partOf(text, key).split(',');
       values.forEach((value, index) => {
         if (index === 26 || index === 27) return; // スクラムの理由と時刻は、空もある
-        for (const other of [...wrong, `${value}0`.replace(/^(\d+)0$/, '$1.0'), ` ${value}`]) expect([key, index, other, problem(swap(usual, key, index, other))]).toEqual([key, index, other, 'unreadable']);
+        for (const other of [...wrong, `${value}0`.replace(/^(\d+)0$/, '$1.0'), ` ${value}`]) expect([key, index, other, problem(swap(text, key, index, other))]).toEqual([key, index, other, 'unreadable']);
       });
       // 理由だけ、時刻だけのスクラム
-      expect([problem(swap(usual, key, 26, 'manual')), problem(swap(usual, key, 27, '0'))]).toEqual(['unreadable', 'unreadable']);
+      expect([problem(swap(text, key, 26, 'manual')), problem(swap(text, key, 27, '0'))]).toEqual(['unreadable', 'unreadable']);
     }
   });
 
@@ -229,10 +200,15 @@ describe('共有 URL の検査（SHR-02）', () => {
     const texts = [impossible(0, '-1'), impossible(0, '0.5'), impossible(0, String(LAST_TICK + 1)), impossible(1, '0'), impossible(1, '1e+300'), impossible(2, '0'), impossible(17, '1'), impossible(20, '-1'), impossible(24, '2'), impossible(28, '1.5'), swap(impossible(26, 'other'), 'now', 27, '0'), swap(impossible(26, 'manual'), 'now', 27, '999')];
     for (const text of texts) expect([text, problem(text)]).toEqual([text, 'impossible']);
     expect(problem(swap(usual, 'last', 1, '0'))).toBe('impossible');
+    // ヨウ素、キセノン、いまの濃度、目標の濃度（SHR-05）
+    for (const [index, value] of [[32, '0'], [32, '11'], [33, '-1'], [33, '11'], [34, '0.5'], [34, '2001'], [35, '0'], [35, '2000.5']] as const) for (const key of ['now', 'last']) {
+      expect([key, index, value, problem(swap(slow, key, index, value))]).toEqual([key, index, value, 'impossible']);
+    }
+    expect(problem(swap(slow, 'now', 35, '790.25'))).toBeNull(); // 範囲の中なら、小数の目標も受け付ける
   });
 
   it('どこで切れても、例外を出さない。状態は、途中で切れたら読まない', () => {
-    for (const text of [full, usual]) {
+    for (const text of [full, usual, slow]) {
       const whole = read(text);
       const found: string[] = [];
       for (let length = 0; length < text.length; length += 1) {
@@ -255,7 +231,7 @@ describe('共有 URL の検査（SHR-02）', () => {
     const letters = '0123456789.,:&=-+eEvn%#x \u3042';
     const count = { ok: 0, no: 0 };
     for (let i = 0; i < 6000; i += 1) {
-      let text = random() < 0.5 ? full : usual;
+      let text = [full, usual, slow][at(3)]!;
       for (let times = 1 + at(3); times > 0; times -= 1) {
         const [from, letter] = [at(text.length), letters[at(letters.length)]!];
         text = random() < 0.6 ? text.slice(0, from) + letter + text.slice(from + 1) : random() < 0.5 ? text.slice(0, from) + letter + text.slice(from) : text.slice(0, from) + text.slice(from + 1);

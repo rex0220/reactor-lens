@@ -22,7 +22,7 @@ export function productRecords(seed: number, sections: number, each: (plant: Pla
     for (let i = 0; i < 40; i += 1) {
       const before = session.current.state;
       if (random() < 0.4) {
-        const change = pick<Change>([{ rod: Math.round(random() * 200) / 200 }, { load: Math.round(random() * 110) / 100 }, { pump: random() < 0.5 }, { pumpSpeed: Math.round(50 + random() * 60) / 100 }, { autoScram: random() < 0.5 }, { scram: true }, { rod: 0.2, load: 1 }]);
+        const change = pick<Change>([...(session.plant.slow ? [{ boron: 1 + Math.floor(random() * 2000) }, { boron: 795 }] : []), { rod: Math.round(random() * 200) / 200 }, { load: Math.round(random() * 110) / 100 }, { pump: random() < 0.5 }, { pumpSpeed: Math.round(50 + random() * 60) / 100 }, { autoScram: random() < 0.5 }, { scram: true }, { rod: 0.2, load: 1 }]);
         if (session.control(change).kind !== 'changed') continue;
       } else {
         if (session.step(wild || random() < 0.05 ? 60 : pick([0.1, 0.1, 1, 1]))) break;

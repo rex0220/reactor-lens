@@ -1,4 +1,4 @@
-import { FIGURES, type Figure, type Look, SPANS, WAVES } from '../../share/look';
+import { FIGURES, type Figure, type Look, SPANS, wavesOf } from '../../share/look';
 import type { Text } from '../../text';
 import { clock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -56,11 +56,12 @@ function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps
         {r.note}{' '}
         <Key color="here" isLine={false}>
           {r.before}
-        </Key>
+        </Key>{' '}
+        {plant.slow === null ? r.noSlow : r.rodsOut}
       </>
     );
   // 崩壊熱を無しにすると、熱出力と核分裂の出力の線は重なる（1B-01）
-  const note = wave === 'heat' ? w.scaled : plant.kinetics.decayGroups.length > 0 ? w.decay : '';
+  const note = wave !== 'power' ? w.scaled : plant.kinetics.decayGroups.length > 0 ? w.decay : '';
   const reason = blankReason(handle, span, text, (seconds) => clock(seconds, text.time));
   return (
     <>
@@ -86,11 +87,12 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
       area="figure"
       tools={
         <>
-          <span className="mr-auto font-mono text-[0.9375rem] font-semibold whitespace-nowrap text-here tabular-nums">{shownTime(handle.player, text)}</span>
+          {/* 「15 時間 43 分 55.08 秒」は、文字を大きくした狭い窓の 1 行に入らない。1 行に入る間は、折り返さない */}
+          <span className="mr-auto font-mono text-[0.9375rem] font-semibold text-here tabular-nums">{shownTime(handle.player, text)}</span>
           <Segments label={t.title} current={figure} choices={FIGURES.map((key) => ({ key, label: t.names[key] }))} onChoose={(key) => onLook({ figure: key })} />
           {figure === 'wave' ? (
             <>
-              <Segments label={w.title} current={wave} choices={WAVES.map((key) => ({ key, label: w.names[key] }))} onChoose={(key) => onLook({ wave: key })} />
+              <Segments label={w.title} current={wave} choices={wavesOf(handle.player.plant).map((key) => ({ key, label: w.names[key] }))} onChoose={(key) => onLook({ wave: key })} />
               <Segments label={w.span} current={span} choices={SPANS.map((key) => ({ key, label: w.spans[key] }))} onChoose={(key) => onLook({ span: key })} />
             </>
           ) : null}

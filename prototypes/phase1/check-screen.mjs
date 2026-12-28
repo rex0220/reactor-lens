@@ -1,5 +1,6 @@
-// 製品の画面を、窓 38 通りで調べる（設計書 5.14、付録 C.7）。
+// 製品の画面を、窓 38 通りで調べる（設計書 5.14・6.8、付録 C.7・C.17）。
 // 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-screen.mjs [何組目] [組の数] [文字の大きさ（%）] [写真を置く場所]
+// SCENES=谷,負荷を下げて 1 日 のように、場面も選べる
 import { launch } from './chrome.mjs';
 const SIZES = [[1920,1080],[1680,1050],[1440,900],[1366,768],[1366,650],[1280,800],[1280,720],[1280,600],[1200,600],[1199,680],[1180,820],[1024,768],[1024,680],[900,700],[820,1180],[768,1024],[768,680],[767,544],[767,543],[844,390],[740,360],[667,375],[640,360],[568,320],[480,544],[480,543],[480,320],[479,544],[430,932],[390,844],[390,667],[390,544],[360,740],[320,568],[320,544],[390,500],[360,480],[320,480]];
 const [part = 0, parts = 1, percent = 100] = process.argv.slice(2, 5).map(Number);
@@ -20,9 +21,9 @@ const probe = `(async () => {
     add('並びが落ち着かない', innerWidth + '');
   };
   const controls = () => [...one('.controls').querySelectorAll('button')];
-  // 計算が 0.3 秒より短ければ「止める」に替わらないので、履歴が 0.2 秒動かなくなるまで待つ。計算の途中に押したものは、効かない
+  // 計算が 0.3 秒より短ければ「止める」に替わらないので、履歴が 0.5 秒動かなくなるまで待つ。計算の途中に押したものは、効かない
   const now = () => one('.controls button').textContent + one('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext');
-  const press = async (i) => { controls()[i].click(); for (let before = '', same = 0; same < 4 || before.startsWith('■'); ) { await new Promise((ok) => setTimeout(ok, 50)); same = now() === before ? same + 1 : 0; before = now(); } await drawn(); };
+  const press = async (i) => { controls()[i].click(); for (let before = '', same = 0; same < 10 || before.startsWith('■'); ) { await new Promise((ok) => setTimeout(ok, 50)); same = now() === before ? same + 1 : 0; before = now(); } await drawn(); };
   const choose = async (id) => { const s = one('select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, id); s.dispatchEvent(new Event('change', { bubbles: true })); await drawn(); };
   const NEXT = 3; // 次のできごとまで
   const slide = async (min, max, step, value) => { const e = one('.controls input[min="' + min + '"][max="' + max + '"][step="' + step + '"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 400)); await drawn(); };
@@ -52,17 +53,30 @@ const probe = `(async () => {
     },
     // 手でコピーする欄。知らせの中で、いちばん場所を取る
     '知らせ': async () => { clipboard(undefined); await copy(); if (!one('.notice input')) add('知らせが出ない', ''); },
+    // キセノンとホウ素を計算する実験。操作の欄が 1 行ふえ、反応度の内訳が 7 行、波形の組が 3 つになる
+    '谷': async () => { await choose('xenon-pit-1'); for (let i = 0; i < 4; i += 1) await press(NEXT); },
+    '負荷を下げて 1 日': async () => { await choose('xenon-day-1'); await press(NEXT); await press(NEXT); },
+    // 目標の欄に、受け付けない数を書いたまま。範囲の知らせを、欄の下に重ねる
+    'ホウ素': async () => {
+      await choose('boron-dilute-1'); await press(NEXT); await goal('2000'); await press(NEXT); await goal('3000');
+      if (!one('.controls [aria-invalid=true]')) add('範囲の知らせが出ない', '');
+    },
   };
+  const goal = async (value) => { const e = one('.controls input[inputmode=numeric]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 400)); await drawn(); };
+  const picked = ${JSON.stringify(process.env.SCENES?.split(',') ?? null)};
   const clipboard = (value) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
   const copy = async () => { one('header button').click(); await new Promise((ok) => setTimeout(ok, 100)); await drawn(); };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
   for (const [turn, [scene, go]] of Object.entries(SCENES).entries()) {
+    if (picked && !picked.includes(scene)) continue;
     await go();
-    // 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）。横軸の長さと値の欄は、場面と図ごとに替える
-    for (const lang of ['ja', 'en']) for (const fig of [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
+    const isSlow = one('.page.slow') !== null;
+    if (isSlow !== turn >= 8) add('計算する実験かどうかが違う', scene);
+    // 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。横軸の長さと値の欄は、場面と図ごとに替える
+    for (const lang of ['ja', 'en']) for (const fig of isSlow ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
       one('button[lang=' + lang + ']').click(); await drawn();
       segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0][turn]].click(); await drawn(); }
+      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2][turn]].click(); await drawn(); }
       segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
       const more = one('button[aria-expanded]');
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
@@ -78,7 +92,8 @@ const probe = `(async () => {
       for (const e of document.querySelectorAll('.meters dt, .meters dd')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > box(one('.meters-panel')).right)) add('計測が切れる', at + ' ' + e.textContent);
       if (!big && innerWidth < 768 && (innerWidth >= 480 || innerHeight >= 544)) { const [a, b] = [box(one('.story')), box(one('.figure'))]; const d = Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top); if (d > innerHeight) add('解説と図が一度に入らない ' + Math.round(d - innerHeight), at); }
       const area = one('.figure .absolute'); if (box(area).height < 120) add('図が小さすぎる', at + ' ' + box(area).height);
-      if (!big && innerWidth >= 1280 && box(one('.controls')).height > 80) add('操作が 3 段になる', at);
+      if (!big && innerWidth >= 1280 && box(one('.controls')).height > (isSlow ? 110 : 80)) add('操作の段が多い', at + ' ' + box(one('.controls')).height);
+      const tip = one('.controls [aria-invalid=true] ~ span[id]'); if (tip && (tip.scrollWidth > tip.clientWidth + 1 || box(tip).left < 0 || box(tip).right > innerWidth)) add('範囲の知らせが窓の外', at);
       const m = one('.meters-panel'); if (m.scrollHeight > m.clientHeight + 1) add('計測が縦に切れる', at);
       if (box(one('.story')).height < 30 || box(one('.values')).height < 50) add('解説か値の欄がつぶれる', at);
       if (box(one('.changes')).height < 17) add('標準と違う値が見えない', at);
@@ -86,7 +101,7 @@ const probe = `(async () => {
       for (const svg of document.querySelectorAll('svg')) { const r = box(svg); if (r.width === 0) continue; const texts = [...svg.querySelectorAll('text')]; const boxes = texts.map(box);
         for (const t of texts) if (parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a < 11.99) add('図の文字が小さい', at);
         boxes.forEach((b, i) => { if (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 2) add('図の文字がはみ出す', at + ' ' + texts[i].textContent); boxes.slice(i + 1).forEach((c, j) => { if (hit(b, c, 2.5)) add('図の文字が重なる', at + ' ' + texts[i].textContent + ' × ' + texts[i + 1 + j].textContent); }); }); }
-      if (scene === '定格' && fig === 0 && lang === 'ja' && !open) Object.assign(heights, { page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4) });
+      if (['定格', '谷'].includes(scene) && fig === 0 && lang === 'ja' && !open) heights[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
     }
   }
   one('button[lang=ja]').click(); segments(['大きく見る図', 'Large figure']).children[2].click(); await drawn();

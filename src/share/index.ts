@@ -1,7 +1,7 @@
 import { initialState, type Opening, type Plant, restoreState, SECTION_LENGTHS, type SectionLength, type State } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
 import { buildPlant, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf, usualOf } from './experiment';
-import { FIGURES, FIRST_LENGTH, FIRST_LOOK, type Look, SPANS, TABS, WAVES } from './look';
+import { FIGURES, FIRST_LENGTH, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from './look';
 
 // 共有 URL の `#` の後ろ（docs/architecture.md 5.12、SHR-01〜05）。
 //
@@ -42,17 +42,20 @@ function readNumber(text = ''): number | null {
   return Number.isFinite(value) && String(value) === text ? value : null;
 }
 
-/** 状態を `,` でつなぐ。スクラムしていなければ、理由と時刻は空。済んだ予定の操作の数は、時刻から分かるので書かない */
-function writeState({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, controls }: State): string {
-  const { rod: target, pump, pumpSpeed, load: demand, autoScram } = controls;
-  const values = [tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', target, pump, pumpSpeed, demand, autoScram];
+/**
+ * 状態を `,` でつなぐ。スクラムしていなければ、理由と時刻は空。ヨウ素・キセノン・いまの濃度・目標の濃度は、計算する原子炉だけ。
+ * 終わりは、いつも 1 文字の自動スクラムにする。数で終わると、途中で切れた文字を、別の値として読んでしまう。済んだ予定の操作の数は、時刻から分かるので書かない
+ */
+function writeState({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls }: State): string {
+  const { rod: target, pump, pumpSpeed, load: demand, autoScram, boron: goal } = controls;
+  const values = [tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', target, pump, pumpSpeed, demand, ...(slow === null || goal === null ? [] : [slow.iodine, slow.xenon, slow.boron, goal]), autoScram];
   return values.map(write).join();
 }
 /** `writeState()` の書いたものを読む。値の数か書き方が違えば null。ありうる状態かどうかは、`restoreState()` が調べる */
-function readState(text: string, { kinetics }: Plant): object | null {
+function readState(text: string, { kinetics, slow: isSlow }: Plant): object | null {
   const parts = text.split(',');
   const [delayed, heating] = [kinetics.whole.groups.length, kinetics.decayGroups.length];
-  if (parts.length !== 18 + delayed + heating) return null;
+  if (parts.length !== 18 + delayed + heating + (isSlow ? 4 : 0)) return null;
   const take = (count: number): (number | null)[] => parts.splice(0, count).map(readNumber);
   const [tick, neutron] = take(2);
   const [precursors, decay] = [take(delayed), take(heating)];
@@ -61,11 +64,14 @@ function readState(text: string, { kinetics }: Plant): object | null {
   const [rod, load] = take(2);
   const [reason, at] = parts.splice(0, 2);
   const scram = reason === '' && at === '' ? {} : { reason: reason === '' ? null : reason, tick: readNumber(at) };
-  const [target, pump, pumpSpeed, demand, autoScram] = [readNumber(parts[0]), readSwitch(parts[1]), readNumber(parts[2]), readNumber(parts[3]), readSwitch(parts[4])];
-  const controls = { rod: target, pump, pumpSpeed, load: demand, autoScram };
+  const autoScram = readSwitch(parts.pop());
+  const [target, pump, pumpSpeed, demand] = [readNumber(parts[0]), readSwitch(parts[1]), readNumber(parts[2]), readNumber(parts[3])];
+  const [iodine, xenon, boron, goal] = parts.slice(4).map(readNumber);
+  const controls = { rod: target, pump, pumpSpeed, load: demand, autoScram, ...(isSlow && { boron: goal }) };
+  const slow = isSlow ? { iodine, xenon, boron } : {};
   const state = { tick, neutron, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load };
-  if ([...precursors, ...decay, ...[state, scram, controls].flatMap((each) => Object.values(each))].includes(null)) return null;
-  return { ...state, precursors, decay, scram: 'reason' in scram ? scram : null, controls };
+  if ([...precursors, ...decay, ...[state, scram, controls, slow].flatMap((each) => Object.values(each))].includes(null)) return null;
+  return { ...state, precursors, decay, scram: 'reason' in scram ? scram : null, slow: isSlow ? slow : null, controls };
 }
 
 const isSettingKey = (name: string): name is SettingKey => (SETTING_KEYS as readonly string[]).includes(name);
@@ -148,7 +154,7 @@ export function decodeShare(text: string): ShareResult {
   if (state === null || before === null) return no('impossible');
 
   const figure = readChoice(values.get('fig'), FIGURES, FIRST_LOOK.figure);
-  const wave = readChoice(values.get('wave'), WAVES, FIRST_LOOK.wave);
+  const wave = readChoice(values.get('wave'), wavesOf(plant), FIRST_LOOK.wave);
   const span = readChoice(values.get('span'), SPANS, FIRST_LOOK.span);
   const tab = readChoice(values.get('tab'), TABS, FIRST_LOOK.tab);
   const length = readChoice(values.get('len'), SECTION_LENGTHS, FIRST_LENGTH);

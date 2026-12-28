@@ -1,4 +1,4 @@
-import { type Controls, CORE_RANGES, initialState, parsePlant, type ParseResult, type Plant, type PlantDefinition, type Range } from '../engine';
+import { BORON_RANGE, type Controls, CORE_RANGES, initialState, parsePlant, type ParseResult, type Plant, type PlantDefinition, type Range } from '../engine';
 import { type SampleId, SAMPLES } from '../samples';
 
 // 画面で組み替えられる値（UI-10。docs/architecture.md 5.11・5.12、AD-26）。単位は、定義の JSON と同じ。
@@ -26,6 +26,8 @@ export const BUILD_KEYS = [...NUMBER_KEYS, 'decay'] as const satisfies readonly 
 /** 並べる順。共有 URL も、この順で書く（5.12） */
 export const SETTING_KEYS = [...BUILD_KEYS, 'auto'] as const satisfies readonly SettingKey[];
 export const BUILD_RANGES: Readonly<Record<NumberKey, Range>> = { doppler: CORE_RANGES.doppler, moderator: CORE_RANGES.moderator };
+/** 操作の欄で受け付ける、ホウ素の目標の範囲（ppm） */
+export const BORON_GOALS: Range = BORON_RANGE;
 
 /** 定義に入っている、組み替えられる値 */
 export const settingsOf = ({ core, start }: Pick<PlantDefinition, 'core' | 'start'>): Settings =>
@@ -49,9 +51,11 @@ export function plantOf(sample: SampleId, settings: Settings = usualOf(sample)):
 /** 標準の値。定格運転の始めの値とする（5.11） */
 const STEADY = plantOf('steady-1');
 export const STANDARD: Settings = settingsOf(STEADY.definition);
-export const STANDARD_CONTROLS: Controls = initialState(STEADY).controls;
+const STEADY_CONTROLS = initialState(STEADY).controls;
+/** 操作の値の標準。ホウ素の目標だけは、その実験の始めの濃度とする（6.8）。計算しない実験では null */
+export const standardControls = ({ slow }: Pick<Plant, 'slow'>): Controls => ({ ...STEADY_CONTROLS, boron: slow && slow.start.boron });
 /** 並べる順。操作の欄と同じ */
-const CONTROL_KEYS = ['rod', 'load', 'pump', 'pumpSpeed', 'autoScram'] as const satisfies readonly (keyof Controls)[];
+const CONTROL_KEYS = ['rod', 'load', 'pump', 'pumpSpeed', 'boron', 'autoScram'] as const satisfies readonly (keyof Controls)[];
 
 /** 2 つの値で、違うもの。並べる順に返す */
 export const differing = (one: Settings, other: Settings): readonly SettingKey[] => SETTING_KEYS.filter((key) => one[key] !== other[key]);
@@ -60,10 +64,11 @@ export const differing = (one: Settings, other: Settings): readonly SettingKey[]
 export type Difference = { readonly kind: 'setting'; readonly key: SettingKey } | { readonly kind: 'control'; readonly key: (typeof CONTROL_KEYS)[number] };
 
 /** 組み替えた値と、いまの操作の値のうち、標準と違うもの（5.11）。自動スクラムの始めの値は、いまの値が標準のときだけ挙げる */
-export function changesFrom(settings: Settings, controls: Controls): readonly Difference[] {
+export function changesFrom(plant: Plant, controls: Controls): readonly Difference[] {
+  const [settings, standard] = [settingsOf(plant.definition), standardControls(plant)];
   return [
     ...BUILD_KEYS.filter((key) => settings[key] !== STANDARD[key]).map((key) => ({ kind: 'setting', key }) as const),
-    ...CONTROL_KEYS.filter((key) => controls[key] !== STANDARD_CONTROLS[key]).map((key) => ({ kind: 'control', key }) as const),
-    ...(settings.auto !== STANDARD.auto && controls.autoScram === STANDARD_CONTROLS.autoScram ? [{ kind: 'setting', key: 'auto' } as const] : []),
+    ...CONTROL_KEYS.filter((key) => controls[key] !== standard[key]).map((key) => ({ kind: 'control', key }) as const),
+    ...(settings.auto !== STANDARD.auto && controls.autoScram === standard.autoScram ? [{ kind: 'setting', key: 'auto' } as const] : []),
   ];
 }

@@ -14,7 +14,7 @@ if (file === undefined) throw new Error('書き出すファイルを書いてく
 
 // 画面と同じコードを動かす
 const { load, close } = await loaderOf(process.cwd());
-const [{ plantOf, usualOf }, { createPlayer }, { textOf }, { FIGURES, SPANS, TABS, WAVES }] = await Promise.all(['share/experiment', 'ui/model/player', 'ui/model/opened', 'share/look'].map(load));
+const [{ plantOf, usualOf }, { createPlayer }, { textOf }, { FIGURES, SPANS, TABS, wavesOf }] = await Promise.all(['share/experiment', 'ui/model/player', 'ui/model/opened', 'share/look'].map(load));
 
 const lines = [`# ${process.arch}（Node.js ${process.version}、${process.platform}）`];
 /** できごとを `種類 理由@刻み` で書く。理由が無ければ、種類だけ @param {{ readonly kind: string, readonly reason?: string, readonly tick: number }} event */
@@ -22,9 +22,10 @@ const written = ({ kind, reason, tick }) => `${kind}${reason === undefined ? '' 
 for (const [sample, changes, moves] of RUNS) {
   const player = createPlayer(plantOf(sample, { ...usualOf(sample), ...changes }));
   player.setAnimated(false);
+  const waves = wavesOf(player.plant);
   const pick = () => {
     const at = lines.length;
-    const text = textOf({ sample, player, look: { figure: FIGURES[at % FIGURES.length], wave: WAVES[at % WAVES.length], span: SPANS[at % SPANS.length], tab: TABS[at % TABS.length] } });
+    const text = textOf({ sample, player, look: { figure: FIGURES[at % FIGURES.length], wave: waves[at % waves.length], span: SPANS[at % SPANS.length], tab: TABS[at % TABS.length] } });
     if (text === null) throw new Error('URL にできません');
     const { cause, events } = player.record;
     lines.push(`${text}\t${cause.kind}\t${events.map(written).join()}`);

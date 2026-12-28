@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, inspect, type PlantEvent, type State } from '../src/engine';
 import { thermalPower } from '../src/engine/kinetics';
-import { type SampleId, SAMPLE_IDS, SAMPLES, SLOW_SAMPLE_IDS, SLOW_SAMPLES, type SlowSampleId } from '../src/samples';
+import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { observeSlow } from './checks/slow-outcomes';
-import { plantOf, put, slowItems, standard } from './helpers';
+import { FAST_SAMPLE_IDS, plantOf, put, SLOW_SAMPLE_IDS, slowItems, type SlowSampleId, standard } from './helpers';
 import { named, runTicks } from './run';
 
 /** 実験を動かし、`marks` の時刻（秒）の値と、途中の最大を集める */
@@ -25,11 +25,14 @@ function observe(id: SampleId, seconds: number, marks: readonly number[] = [], .
 const celsius = (kelvin: number): number => kelvin - 273.15;
 const pcm = ({ reactivity }: ReturnType<typeof inspect>): number[] => [reactivity.rods, reactivity.doppler, reactivity.moderator].map((part) => Number((part * 1e5).toFixed(1)));
 
+it('選べる実験は 7 つで、キセノンとホウ素を計算する 3 つを、後に並べる（6.7）', () => {
+  expect(SAMPLE_IDS).toEqual([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]);
+});
+
 describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => {
   it('どれも標準の値で始まり、違うのは、名前と予定の操作だけ', () => {
-    expect(SAMPLE_IDS).toEqual(['steady-1', 'rod-out-1', 'load-drop-1', 'pump-stop-1']);
     expect(SAMPLES['rod-out-1']).toEqual(standard());
-    for (const id of SAMPLE_IDS) {
+    for (const id of FAST_SAMPLE_IDS) {
       const { name, schedule, ...rest } = SAMPLES[id];
       const { name: _, schedule: __, ...expected } = standard();
       expect(rest).toEqual(expected);
@@ -98,7 +101,8 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
       const result = advance(plant, state, 60);
       if (result.kind !== 'advanced') throw new Error(result.kind);
       ({ state } = result);
-      events.push(...result.events.filter(({ kind }) => kind !== 'scheduled'));
+      // 予定の操作と、それによる手動のスクラムは、`runTicks()` のできごとに入らない
+      events.push(...result.events.filter((event) => event.kind !== 'scheduled' && !(event.kind === 'scram' && event.reason === 'manual')));
     }
     const ticks = runTicks(plant, 120);
     expect(ticks.state).toStrictEqual(state);
@@ -111,7 +115,7 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
   function seen(id: SlowSampleId, ...hours: number[]) {
     const marks = new Map<number, ReturnType<typeof inspect>>();
     const outs: number[] = [];
-    const result = observeSlow(id, SLOW_SAMPLES[id], undefined, undefined, (plant, now) => {
+    const result = observeSlow(id, SAMPLES[id], undefined, undefined, (plant, now) => {
       const time = now.tick / plant.ticksPerSecond / 3600;
       if (time <= 2 && now.tick % (plant.ticksPerSecond * 60) === 0) outs.push(inspect(plant, now).rodsOut * 1e5);
       if (hours.includes(time)) marks.set(time, inspect(plant, now));
@@ -120,12 +124,11 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
   }
 
   it('標準の値に、キセノンとホウ素の項目だけを足してある。違うのは、名前、始めの濃度、予定の操作', () => {
-    expect(SLOW_SAMPLE_IDS).toEqual(['xenon-pit-1', 'xenon-day-1', 'boron-dilute-1']);
     const { name: _, schedule: __, ...values } = standard();
     const all = SLOW_SAMPLE_IDS.map((id) => {
-      const { name, schedule, ...rest } = SLOW_SAMPLES[id];
+      const { name, schedule, ...rest } = SAMPLES[id];
       expect(rest).toEqual({ ...values, ...slowItems(rest.boron.start) });
-      expect(plantOf(SLOW_SAMPLES[id]).slow).not.toBeNull();
+      expect(plantOf(SAMPLES[id]).slow).not.toBeNull();
       return [name, rest.boron.start, schedule];
     });
     expect(all).toEqual([
@@ -133,8 +136,6 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
       ['負荷を下げて 1 日おく', 800, [{ at: 10, set: { load: 90 } }]],
       ['ホウ素を薄める', 800, [{ at: 10, set: { boron: 790 } }]],
     ]);
-    // 選べる実験の一覧には、画面ができてから入れる（6.13 の 3）
-    expect(SAMPLE_IDS.filter((id) => (SLOW_SAMPLE_IDS as readonly string[]).includes(id))).toEqual([]);
   });
 
   it('止めた後のキセノン: 2.83 時間後から 15.73 時間後まで、棒を全部抜いても臨界に届かない', () => {
@@ -142,7 +143,7 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
     expect(kinds).toEqual(['rods-out -', 'rods-out +']);
     expect(Object.values(values)).toEqual([2.83, 8.1, -753, 15.73].map((value, i) => expect.closeTo(value, i === 2 ? -1 : 1) as number));
     // 始めは +195 pcm。冷えたぶんで、いったん上がる
-    const plant = plantOf(SLOW_SAMPLES['xenon-pit-1']);
+    const plant = plantOf(SAMPLES['xenon-pit-1']);
     expect(inspect(plant, initialState(plant)).rodsOut * 1e5).toBeCloseTo(195, -1);
     expect(Math.max(...outs)).toBeCloseTo(1324, -1);
     expect(at(40).rodsOut * 1e5).toBeCloseTo(3115, -1);
