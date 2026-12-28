@@ -565,12 +565,31 @@ describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
     expect([player.draft?.value, player.latest]).toEqual([0.9, 3]);
     player.release();
     expect(listOf(player)).toEqual(direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]));
+    // 0.3 秒を過ぎた描画で、そのまま終わったときも。押せないところを見せていないので、離したことは届く（P42）
+    const edge = working();
+    edge.advance(LONG_SECONDS - 0.11, SLOW); // 始めの 0.1 秒と合わせて、0.29 秒
+    edge.adjust('load', 0.9, true);
+    edge.advance(0.02, FAST);
+    expect([edge.motion, edge.working]).toEqual(['follow', null]);
+    pass(edge, 2);
+    expect([edge.draft?.value, edge.latest]).toEqual([0.9, 3]);
+    edge.release();
+    expect(listOf(edge)).toEqual(direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]));
     // 長い計算の後に、改めてつかんだものも、離すまで待つ
     const long = working(1);
     settle(long, SLOW);
     long.adjust('load', 0.9, true);
     pass(long, 2);
     expect([long.draft?.value, long.latest]).toEqual([0.9, 3]);
+    // 長い計算をやめた後の、短い計算の間につかんだものも
+    const stopped = working(1);
+    stopped.pause();
+    stopped.step();
+    stopped.advance(0.1, SLOW);
+    stopped.adjust('load', 0.9, true);
+    settle(stopped);
+    pass(stopped, 2);
+    expect([stopped.draft?.value, stopped.latest]).toEqual([0.9, 3]);
   });
   it('計算の間にスクラムしたら、待っていた制御棒の値は取り消す', () => {
     const player = createPlayer(PLANTS.pump);

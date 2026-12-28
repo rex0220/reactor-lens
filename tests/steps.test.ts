@@ -15,6 +15,7 @@ describe('刻みの誤差（ENG-05）', () => {
   ])('%s: 始めから終わりまでのすべての刻みで、8 倍細かい刻みと、差が小さく、できごとの順が同じ', (id, seconds, neutron, power, temperature, pressure) => {
     const { most, kinds, exactKinds, end } = differences(SAMPLES[id], seconds);
     expect([kinds, end]).toEqual([exactKinds, undefined]);
+    expect(kinds.filter((kind) => kind === 'scheduled').length).toBe(id === 'steady-1' ? 0 : 1);
     expect(most.neutron).toBeLessThan(neutron);
     expect(most.power).toBeLessThan(power);
     expect(most.temperature).toBeLessThan(temperature);
@@ -29,7 +30,7 @@ describe('刻みの誤差（ENG-05）', () => {
   ])('%s: 初めの %d 秒のすべての刻みで、ヨウ素・キセノン・ホウ素も含めて、差が小さい（TST-06）', (id, seconds, neutron, power, temperature, pressure, slow) => {
     const { most, kinds, exactKinds, end } = differences(SAMPLES[id], seconds);
     expect([kinds, end]).toEqual([exactKinds, undefined]);
-    expect(kinds).toEqual(id === 'boron-dilute-1' ? ['boron-arrived'] : []);
+    expect(kinds).toEqual({ 'xenon-pit-1': ['scheduled', 'scram'], 'xenon-day-1': ['scheduled'], 'boron-dilute-1': ['scheduled', 'boron-arrived'] }[id]);
     for (const [key, limit] of Object.entries({ neutron, power, temperature, pressure, slow })) expect(most[key as keyof typeof most], key).toBeLessThan(limit);
     // 同じ刻みどうしを比べていれば、差が 0 になる
     expect(most.pressure).toBeGreaterThan(pressure / 10);

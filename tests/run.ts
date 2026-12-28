@@ -1,5 +1,5 @@
 import { BORON_RANGE, initialState, type Plant, type PlantEvent, type State } from '../src/engine';
-import { applyChange } from '../src/engine/state';
+import { applySchedule } from '../src/engine/section';
 import { advanceTick } from '../src/engine/tick';
 
 /**
@@ -21,13 +21,12 @@ export function runTicks(plant: Plant, seconds: number, watch: (state: State) =>
   return { state, events };
 }
 
-/** 予定の操作を入れながら、1 刻み進める関数を作る。予定の操作そのものは、できごとに入れない */
+/** 予定の操作を入れながら、1 刻み進める関数を作る。予定の操作と、それによるスクラムも、できごとに入れる（2C-02） */
 export const stepper = (plant: Plant) => (from: State): { state: State; events: readonly PlantEvent[] } => {
-  const due = plant.schedule[from.applied];
-  const state = due?.tick === from.tick ? { ...applyChange(from, due.change), applied: from.applied + 1 } : from;
+  const { state, events } = plant.schedule[from.applied]?.tick === from.tick ? applySchedule(plant, from) : { state: from, events: [] };
   const result = advanceTick(plant, state);
   if (typeof result === 'string') throw new Error(`${from.tick} 刻みで計算できない: ${result}`);
-  return result;
+  return events.length === 0 ? result : { state: result.state, events: [...events, ...result.events] };
 };
 
 /** できごとを「種類 理由 秒」にする。1 刻みは 0.005 秒なので、小数 3 桁まで書く */

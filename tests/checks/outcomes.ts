@@ -88,6 +88,9 @@ export function checkOutcomes(id: FastSampleId, indexes: Iterable<number>): Repo
       tally.checked += 1;
       tally.count([...new Set(events.map((event) => ('reason' in event ? `${event.kind} ${event.reason}` : event.kind)))].join('・') || 'できごと無し');
       if (state.tick !== seconds * plant.ticksPerSecond || endOf(events)) tally.failures.push(`${index}: 最後まで進まない`);
+      // どの実験も、予定の操作は 1 つまでで、手でスクラムするものは無い
+      const planned = events.filter((event) => event.kind === 'scheduled' || (event.kind === 'scram' && event.reason === 'manual')).map(({ kind, tick }) => `${kind} ${tick}`);
+      if (planned.join() !== plant.schedule.map(({ tick }) => `scheduled ${tick}`).join()) tally.failures.push(`${index}: 予定の操作 ${planned.join('・')}`);
       for (const [name, isMet] of Object.entries(rules)) if (!isMet(plant, outcome, events)) tally.failures.push(`${index}: ${name}`);
       tally.width('熱出力の最大 %', highestPower * 100);
       tally.width('終わりの熱出力 %', power * 100);

@@ -71,9 +71,9 @@ export function checkReturns(indexes: Iterable<number>, ticksPerSecond: number):
     if (broken > 0) tally.failures.push(`${name}: おかしな値が ${broken} 刻み`);
     if (reached !== end) tally.failures.push(`${name}: 終わり方 ${reached}（${at} 時間）`);
     if (reached === null && at !== hours) tally.failures.push(`${name}: 途中で止まった`);
-    if (Number.isNaN(back) === isBack) tally.failures.push(`${name}: 臨界に戻る ${back}`);
+    if (Number.isNaN(back) === isBack) tally.failures.push(`${name}: 核分裂の出力が 0.1% を超えた時刻 ${back}`);
     tally.width(`${name} 終わり 時間`, at);
-    if (isBack) tally.width(`${name} 戻る 時間`, back);
+    if (isBack) tally.width(`${name} 出力が 0.1% を超える 時間`, back);
     tally.width(`${name} 反応度 pcm`, lowest, highest);
   }
   return tally;

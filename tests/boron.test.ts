@@ -158,6 +158,28 @@ describe('計算の間に打った数（5.5、2RB-05）', () => {
     settle(cut);
     expect([goalOf(cut), cut.record.state.controls.load]).toEqual([800, 0.95]);
   });
+  it('0.3 秒を過ぎても、その描画で終われば、押せないところは見せていないので、打っている数は残る（2E-02）', () => {
+    for (const over of [-0.001, 0.001, 0.5]) {
+      const player = working();
+      player.advance(LONG_SECONDS - 0.02, SLOW);
+      player.adjust('boron', 79, true);
+      expect(player.working).toBeNull();
+      player.advance(0.02 + over, FAST);
+      expect([player.motion, player.working]).toEqual(['still', null]);
+      for (let i = 0; i < 100; i += 1) player.advance(0.1, FAST);
+      expect([over, player.draft?.value, goalOf(player), player.latest]).toEqual([over, 79, 800, 2]);
+    }
+  });
+  it('続けて始まった次の計算で、押せないところを見せたら、取り消す（2E-02）', () => {
+    const player = working();
+    player.advance(LONG_SECONDS - 0.02, SLOW);
+    player.step();
+    player.adjust('boron', 79, true);
+    player.advance(0.021, FAST); // 1 つ目が終わり、2 つ目が始まる
+    expect([player.motion, player.working !== null, player.draft]).toEqual(['work', true, null]);
+    settle(player);
+    expect([goalOf(player), player.draft, player.latest]).toEqual([800, null, 3]);
+  });
   it('長くなった後に打った数は、受け付けない', () => {
     const player = working();
     long(player);

@@ -89,6 +89,32 @@ describe('1 区間を、刻みの数で区切る（ENG-04・ENG-08、AD-23）', 
     for (const ticks of [0, -1, Number.NaN]) expect(() => run.next(ticks)).toThrow(RangeError);
   });
 
+  it('途中の値を書き換えても、計算には戻らない。見る関数の中でも、後からでも（設計書 5.3 の 2、2C-01）', () => {
+    const plant = plantOf(SAMPLES['boron-dilute-1']);
+    const start = initialState(plant);
+    /** 数を、中まですべて 0 にする */
+    const wreck = (value: object): void => {
+      for (const [key, each] of Object.entries(value)) {
+        if (typeof each === 'object' && each !== null) wreck(each);
+        else Object.assign(value, { [key]: 0 });
+      }
+    };
+    const ends = [null, 'すぐに', '後で'].map((when) => {
+      let kept: Glance[] = [];
+      const run = startSection(plant, start, 1, { onTick: (glance) => (when === 'すぐに' ? wreck(glance) : void kept.push(glance)) });
+      let result = null;
+      while (result === null) {
+        result = run.next(7);
+        if (when === '後で') for (const glance of kept) wreck(glance);
+        kept = [];
+      }
+      return result;
+    });
+    expect(ends[0]).toMatchObject({ kind: 'advanced', state: { slow: { boron: 800 } } });
+    expect(ends.slice(1)).toStrictEqual([ends[0], ends[0]]);
+    expect(start.slow).toStrictEqual(plant.slow!.start);
+  });
+
   it('見る関数からの呼び直しは例外。例外の後は、続けられない（付録 B.6 の 1RA-07）', () => {
     const plant = after10({ rod: 17 });
     const again = startSection(plant, initialState(plant), 1, { onState: () => void again.next() });

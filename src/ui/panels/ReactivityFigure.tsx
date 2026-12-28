@@ -16,7 +16,7 @@ type Part = (typeof SLOW_PARTS)[number];
 const partsOf = ({ slow }: Plant): readonly Part[] => (slow === null ? PARTS : SLOW_PARTS);
 const valueOf = ({ reactivity, rodsOut }: Readings, part: Part): number => (part === 'rodsOut' ? rodsOut : reactivity[part]);
 const COLORS: Readonly<Record<Part, string>> = { rods: 'rods', doppler: 'doppler', moderator: 'moderator', xenon: 'xenon', boron: 'boron', total: 'ink', rodsOut: 'ink' };
-/** 枠だけの棒の、枠の太さ */
+/** 枠だけの棒の、枠の太さ。その 2 倍より短い棒は、枠では描けないので、塗る（2E-01） */
 const FRAME = 1.25;
 /** 即発臨界の線を引く、目盛りの幅（pcm）の下限 */
 const PROMPT_WIDTH = 1000;
@@ -73,13 +73,14 @@ function Bars({ handle, span, isSmall, font, text, small, layoutFor }: Omit<Figu
       {parts.map((part, i) => {
         const value = valueOf(now, part) * 1e5;
         const y = top + row * (i + 0.5) - thickness / 2;
-        const [left, right] = [x(Math.min(value, 0)), x(Math.max(value, 0))];
-        const wide = Math.abs(value) < NOTHING ? 0 : Math.max(right - left, 1);
+        // 1 ピクセルより短い棒は、0 の線の側をそろえて、1 ピクセルに伸ばす
+        const wide = Math.abs(value) < NOTHING ? 0 : Math.max(Math.abs(x(value) - x(0)), 1);
+        const left = value < 0 ? x(0) - wide : x(0);
         const color = `var(--color-${COLORS[part]})`;
         const bar =
-          part === 'rodsOut' ? (
+          part === 'rodsOut' && wide >= FRAME * 2 ? (
             // 枠は線の両側に半分ずつ太るので、そのぶん内側に描く
-            <rect data-part={part} x={left + FRAME / 2} y={y + FRAME / 2} width={Math.max(wide - FRAME, 0)} height={thickness - FRAME} rx={Math.min(2, thickness / 4)} fill="none" stroke={wide === 0 ? 'none' : color} strokeWidth={FRAME} />
+            <rect data-part={part} x={left + FRAME / 2} y={y + FRAME / 2} width={Math.max(wide - FRAME, 0)} height={thickness - FRAME} rx={Math.min(2, thickness / 4)} fill="none" stroke={color} strokeWidth={FRAME} />
           ) : (
             <rect data-part={part} x={left} y={y} width={wide} height={thickness} rx={Math.min(2, thickness / 4)} fill={color} />
           );

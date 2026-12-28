@@ -5,7 +5,8 @@ import { type SampleId, SAMPLES } from '../src/samples';
 import { createPlayer, type Player, type Speed } from '../src/ui/model/player';
 import { createTeller, type Teller } from '../src/ui/model/teller';
 import { type Json, plantOf, put } from './helpers';
-import { counts, judge, readable } from './judge';
+import { counts, judge, type Lead, readable } from './judge';
+import { leadTo, settle } from './story-tools';
 
 // 解説を、いつ書き換えるか（UI-05。設計書 5.9 の「いつ書き換えるか」）。何を書くかは explain.test.ts で調べる。
 
@@ -74,10 +75,11 @@ const positionAt = ({ player }: Stage, tick: number): number => {
   for (let at = player.oldest; at <= player.latest; at += 1) if (player.recordAt(at).state.tick === tick) return at;
   throw new Error(`${tick} の記録がありません`);
 };
-/** 書いた解説を、その間のすべての刻みの値と比べる */
-function check(at: Stage, story: Story): void {
-  const [from, to] = spanOf(story).map((tick) => positionAt(at, tick)) as [number, number];
-  judge(at.plant, at.player.recordAt(from), Array.from({ length: to - from }, (_, i) => at.player.recordAt(from + 1 + i)), story, counts());
+/** 書いた解説を、その間のすべての刻みの値と比べる。`start` は、書き始めの 1 つ前の記録。`leadIn` は、その前の 10 秒 */
+function check(at: Stage, story: Story, start: number | null = null, leadIn: (() => Lead) | null = null): void {
+  const [first, to] = spanOf(story).map((tick) => positionAt(at, tick)) as [number, number];
+  const from = start ?? first;
+  judge(at.plant, at.player.recordAt(from), Array.from({ length: to - from }, (_, i) => at.player.recordAt(from + 1 + i)), story, counts(), leadIn ?? (() => leadTo(at.player, from)));
   readable(story);
 }
 
@@ -113,7 +115,7 @@ describe('止まっている間の解説（UI-05、AD-24）', () => {
     const next = step();
     expect([spanOf(next), next.topics.map(({ kind }) => kind)]).toEqual([spanOf(old), expect.arrayContaining(['power'])]);
     expect(old.topics.map(({ kind }) => kind)).toEqual(['calm']);
-    check(at, next);
+    check(at, next, 2); // 同じ時刻の、操作の記録の後から
   });
 
   it('「次のできごとまで」と長い Step の計算中は、始める前の解説を残す（ENG-08）', () => {
@@ -344,13 +346,20 @@ describe('Run の間の解説（UI-05、設計書 5.9）', () => {
 
   it('残す記録が少なくても、残っているところから書く（STP-06）', () => {
     const at = stage('rod-out-1', undefined, 5);
+    // 捨てた記録も残っているもの。書き始めの前の 10 秒を、ここから求める
+    const { player: whole } = stage('rod-out-1');
+    whole.setLength(1);
     at.run(100, false);
     for (let second = 1; second <= 4; second += 1) {
       const count = at.written.length;
       while (at.written.length === count) at.advance();
       const [from, to] = spanOf(at.teller.story);
       expect([from, to]).toEqual([at.player.recordAt(at.player.oldest).state.tick, at.player.record.state.tick]);
-      check(at, at.teller.story);
+      while (whole.record.state.tick < from) {
+        whole.step();
+        settle(whole);
+      }
+      check(at, at.teller.story, null, () => leadTo(whole, whole.latest));
     }
   });
 });

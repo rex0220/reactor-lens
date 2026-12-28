@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, type HistoryRecord, inspect, type Plant, type PlantEvent, SECTION_LENGTHS, type State } from '../src/engine';
-import { explain, type Happened, type Story, type Topic } from '../src/explain';
+import { type Digest, explain, type Happened, joinDigests, type Story, type Topic } from '../src/explain';
 import { type SampleId, SAMPLES } from '../src/samples';
 import { celsius } from '../src/text/format';
 import { createPlayer } from '../src/ui/model/player';
@@ -70,6 +70,18 @@ describe('解説と、すべての刻みの値（UI-05・GEN-04、AD-28）', () 
 });
 
 describe('レビューで見つけた例（付録 B.5・B.6）', () => {
+  it('2D-01: スクラムと逃がし弁と操作が入った、まとめて書く区間は、この順に書く', () => {
+    const at = stage(sampleOf('load-drop-1', put('schedule[0].set.load', 10)));
+    while (at.player.record.state.reliefOpen === false) at.next();
+    at.control({ pumpSpeed: 0.95 });
+    at.step(1);
+    at.control({ scram: true });
+    at.step(1);
+    checker(counts())(at, 0);
+    const [before, ...records] = Array.from({ length: at.player.latest + 1 }, (_, i) => at.player.recordAt(i)) as [HistoryRecord, HistoryRecord, ...HistoryRecord[]];
+    const digests = records.map((record) => at.player.digestOf(record)).filter((digest): digest is Digest => digest !== null);
+    expect(kindsOf(explain({ plant: at.player.plant, before, records, digest: digests.reduce(joinDigests) }))).toEqual(['scram', 'relief', 'changed']);
+  });
   it('1B-02: 山を越えて下がった区間は、山までと、その後に分けて書く', () => {
     const at = stage(sampleOf('rod-out-1'));
     at.goTo(10);

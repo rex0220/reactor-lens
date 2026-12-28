@@ -6,7 +6,7 @@ import { createTeller } from '../src/ui/model/teller';
 import { SAMPLES } from '../src/samples';
 import { plantOf, type SlowSampleId } from './helpers';
 import { quickly } from './jump';
-import { type Counts, counts, judge, readable, storesIn, trace, type Traced } from './judge';
+import { type Counts, counts, isOperation, judge, latest, type Lead, readable, trace, type Traced } from './judge';
 import { waterWatch } from './judge-slow';
 
 const FAST = (): boolean => true;
@@ -60,14 +60,27 @@ export const topicOf = <K extends Topic['kind']>(story: Story, kind: K): Extract
 };
 export const kindsOf = (story: Story): string[] => story.topics.map(({ kind }) => kind);
 
+/** `position` の記録までの、操作も予定の操作も無かった間。記録をさかのぼって、計算し直す */
+export function leadTo({ plant, recordAt, oldest }: Player, position: number): Lead {
+  let states: readonly State[] = [];
+  for (let at = position; ; at -= 1) {
+    const record = recordAt(at);
+    if (record.cause.kind === 'initial') return { states, isBalanced: true };
+    // 履歴のいちばん古い記録と、開いた状態は、その前が分からない
+    if (record.cause.kind !== 'section' || at === oldest) return { states, isBalanced: false };
+    const before = recordAt(at - 1);
+    states = [...trace(plant, before, [record]).states, ...states];
+    if (isOperation(record) || latest(plant, states).isLong) return { states, isBalanced: false };
+  }
+}
+
 /**
  * 記録を足しながら、解説を、すべての刻みの値と比べる。ふつうは、いまの記録 1 件。
  * `from` を渡せば、その次からいまの記録までをまとめて書く（`Run` の間と同じ。`joinDigests`）
  */
 export function checker(sum: Counts): (at: ReturnType<typeof stage>, from?: number, traced?: Traced) => void {
-  /** 操作をしないで進んだ間の、0.1 秒ごとの状態。新しい 10 秒ぶんだけを残す */
-  let recent: readonly State[] = [];
-  let isStart = true;
+  /** 前に調べた記録と、そこまでの 10 秒。続きを調べるときは、さかのぼらない */
+  let past: { readonly record: HistoryRecord; readonly lead: Lead } | null = null;
   let wasCalm = false;
   let watch: ReturnType<typeof waterWatch> | null = null;
   return ({ player, tell }, from = player.record.position - 1, traced = undefined) => {
@@ -81,21 +94,17 @@ export function checker(sum: Counts): (at: ReturnType<typeof stage>, from?: numb
     };
     const story = records.length === 1 ? tell() : joined();
     readable(story);
-    const { isCalm, states } = judge(plant, before, records, story, sum, traced);
-    const since = state.tick - 10 * plant.ticksPerSecond;
-    const isOperated = before.cause.kind === 'control' || records.some(({ cause, events }) => cause.kind === 'control' || events.some(({ kind }) => kind === 'scheduled'));
-    if (isOperated) [recent, isStart] = [[], false];
-    recent = [...recent, ...states].filter(({ tick }) => tick >= since);
-    if (isCalm) {
-      // 10 秒前から、反応度も熱の出入りも、ほとんど無い（1B-04・1RB-03）。始まりは、ずっと前から釣り合っている
-      if (!isStart && (recent[0] as State).tick > since) throw new Error(`操作してから 10 秒たたないのに、落ち着いていると書いた（${state.tick}）`);
-      for (const each of recent) {
-        const largest = Math.max(...Object.values(storesIn(plant, each)).map(Math.abs));
-        if (Math.abs(inspect(plant, each).reactivity.total) >= 0.1e-5 || largest >= 0.5e6) throw new Error(`${each.tick} で、まだ落ち着いていない（${state.tick}）`);
-      }
-      // 操作をしなければ、その後の 60 秒で、熱出力が 0.05% 以上動かない。重いので、落ち着いたばかりの所と、ときどきだけ見る
-      if (!wasCalm || sum.calm % 25 === 0) stays(plant, state);
-    }
+    let lead = past?.record === before ? past.lead : null;
+    const leadIn = (): Lead => (lead ??= leadTo(player, from));
+    const { isCalm, states } = judge(plant, before, records, story, sum, leadIn, traced);
+    const isOperated = before.cause.kind === 'control' || records.some(isOperation);
+    // 10 秒より短い区間は、その前の分も合わせて覚える
+    const own = latest(plant, states);
+    if (records.length > 1) past = null;
+    else if (own.isLong || isOperated) past = { record, lead: { states: own.states, isBalanced: false } };
+    else past = { record, lead: { states: latest(plant, [...leadIn().states, ...states]).states, isBalanced: leadIn().isBalanced } };
+    // 操作をしなければ、その後の 60 秒で、熱出力が 0.05% 以上動かない。重いので、落ち着いたばかりの所と、ときどきだけ見る
+    if (isCalm && (!wasCalm || sum.calm % 25 === 0)) stays(plant, state);
     if (plant.slow !== null) {
       watch ??= waterWatch(plant, sum.slow);
       watch(states, state, isCalm, isOperated);

@@ -53,7 +53,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
 
   it('制御棒を少し抜く: 出力はいったん上がるが、100% へ戻る。変わるのは温度', () => {
     const { highest, end, events } = observe('rod-out-1', 910);
-    expect(events).toEqual(['rod-arrived 15.700']);
+    expect(events).toEqual(['scheduled 10.000', 'rod-arrived 15.700']);
     expect(highest.neutron * 100).toBeCloseTo(109.2, 1);
     expect(highest.power * 100).toBeCloseTo(108.6, 1);
     expect(highest.at).toBeCloseTo(15.7, 1);
@@ -64,7 +64,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
 
   it('負荷を急に減らす: 制御棒を動かさないのに、出力が 90% まで下がる', () => {
     const { highest, at, end, events } = observe('load-drop-1', 910, [130]);
-    expect(events).toEqual([]); // 逃がし弁も開かない
+    expect(events).toEqual(['scheduled 10.000']); // 逃がし弁も開かない
     expect(highest.power).toBeLessThan(1.0001);
     expect(at(130).power / 3e9).toBeCloseTo(0.9, 2); // 約 2 分で
     expect(end.power / 3e9).toBeCloseTo(0.9, 4);
@@ -77,7 +77,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
 
   it('ポンプが止まる: 流量低でスクラムし、崩壊熱が、1 時間後もまだ約 40 MW 残る', () => {
     const { at, end, events } = observe('pump-stop-1', 3610, [70, 610, 3610]);
-    expect(events).toEqual(['scram low-flow 11.126']);
+    expect(events).toEqual(['scheduled 10.000', 'scram low-flow 11.126']);
     expect([70, 610, 3610].map((seconds) => Number((at(seconds).power / 3e7).toFixed(1)))).toEqual([4.7, 2.1, 1.3]);
     expect(end.power / 1e6).toBeGreaterThan(39);
     expect(end.power / 1e6).toBeLessThan(41);
@@ -87,7 +87,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
 
   it('2 つの係数を 0 にすると、出力は戻らず、出力高でスクラムする。切ってあれば、範囲の端まで上がる', () => {
     const none = [['core.doppler', 0], ['core.moderator', 0]] as [string, unknown][];
-    expect(observe('rod-out-1', 60, [], ...none).events).toEqual(['scram power 14.941']);
+    expect(observe('rod-out-1', 60, [], ...none).events).toEqual(['scheduled 10.000', 'scram power 14.941']);
     const { highest, events } = observe('rod-out-1', 60, [], ...none, ['start.autoScram', false]);
     expect(events.at(-1)).toBe('range-end pressure 37.605');
     expect(highest.neutron * 100).toBeCloseTo(172, 0);
@@ -101,8 +101,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
       const result = advance(plant, state, 60);
       if (result.kind !== 'advanced') throw new Error(result.kind);
       ({ state } = result);
-      // 予定の操作と、それによる手動のスクラムは、`runTicks()` のできごとに入らない
-      events.push(...result.events.filter((event) => event.kind !== 'scheduled' && !(event.kind === 'scram' && event.reason === 'manual')));
+      events.push(...result.events);
     }
     const ticks = runTicks(plant, 120);
     expect(ticks.state).toStrictEqual(state);
@@ -140,7 +139,7 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
 
   it('止めた後のキセノン: 2.83 時間後から 15.73 時間後まで、棒を全部抜いても臨界に届かない', () => {
     const { kinds, values, outs, at } = seen('xenon-pit-1', 40);
-    expect(kinds).toEqual(['rods-out -', 'rods-out +']);
+    expect(kinds).toEqual(['scheduled', 'scram', 'rods-out -', 'rods-out +']);
     expect(Object.values(values)).toEqual([2.83, 8.1, -753, 15.73].map((value, i) => expect.closeTo(value, i === 2 ? -1 : 1) as number));
     // 始めは +195 pcm。冷えたぶんで、いったん上がる
     const plant = plantOf(SAMPLES['xenon-pit-1']);
@@ -151,7 +150,7 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
 
   it('負荷を下げて 1 日おく: 核分裂の出力は 90% のまま、水の温度が下がってから上がる', () => {
     const { kinds, water, at, state } = seen('xenon-day-1', 1 / 6, 4, 5, 40);
-    expect(kinds).toEqual([]);
+    expect(kinds).toEqual(['scheduled']);
     expect(water).toEqual([311.4, 306.8, 306.8, 314.7]);
     expect(state.neutron).toBeCloseTo(0.9, 2);
     for (const hour of [4, 40]) expect(at(hour).power / 3e9).toBeCloseTo(0.9, 2);
@@ -159,7 +158,7 @@ describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6
 
   it('ホウ素を薄める: 6.3 分後に 790 ppm に着き、出力は 100% へ戻って、水が温まる', () => {
     const { kinds, values, at, water } = seen('boron-dilute-1', 1 / 6, 0.5);
-    expect(kinds).toEqual(['boron-arrived']);
+    expect(kinds).toEqual(['scheduled', 'boron-arrived']);
     expect(values['核分裂の出力の最大 %']).toBeCloseTo(100.7, 1);
     expect(at(1 / 6).power / 3e9).toBeCloseTo(1, 3);
     expect([at(1 / 6).slow!.boron, at(1 / 6).reactivity.boron * 1e5]).toEqual([790, expect.closeTo(80, 9)]);

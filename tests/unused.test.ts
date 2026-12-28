@@ -12,19 +12,22 @@ import { runTicks } from './run';
 const bit = (path: string): number => 1 << TWELVE.findIndex(([each]) => each === path);
 const [RELIEF, SPRAY, DUMP] = ['pressurizer.reliefFlow', 'pressurizer.spray', 'secondary.dumpSlope'].map(bit) as [number, number, number];
 
-/** すべての刻みの状態を、1 つの数にまとめる。1 つの桁でも違えば、違う数になる */
-function trace(json: Json, seconds: number): { readonly mark: number; readonly unused: number } {
+/** 状態の中の数を、すべて並べる。無い値（null）と文字は NaN にする */
+function numbersIn(value: unknown): number[] {
+  if (typeof value === 'number') return [value];
+  if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(numbersIn);
+  return [value === true ? 1 : value === false ? 0 : Number.NaN];
+}
+/** すべての刻みの状態の、すべての数。縮めずに、ビットのまま比べる（2C-04） */
+function trace(json: Json, seconds: number): { readonly bits: Buffer; readonly unused: number } {
   const plant = plantOf(json);
   const use = watchUse(plant);
-  const floats = new Float64Array(6);
-  const words = new Uint32Array(floats.buffer);
-  let mark = 0;
+  const numbers: number[] = [];
   runTicks(plant, seconds, (state: State) => {
     use.see(state);
-    [floats[0], floats[1], floats[2], floats[3], floats[4], floats[5]] = [state.neutron, state.fuel, state.water, state.steamSide, state.flow, state.pressure];
-    for (const word of words) mark = (Math.imul(mark, 31) + word) | 0;
+    for (const each of numbersIn(state)) numbers.push(each);
   });
-  return { mark, unused: use.unused() };
+  return { bits: Buffer.from(new Float64Array(numbers).buffer), unused: use.unused() };
 }
 const withLoad = (load: number): Json => ({ ...structuredClone(SAMPLES['load-drop-1']), schedule: [{ at: 10, set: { load } }] });
 
@@ -37,9 +40,9 @@ describe('使われなかった値を見分ける', () => {
     ['負荷を 10% へ', withLoad(10), 60, 0],
   ])('%s: 使われなかった値を変えても、すべての刻みがビットまで同じ。使われた値を変えると違う', (_, json, seconds, expected) => {
     for (const index of [1755, 2340]) {
-      const { mark, unused } = trace(variant(json, index), seconds);
+      const { bits, unused } = trace(variant(json, index), seconds);
       expect(unused).toBe(expected);
-      for (const each of [RELIEF, SPRAY, DUMP]) expect(trace(variant(json, index ^ each), seconds).mark === mark, `${index}: ${each}`).toBe((unused & each) !== 0);
+      for (const each of [RELIEF, SPRAY, DUMP]) expect(trace(variant(json, index ^ each), seconds).bits.equals(bits), `${index}: ${each}`).toBe((unused & each) !== 0);
     }
   });
 

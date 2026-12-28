@@ -3,7 +3,7 @@ import { type Glance, initialState, inspect, type Readings } from '../src/engine
 import type { Digest } from '../src/explain';
 import { createDigester } from '../src/explain/digest';
 import { courseOf } from '../src/explain/leg';
-import { backTopics, offsetTopics, xenonTopics } from '../src/explain/slow';
+import { backTopics, isStill, offsetTopics, xenonTopics } from '../src/explain/slow';
 import { SAMPLES } from '../src/samples';
 import { plantOf } from './helpers';
 
@@ -70,6 +70,28 @@ describe('打ち消し合い（2B-01）', () => {
       const moved = (change: number) => isTold({}, { parts: { ...cancelled, [part]: change }, total: 0 });
       expect([part, moved(0.04), moved(0.06), moved(-0.06)]).toEqual([part, true, false, false]);
     }
+  });
+});
+
+describe('「落ち着いている」に足した 6 つの条件（P38）', () => {
+  /** 係数の和が `strength`（pcm/K）の原子炉で、1 つだけをずらす */
+  const isCalmWith = (strength: number, { pace = 0, warming = 0, total = 0, iodine = 0, boron = 0 }): boolean => {
+    const other = plantOf({ ...SAMPLES['xenon-day-1'], core: { ...SAMPLES['xenon-day-1'].core, doppler: -5, moderator: 5 - strength } });
+    const state = initialState(other);
+    const readings = readingsAt(pace, { reactivity: reactivity({}, total), fuelToWater: now.waterToSteam + (warming / 3600) * other.heat.waterCapacity });
+    return isStill(other, state, { ...readings, slow: { ...readings.slow!, iodine: now.neutron + iodine, boron: state.controls.boron! + boron } });
+  };
+  it.each([
+    ['キセノンの速さ。1 時間に 1 pcm', 40, 'pace', 1],
+    ['その速さを温度に直したもの。1 時間に 0.05 ℃', 10, 'pace', 0.5],
+    ['水の温度の速さ。1 時間に 0.05 ℃', 40, 'warming', 0.05],
+    ['残りの反応度を温度に直したもの。0.005 ℃', 10, 'total', 0.05],
+    ['ヨウ素の量と、核分裂の出力の差。0.005', 40, 'iodine', 0.005],
+  ] as const)('%s', (_, strength, key, limit) => {
+    expect([0.99, -0.99, 1.01, -1.01].map((times) => isCalmWith(strength, { [key]: limit * times }))).toEqual([true, true, false, false]);
+  });
+  it('ホウ素は、目標に着いている', () => {
+    expect([isCalmWith(40, {}), isCalmWith(40, { boron: 0.001 }), isCalmWith(40, { boron: -0.001 })]).toEqual([true, false, false]);
   });
 });
 

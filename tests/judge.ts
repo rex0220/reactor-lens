@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
-import type { Leg, Story } from '../src/explain';
+import type { Leg, Story, Topic } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
 import { isLedByFission, judgeSlow, type SlowCounts, slowCounts } from './judge-slow';
 
@@ -40,6 +40,46 @@ export const storesIn = (plant: Plant, state: State): Readonly<Record<'fuel' | '
   return { fuel: power - fuelToWater, water: fuelToWater - waterToSteam, steamSide: waterToSteam - turbine - dump };
 };
 
+/** 区間の前の、操作も予定の操作も無かった間の、0.1 秒ごとの状態。直近 10 秒ぶんがあればよい */
+export interface Lead {
+  readonly states: readonly State[];
+  /** その前は、始めの釣り合い（DEF-04） */
+  readonly isBalanced: boolean;
+}
+const CALM_SECONDS = 10;
+/** 当てはまる、いちばん後ろの番号。無ければ −1 */
+const lastIndex = <T>(all: readonly T[], fits: (one: T) => boolean): number => all.reduce((found, one, i) => (fits(one) ? i : found), -1);
+/** 直近 10 秒の状態。ちょうどその時刻が無ければ、その前の 1 つから */
+export function latest({ ticksPerSecond }: Plant, states: readonly State[]): { readonly states: readonly State[]; readonly isLong: boolean } {
+  const since = (states.at(-1) as State).tick - CALM_SECONDS * ticksPerSecond;
+  const first = lastIndex(states, ({ tick }) => tick <= since);
+  return { states: first < 0 ? states : states.slice(first), isLong: first >= 0 };
+}
+/** その記録で、操作をしたか、予定の操作が入ったか。予定の操作は、いつも区間の初めに入る */
+export const isOperation = ({ cause, events }: HistoryRecord): boolean => cause.kind === 'control' || events.some(({ kind }) => kind === 'scheduled');
+/** いつもの話題より先に書くもの。記録に残ったできごとと、終わりの状態だけから求める（2D-01） */
+function urgentIn(plant: Plant, records: readonly HistoryRecord[]): readonly Topic['kind'][] {
+  const events = records.flatMap((record) => record.events);
+  const has = (...kinds: readonly string[]): boolean => events.some(({ kind }) => kinds.includes(kind));
+  // スクラムだけの操作は、スクラムの段落に書く
+  const isChanged = records.some(({ cause }) => cause.kind === 'control' && cause.change.scram !== true) || events.some((event) => event.kind === 'scheduled' && (event.skipped.length > 0 || Object.keys(event.change).join() !== 'scram'));
+  const all = { end: inspect(plant, (records.at(-1) as HistoryRecord).state).end !== null, scram: has('scram'), relief: has('relief-open', 'relief-close'), changed: isChanged };
+  return (Object.keys(all) as (keyof typeof all)[]).filter((kind) => all[kind]).slice(0, 3);
+}
+/** 最後の操作の後の、直近 10 秒のどの時点でも、反応度と熱の出入りが、ほとんど無いか（1B-04・1RB-03） */
+function isQuietFor(plant: Plant, records: readonly HistoryRecord[], leadIn: () => Lead, states: readonly State[]): boolean {
+  const last = lastIndex(records, isOperation);
+  // 同じ時刻の状態が 2 つあれば、後のほうが、操作を入れた後
+  const operated = last < 0 ? null : records[last]!.cause.kind === 'control' ? records[last]!.state.tick : (records[last]!.events.find(({ kind }) => kind === 'scheduled')?.tick ?? null);
+  const isQuiet = (state: State): boolean => Math.abs(inspect(plant, state).reactivity.total) < 0.1e-5 && Object.values(storesIn(plant, state)).every((rate) => Math.abs(rate) < 0.5e6);
+  const own = latest(plant, operated === null ? states : states.slice(lastIndex(states, ({ tick }) => tick === operated)));
+  if (!own.states.every(isQuiet)) return false;
+  if (own.isLong || operated !== null) return own.isLong;
+  const lead = leadIn();
+  const all = latest(plant, [...lead.states, ...states]);
+  return (all.isLong || lead.isBalanced) && all.states.every(isQuiet);
+}
+
 export interface Counts {
   sections: number;
   calm: number;
@@ -49,7 +89,7 @@ export interface Counts {
 export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 }, slow: slowCounts() });
 
 /** 区間の解説を調べる。合わなければ例外。落ち着いていると書いたかと、0.1 秒ごとの状態を返す */
-export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts, { glances, states }: Traced = trace(plant, before, records)): { readonly isCalm: boolean; readonly states: readonly State[] } {
+export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts, leadIn: () => Lead, { glances, states }: Traced = trace(plant, before, records)): { readonly isCalm: boolean; readonly states: readonly State[] } {
   const { state } = records.at(-1) as HistoryRecord;
   const { headline, topics } = story;
   const where = `${before.state.tick} → ${state.tick}: ${JSON.stringify(topics.map(({ kind }) => kind))}`;
@@ -102,8 +142,15 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
       claim(topic.isFaint === (large.length === 0) && (topic.isFaint || topic.destinations.map(({ place }) => place).sort().join() === large.sort().join()), '熱の行き先の選び方');
     }
   }
-  if (plant.slow !== null) judgeSlow(plant, records, story, glances, outside.peak > 0 || outside.trough > 0 ? 2 : 1, claim, sum.slow);
-  const isCalm = topics.some(({ kind }) => kind === 'calm');
+  // 書く順。話題を落としても、入れ替えても、書くべきときに書かなくても、見つける（2D-01）
+  const kinds = topics.map(({ kind }) => kind);
+  const urgent = urgentIn(plant, records);
+  const isCalm = kinds.includes('calm');
+  const isLevel = outside.peak <= 0 && outside.trough <= 0 && percent(first) === percent(last);
+  const isSettled = state.scram === null && isLevel && isQuietFor(plant, records, leadIn, states);
+  claim(kinds.slice(0, urgent.length).join() === urgent.join() && !kinds.slice(urgent.length).some((kind) => ['end', 'scram', 'relief', 'changed'].includes(kind)), `先に書く話題（${urgent.join()} のはず）`);
+  if (plant.slow === null) claim(isCalm === (isSettled && urgent.length < 3), isSettled ? '落ち着いているのに、書いていない' : 'まだ落ち着いていない');
+  else judgeSlow(plant, records, story, glances, { urgent, isSettled, powers: outside.peak > 0 || outside.trough > 0 ? 2 : 1 }, claim, sum.slow);
   if (isCalm) sum.calm += 1;
   return { isCalm, states };
 }

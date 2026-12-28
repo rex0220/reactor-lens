@@ -69,8 +69,17 @@ export function waterWatch({ ticksPerSecond }: Plant, { water: sum }: SlowCounts
   };
 }
 
-/** 区間の解説の、キセノンとホウ素にかかわる所を調べる。`powers` は、その区間で書くはずの、熱出力の段落の数 */
-export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { topics }: Story, glances: readonly Glance[], powers: 1 | 2, claim: (isTrue: boolean, what: string) => void, sum: SlowCounts): void {
+/** judge.ts で、記録と、すべての刻みの値から求めたこと */
+interface Found {
+  /** 先に書く話題 */
+  readonly urgent: readonly Topic['kind'][];
+  /** 運転中に、熱出力が動かず、直近 10 秒の反応度と熱の出入りも、ほとんど無い */
+  readonly isSettled: boolean;
+  /** 熱出力の段落の数 */
+  readonly powers: 1 | 2;
+}
+/** 区間の解説の、キセノンとホウ素にかかわる所を調べる */
+export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { topics }: Story, glances: readonly Glance[], { urgent, isSettled, powers }: Found, claim: (isTrue: boolean, what: string) => void, sum: SlowCounts): void {
   const { state } = records.at(-1) as HistoryRecord;
   const now = inspect(plant, state);
   const [first, last] = [glances[0] as Glance, glances.at(-1) as Glance];
@@ -101,7 +110,7 @@ export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { top
   const isMoved = ([[plant.start.power * 100, (now.power / plant.rated.power) * 100], [plant.start.fuel - 273.15, now.fuel - 273.15], [plant.start.water - 273.15, now.water - 273.15]] as const).some(([a, b]) => digit(a) !== digit(b));
   const since: Topic['kind'][] = isMoved ? ['since'] : [];
   const power: Topic['kind'][] = powers === 2 ? ['power', 'power'] : ['power'];
-  const isCalm = topics.some(({ kind }) => kind === 'calm'); // 書いてよいかは、下と judge.ts で調べる
+  const isCalm = isSettled && unstill(plant, state).length === 0;
   const usual = (): Topic['kind'][] => {
     if (isBack) return ['back', ...power, ...xenonKinds];
     if (state.scram !== null && crossings.length > 0) return ['rods-out', ...xenonKinds, 'heat'];
@@ -110,13 +119,11 @@ export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { top
     return isCalm ? ['calm', ...since, ...xenonKinds] : [...power, ...unsettled, ...xenonKinds];
   };
   const kinds = topics.map(({ kind }) => kind);
-  const urgent = kinds.filter((kind) => ['end', 'scram', 'relief', 'changed'].includes(kind));
   const wanted = [...urgent, ...usual()].slice(0, 3);
-  claim(kinds.join() === wanted.join(), `話題の順（${wanted.join()} のはず）`);
+  claim(kinds.join() === wanted.join(), `話題の順（${wanted.join()} のはず。落ち着いた条件のうち、まだのもの: ${[...(isSettled ? [] : ['10 秒']), ...unstill(plant, state)].join()}）`);
   for (const kind of kinds) sum.topics[kind] = (sum.topics[kind] ?? 0) + 1;
 
   for (const topic of topics) {
-    if (topic.kind === 'calm') claim(unstill(plant, state).length === 0, `落ち着いていると書いたが、まだ: ${unstill(plant, state).join()}`);
     if (topic.kind === 'xenon') {
       const { from, to, flows, turn } = topic;
       claim(from === first.slow!.xenon && to === state.slow!.xenon && near(topic.change * 1e5, xenon, 1e-6), 'キセノンの前と後');

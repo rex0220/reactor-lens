@@ -34,8 +34,9 @@ describe('反応度の内訳（UI-04・GEN-02）', () => {
         continue;
       }
       // 1 ピクセルより短い棒は、1 ピクセルにして見せる
-      expect(number(bar, 'width')).toBeCloseTo(Math.max(((last - zero) * Math.abs(value)) / width, 1), 4);
-      expect(value > 0 ? number(bar, 'x') : number(bar, 'x') + ((last - zero) * Math.abs(value)) / width).toBeCloseTo(zero, 4);
+      const long = Math.max(((last - zero) * Math.abs(value)) / width, 1);
+      expect(number(bar, 'width')).toBeCloseTo(long, 4);
+      expect(value > 0 ? number(bar, 'x') : number(bar, 'x') + long).toBeCloseTo(zero, 4);
     }
     // 数は、小さい図にも書く。書いた桁で 0 なら ±0.0
     const written = textsIn(svg);

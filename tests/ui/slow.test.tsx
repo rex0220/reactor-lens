@@ -35,13 +35,15 @@ function checkBars(player: Player): number {
   PARTS.forEach((part, i) => {
     const value = pcmOf(readings, part);
     const bar = svg.querySelector(`[data-part=${part}]`)!;
-    // 「全部抜くと」は、枠だけ。枠の太さの半分だけ、内側に描く
-    const frame = part === 'rodsOut' ? 1.25 : 0;
-    expect([bar.getAttribute('fill') === 'none', bar.getAttribute('stroke') !== null], part).toEqual(part === 'rodsOut' ? [true, true] : [false, false]);
     const long = Math.abs(value) < 0.05 ? 0 : Math.max(((last - zero) * Math.abs(value)) / width, 1);
-    expect(number(bar, 'width'), part).toBeCloseTo(Math.max(long - frame, 0), 4);
-    // 0 の側の端は、0 の線の上にある。1 ピクセルより短い棒は 1 ピクセルにするので、そのぶんだけ越えてよい
-    if (long > frame) expect(Math.abs((value > 0 ? number(bar, 'x') - frame / 2 : number(bar, 'x') + long - frame / 2) - zero), part).toBeLessThan(1);
+    // 「全部抜くと」は、枠だけ。枠の太さの半分だけ、内側に描く。枠の太さの 2 倍より短ければ、塗る（2E-01）
+    const frame = part === 'rodsOut' && long >= 2.5 ? 1.25 : 0;
+    expect([bar.getAttribute('fill') === 'none', bar.getAttribute('stroke') !== null], part).toEqual(frame > 0 ? [true, true] : [false, false]);
+    expect(number(bar, 'width'), part).toBeCloseTo(long - frame, 4);
+    // 書いた数が 0 でなければ、必ず見える
+    expect(number(bar, 'width') > 0, part).toBe(!inFigure(value).startsWith('±'));
+    // 0 の側の端は、0 の線の上にある。1 ピクセルに伸ばした棒でも（2E-03）
+    expect(value > 0 ? number(bar, 'x') - frame / 2 : number(bar, 'x') + long - frame / 2, part).toBeCloseTo(zero, 4);
     // 名前と数は、上から決まった順に並ぶ
     expect(svg.getAttribute('aria-label')!.split(': ')[1]!.split('、')[i]).toBe(`${text.reactivity.parts[part]} ${inFigure(value)}`);
     expect(textsIn(svg).slice(-14).slice(i * 2, i * 2 + 2)).toEqual([text.reactivity.parts[part], inFigure(value)]);
@@ -75,6 +77,12 @@ describe('7 行の反応度の内訳（UI-13）', () => {
     stage.next(); // 臨界に届かなくなる
     expect(pcmOf(now(stage.player), 'rodsOut')).toBeCloseTo(0, 1);
     widths.push(checkBars(stage.player));
+    // 谷に入ってすぐは、棒が枠の太さより短い（2E-01）
+    for (const [length, count] of [[1, 1], [60, 2], [600, 1]] as const) for (let i = 0; i < count; i += 1) {
+      stage.step(length);
+      expect(pcmOf(now(stage.player), 'rodsOut')).toBeLessThan(0);
+      checkBars(stage.player);
+    }
     stage.step(3600);
     expect(pcmOf(now(stage.player), 'rodsOut')).toBeLessThan(-50);
     widths.push(checkBars(stage.player));
@@ -84,8 +92,8 @@ describe('7 行の反応度の内訳（UI-13）', () => {
     expect(textsIn(bars())).toContain(inFigure(pcmOf(now(stage.player), 'total')));
     expect(textsIn(bars()).join()).not.toMatch(/[\d,]{6,}\.\d/); // 図では、5 桁の数に小数を書かない
     widths.push(checkBars(stage.player));
-    // 始めの幅は、「全部抜くと」の +195 pcm で決まる
-    expect(widths).toEqual([200, 5000, 5000, 5000, 20_000]);
+    // 始めの幅は、「全部抜くと」の +195 pcm で決まる。3 つ目と 4 つ目の間に、1 ピクセルまで縮んだ棒も調べてある
+    expect(widths).toEqual([200, 5000, 5000, 10_000, 20_000]);
     // 値の欄では、小数 1 桁まで書く
     expect(values()['棒を全部抜いたときの反応度']).toBe(`${signed(pcmOf(now(stage.player), 'rodsOut'), 1)} pcm`);
   });

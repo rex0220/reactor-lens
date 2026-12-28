@@ -30,7 +30,7 @@ export type Advance =
 export const isMajor = ({ kind }: PlantEvent): boolean => kind === 'scram' || kind === 'relief-open' || kind === 'rods-out' || kind === 'range-end';
 
 /** 時刻が来ている予定の操作を入れる（AD-15）。スクラムの後で入れなかった項目も、できごとに書く（STP-08）。 */
-function applySchedule({ schedule }: Plant, state: State): { state: State; events: PlantEvent[] } {
+export function applySchedule({ schedule }: Plant, state: State): { state: State; events: PlantEvent[] } {
   const due = schedule[state.applied];
   if (!due || due.tick > state.tick) return { state, events: [] };
   const { change } = due;
@@ -63,10 +63,11 @@ export interface Watcher {
   readonly onState?: (state: State) => void;
 }
 
+/** 計算中の状態は凍結していないので、中の `slow` は写しを渡す（2C-01） */
 const glanceAt = (plant: Plant, state: State): Glance => {
   const parts = currentReactivity(plant, state);
   const { tick, neutron, decay, fuel, water, rod, slow } = state;
-  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), neutron, reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod, slow };
+  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), neutron, reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod, slow: slow && { ...slow } };
 };
 
 /** 途中で区切れる、1 区間の計算（ENG-08、AD-23） */

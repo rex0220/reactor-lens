@@ -218,6 +218,8 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
   /** `Step` か「次のできごとまで」の計算を始めた記録と、計算している秒数。計算していなければ 0 */
   let base = session.current;
   let worked = 0;
+  /** その間に、操作を押せないように見せたか。つまみを離したことも、欄を離れたことも、届かない（2E-02・P42） */
+  let wasShut = false;
   /** 計算の間に押されたこと。押された順 */
   let waiting: Waiting[] = [];
   /** 終わったばかりの区間か、たどった記録のできごと */
@@ -375,6 +377,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
   const forgetWaiting = (): void => {
     waiting = [];
     worked = 0;
+    wasShut = false;
   };
   const whenFree = (go: () => void, shown: Omit<Waiting, 'go'> = {}): void => {
     if (motion !== 'work') go();
@@ -400,6 +403,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
       const [next, ...rest] = waiting;
       if (next === undefined) {
         worked = 0;
+        wasShut = false;
         return;
       }
       waiting = rest;
@@ -407,6 +411,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
       worked = already;
     }
   };
+  const isShut = (): boolean => motion === 'work' && worked >= LONG_SECONDS;
   /** 計算を始める。短ければ、ここで終わる */
   const work = (next: Task): void => {
     base = session.current;
@@ -450,7 +455,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
       return stopsAtEvents;
     },
     get working() {
-      return motion === 'work' && worked >= LONG_SECONDS ? { tick: task?.states.at(-1)?.tick ?? session.current.state.tick } : null;
+      return isShut() ? { tick: task?.states.at(-1)?.tick ?? session.current.state.tick } : null;
     },
     get stop() {
       return stop;
@@ -531,13 +536,13 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     adjust(key, value, isHeld) {
       const own = { key, value };
       // 打っている途中の数は、待つ間に長い計算になったら、取り消す。「790」の途中の「79」を決めないため（2RB-05）
-      const isCut = (): boolean => key === 'boron' && isHeld && worked >= LONG_SECONDS;
+      const isCut = (): boolean => key === 'boron' && isHeld && wasShut;
       whenFree(
         () => {
           if (key === 'rod' && session.current.state.scram !== null) return;
           if (draft !== null && draft.key !== key) commit();
           // 待つ間に長い計算になると、つまみが押せなくなり、離したことが届かない
-          draft = isCut() ? null : { ...own, wait: isHeld && worked < LONG_SECONDS ? null : KEY_SECONDS };
+          draft = isCut() ? null : { ...own, wait: isHeld && !wasShut ? null : KEY_SECONDS };
         },
         { edit: (last) => (isCut() ? without(last, key) : own) },
       );
@@ -595,6 +600,8 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
         worked += seconds;
         workOn(hasTime);
         catchUp();
+        // この描画の終わりに、まだ計算していれば、押せないところを見せる
+        wasShut ||= isShut();
         return;
       }
       // 描画 1 回ごとに、少しは必ず計算する。時間を使い切っていても、止まったままにならない

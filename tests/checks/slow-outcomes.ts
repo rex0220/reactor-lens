@@ -27,7 +27,7 @@ interface Sample {
   /** 値を調べる間隔（s）。0 なら、すべての刻み */
   readonly every: number;
   readonly ticksPerSecond: number;
-  /** 予定の操作のほかに起きるできごと */
+  /** 起きるできごとのすべて（6.7 の表） */
   readonly kinds: readonly string[];
   /** すべての通りで満たす幅。両端を含む */
   readonly rules: Readonly<Record<string, readonly [low: number, high: number]>>;
@@ -39,19 +39,19 @@ export const SLOW_RULES: Readonly<Record<SlowSampleId, Sample>> = {
   'xenon-pit-1': {
     every: 60,
     ticksPerSecond: COARSE,
-    kinds: ['rods-out -', 'rods-out +'],
+    kinds: ['scheduled', 'scram', 'rods-out -', 'rods-out +'],
     rules: { '谷に入る 時間': [1.5, 5.5], '底 時間': [7.5, 8.5], '底 pcm': [-Infinity, -200], '谷を出る 時間': [11.5, 19.5] },
   },
   'xenon-day-1': {
     every: 60,
     ticksPerSecond: COARSE,
-    kinds: [],
+    kinds: ['scheduled'],
     rules: { '山からの下がり K': [over(3), Infinity], '底からの上がり K': [over(5), Infinity], '終わりの核分裂の出力 %': [89.5, 92.5] },
   },
   'boron-dilute-1': {
     every: 0,
     ticksPerSecond: FINE,
-    kinds: ['boron-arrived'],
+    kinds: ['scheduled', 'boron-arrived'],
     rules: { '核分裂の出力の最大 %': [0, 102], '終わりの核分裂の出力 %': [99.9, 100.1], '水の上がり K': [over(1.5), Infinity] },
   },
 };

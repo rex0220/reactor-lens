@@ -216,16 +216,17 @@ export const ja = {
     },
     xenon: {
       moved: ({ isUp, from, to, change }: XenonWords) => `キセノンの量（定格の釣り合いを 1 とする）は ${from} から ${to} に${isUp ? '増えて' : '減って'}、反応度を ${change} pcm ${raised(!isUp)}ました。`,
-      flows: (flows: XenonWords['flows']) => `内訳は、${(Object.keys(FLOWS) as XenonPart[]).map((part) => `${FLOWS[part]} ${flows[part]}`).join('、')} です。`,
+      /** 書いた桁で足すと、最後の 1 桁が、量の差とずれることがある（P41） */
+      flows: (flows: XenonWords['flows']) => `内訳（丸めた値）は、${(Object.keys(FLOWS) as XenonPart[]).map((part) => `${FLOWS[part]} ${flows[part]}`).join('、')} です。`,
       /** 区間と、いまの向きが逆 */
       turned: (isRaising: boolean, pace: string) => `いまは逆に、1 時間に ${pace} pcm の速さで、反応度を${raised(isRaising)}ています。`,
       pace: (isRaising: boolean, pace: string) => `キセノンは、いま、1 時間に ${pace} pcm の速さで、反応度を${raised(isRaising)}ています。`,
       /** その向きで、いちばん大きい内訳。量の、1 時間あたり */
       main: {
-        fromIodine: (rate: string) => `増える分が、減る分を上回っています。いちばん大きいのは、${FLOWS.fromIodine}増える分（量で、1 時間に ${rate}）です。`,
-        fromFission: (rate: string) => `増える分が、減る分を上回っています。いちばん大きいのは、${FLOWS.fromFission}増える分（量で、1 時間に ${rate}）です。`,
-        absorbed: (rate: string) => `減る分が、増える分を上回っています。いちばん大きいのは、${FLOWS.absorbed}減る分（量で、1 時間に ${rate}）です。`,
-        decayed: (rate: string) => `減る分が、増える分を上回っています。いちばん大きいのは、${FLOWS.decayed}減る分（量で、1 時間に ${rate}）です。`,
+        fromIodine: (rate: string) => `増える分が、減る分を上回っています。増える分のうち、いちばん大きいのは、${FLOWS.fromIodine}増える分（量で、1 時間に ${rate}）です。`,
+        fromFission: (rate: string) => `増える分が、減る分を上回っています。増える分のうち、いちばん大きいのは、${FLOWS.fromFission}増える分（量で、1 時間に ${rate}）です。`,
+        absorbed: (rate: string) => `減る分が、増える分を上回っています。減る分のうち、いちばん大きいのは、${FLOWS.absorbed}減る分（量で、1 時間に ${rate}）です。`,
+        decayed: (rate: string) => `減る分が、増える分を上回っています。減る分のうち、いちばん大きいのは、${FLOWS.decayed}減る分（量で、1 時間に ${rate}）です。`,
       } satisfies Record<XenonPart, (rate: string) => string>,
       goesOn: 'キセノンは、まだ、ゆっくり動き続けます。',
     },

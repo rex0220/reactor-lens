@@ -201,7 +201,7 @@ export const en: Text = {
     },
     xenon: {
       moved: ({ isUp, from, to, change }) => `Xenon (balance at rated power = 1) ${isUp ? 'grew' : 'fell'} from ${from} to ${to} and ${raised(!isUp)} reactivity by ${change} pcm.`,
-      flows: (flows) => `Of this: ${(Object.keys(FLOWS) as XenonPart[]).map((part) => `${FLOWS[part]} ${flows[part]}`).join(', ')}.`,
+      flows: (flows) => `Of this (rounded): ${(Object.keys(FLOWS) as XenonPart[]).map((part) => `${FLOWS[part]} ${flows[part]}`).join(', ')}.`,
       turned: (isRaising, pace) => `Now it goes the other way and is ${isRaising ? 'raising' : 'lowering'} reactivity by ${pace} pcm per hour.`,
       pace: (isRaising, pace) => `Xenon is now ${isRaising ? 'raising' : 'lowering'} reactivity by ${pace} pcm per hour.`,
       main: {

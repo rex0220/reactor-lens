@@ -8,7 +8,7 @@ import { createTeller } from '../src/ui/model/teller';
 import { type Json, plantOf, put, slowJson } from './helpers';
 import { jump, quickly } from './jump';
 import { counts, judge, readable } from './judge';
-import { checker, kindsOf, quick, settle, stage, topicOf } from './story-tools';
+import { checker, kindsOf, leadTo, quick, settle, stage, topicOf } from './story-tools';
 
 // 谷に入る・出る区間、臨界に戻る場合、打ち消し合いの分かれ目、操作だけの記録と、前の無い記録（UI-15。設計書 6.9、2RB-03・2RB-04）
 
@@ -87,8 +87,9 @@ describe('谷に入る・出る区間（2RB-03。製品の刻み）', () => {
       const { from, to } = story.headline as { from: number; to: number };
       const records = Array.from({ length: player.latest + 1 }, (_, i) => player.recordAt(i));
       const inside = records.filter(({ state: { tick } }) => tick > from && tick <= to);
+      const position = records.findIndex(({ state: { tick } }) => tick === from);
       expect(inside.length).toBeGreaterThan(speed === 10 ? 0 : 1);
-      judge(pit, records.find(({ state: { tick } }) => tick === from)!, inside, story, counts());
+      judge(pit, records[position]!, inside, story, counts(), () => leadTo(player, position));
       readable(story);
     }
   });
@@ -109,7 +110,7 @@ it('まとめて書いた区間で 2 回またいだら、後のほうを段落�
   const all = Array.from({ length: player.latest + 1 }, (_, i) => player.recordAt(i));
   const [before, ...records] = all.filter(({ state: { tick } }) => tick >= 2 * HOUR * 10) as [HistoryRecord, HistoryRecord, ...HistoryRecord[]];
   const story = explain({ plant: player.plant, before, records, digest: records.map((record) => player.digestOf(record) as Digest).reduce(joinDigests) });
-  judge(player.plant, before, records, story, counts());
+  judge(player.plant, before, records, story, counts(), () => leadTo(player, before.position));
   expect(kindsOf(story)).toEqual(['rods-out', 'xenon', 'heat']);
   expect([topicOf(story, 'rods-out').crossing?.isEnough, story.others.map(({ what }) => what)]).toEqual([true, [{ kind: 'rods-out', isEnough: false, tick: expect.any(Number) }]]);
   expect(story.headline).toMatchObject({ major: { kind: 'rods-out', isEnough: true } });
