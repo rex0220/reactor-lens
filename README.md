@@ -14,8 +14,8 @@ Reactor Lens is a pressurized water reactor that runs in your browser. Step it f
 
 - **Go forward and back.** `Step` goes on to the next mark of the length you choose (0.1 s, 1 s, 1 min, 10 min or 1 h), and `Step Back` returns, with every value exactly as it was. `Next event` goes on until just before a scheduled operation, or until something like a scram happens. `Run` keeps going at 1 to 1000 times real time. The history slider jumps to any of the last 20,000 records.
 - **Read what happened.** With each move, a short text built from the calculated values tells you how thermal power changed, what changed reactivity the most, and where heat is building up.
-- **Compare three figures.** The plant, the parts of reactivity and the waveform always show the same moment. In the parts of reactivity, bars show which way the rods, the Doppler effect and the moderator effect push the power, and how hard.
-- **Change things on the way.** Move the rods, change the turbine load, stop the pump, or scram. You can also switch the automatic scram off and see what comes next.
+- **Compare three figures.** The plant, the parts of reactivity and the waveform always show the same moment. In the parts of reactivity, bars show which way the rods, the Doppler effect and the moderator effect push the power, and how hard. In the experiments that calculate xenon and boron, those two have bars as well.
+- **Change things on the way.** Move the rods, change the turbine load, stop the pump, or scram. In the experiments that calculate xenon and boron, you can change the boron concentration too. You can also switch the automatic scram off and see what comes next.
 - **Rebuild and compare.** Change the Doppler and moderator coefficients, or take the decay heat away, restart, and see the values before and after side by side, at the same time on the clock. Values that differ from the standard are always listed, and you can restore them one by one.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the section in which the reactor scrammed, the relief valve opened, or the calculated range ended.
 - **Share a moment.** `Copy URL` makes a link that opens the same reactor at the same time, in the same view. If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once.
@@ -23,7 +23,7 @@ Reactor Lens is a pressurized water reactor that runs in your browser. Step it f
 
 The interface is in English and Japanese.
 
-## Four experiments
+## Seven experiments
 
 | Experiment | What to look for |
 |---|---|
@@ -31,16 +31,24 @@ The interface is in English and Japanese.
 | Pull the rods a little | Thermal power rises to 108.6%, but the fuel and the water warm up, reactivity falls, and power returns to 100.0%. What changes is the temperature |
 | Sudden load drop | The turbine load goes down to 90%. The rods do not move, yet thermal power falls to 90.0% too |
 | Pump stops | The reactor scrams 1.13 s later. Fission stops, but after 1 hour decay heat still gives 40 MW, and a flow driven by warm water rising keeps carrying it away |
+| Xenon after shutdown | After a scram, xenon, which absorbs neutrons, builds up. From 2.8 hours to 15.7 hours, the reactor could not go critical even with all rods out |
+| A day at lower load | After the load goes down to 90%, thermal power stays at 90.0%, yet the mean temperature of the primary water moves from 306.8 ℃ at 4 hours to 313.4 ℃ at 1 day. The change in temperature cancels the rise and fall of xenon |
+| Dilute the boron | The boron dissolved in the water is diluted from 800 ppm to 790 ppm over 6.3 minutes. Reactivity goes up, but thermal power returns to 100.0%. What changes is the temperature |
 
-![The same experiment at 10 minutes: on the left, the waveform of thermal power rising to a peak and returning to 100%; on the right, an explanation that the reactor is steady and only the temperature has changed, the plant, the parts of reactivity with the rods, Doppler and the moderator cancelling out, and a table of the heat balance](docs/images/settled-en.png)
+The last three calculate xenon and boron too.
+
+![Pull the rods a little, at 10 minutes: on the left, the waveform of thermal power rising to a peak and returning to 100%; on the right, an explanation that the reactor is steady and only the temperature has changed, the plant, the parts of reactivity with the rods, Doppler and the moderator cancelling out, and a table of the heat balance](docs/images/settled-en.png)
+
+![Xenon after shutdown, at 24 hours: on the left, the waveforms of xenon building up and then falling, and of the reactivity with all rods out going under 0 and coming back; on the right, an explanation that pulling out all the rods can make the reactor critical, the plant, the parts of reactivity with xenon and boron, and a table of the heat balance](docs/images/pit-en.png)
 
 ## What is real and what is not
 
 - The motion and the numbers on the screen are calculated: how the neutrons multiply, the heat of the fuel and the water, the pressure in the pressurizer, and the flow driven by the pump and by warm water rising.
 - Some of the values that define the reactor have a source, and some are **placeholder values** of the right size. It does not reproduce a real reactor. For the list of placeholder values, press `?` and open “About the calculation”.
 - The core is treated as 1 point. Differences in power and temperature from place to place in the core are not calculated.
-- Automatic rod control is not calculated. A real pressurized water reactor uses the rods and boron to match the primary temperature to the power. Here nothing does that, so the temperature stays high after the load drops.
-- Xenon and boron are not included.
+- Automatic rod control is not calculated. A real pressurized water reactor uses the rods and boron to match the primary temperature to the power. Here nothing does that, so the temperature stays high after the load drops. In the experiments that calculate xenon too, it then moves over many hours.
+- Xenon and boron are calculated in three experiments only. They are not calculated in the other four, so the longer you go on, the more those differ from a real reactor.
+- Samarium, which absorbs neutrons as xenon does, xenon building up on one side of the core, and the delay before added boron mixes in are not included. The moderator coefficient and the effect of boron stay the same at any concentration of boron.
 - The time the water takes to go around the primary side, the heat stored in the metal, the heat from the pump, and the change of specific heat with temperature are not included.
 - The electric output is set to 33.3% of the heat the turbine uses.
 - The calculation ends when the primary water boils, the pressure reaches the point where the safety valves open, the pressurizer has almost no water or almost no steam left, reactivity reaches 650 pcm, or the mean fuel temperature reaches 1,500 ℃. What comes after that, such as damage to the core or the movement of radioactive material, is not calculated.
@@ -58,6 +66,9 @@ Everything runs in your browser. The state and the settings of the reactor are n
 | The temperature and heat capacity of the fuel, the Doppler coefficient, the amounts of water in the primary side and the pressurizer, the effect and fall of a scram, and the pressure of the safety valves | Taken or worked out from [NEA/NSC/DOC(99)8](https://www.oecd-nea.org/upload/docs/application/pdf/2019-12/nsc-doc99-8.pdf) |
 | The pressures for the automatic scram, the opening of the relief valve, the spray and the heater | [NRC training manual, section 10.2](https://www.nrc.gov/docs/ML1122/ML11223A287) |
 | The opening temperature of the dump valve | Set to the temperature at which the plant waits at 0 power in the [NRC training manual, section 1.2](https://www.nrc.gov/docs/ML1122/ML11223A195.pdf) |
+| The half-lives of iodine and xenon, the shares made by fission, the effect of xenon in balance, and how fast it is used up by absorbing neutrons | Taken from, or fitted to the figures of, the [NRC training manual, section 2.1](https://www.nrc.gov/docs/ml1122/ml11223a207.pdf) |
+| The effect of boron | Chosen from the range in [chapter 4 of a design report](https://www.nrc.gov/docs/ml1034/ml103480532.pdf) of a pressurized water reactor submitted to the NRC |
+| How fast boron is diluted and added | Worked out from the flows in the [NRC training manual, section 4.1](https://www.nrc.gov/docs/ML0230/ML023030495.pdf) |
 | Properties of water and steam | [IAPWS-IF97](https://iapws.org/documents/release/IF97-Rev) |
 
 Each value, and the list of placeholder values, is in appendix A.1 of [docs/architecture.md](docs/architecture.md) (in Japanese).

@@ -1,27 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_HISTORY_LIMIT, inspect, type Readings, SECTION_LENGTHS } from '../src/engine';
+import { BORON_RANGE, createSession, DEFAULT_HISTORY_LIMIT, inspect, type PlantDefinition, type Readings, SECTION_LENGTHS, type State } from '../src/engine';
+import { compilePlant } from '../src/engine/definition/compile';
 import { moveThermal, thermalRates } from '../src/engine/thermal';
 import { DECAY_GROUPS, DELAYED_GROUPS, PRESSURE_LIMIT, scramShare, TICKS_PER_SECOND, VOLUME_LIMIT } from '../src/engine/constants';
-import { type SampleId, SAMPLES } from '../src/samples';
+import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
-import { FIGURES } from '../src/share/look';
+import { FIGURES, wavesOf } from '../src/share/look';
 import { LANGUAGES, type Language, TEXTS, tellStory } from '../src/text';
 import * as f from '../src/text/format';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTexts, README_URLS } from '../src/text/help';
 import { createPlayer, type Player, SPEEDS } from '../src/ui/model/player';
 import { rangeOf } from '../src/ui/model/plot';
 import { createTeller } from '../src/ui/model/teller';
-import { FAST_SAMPLE_IDS, TWELVE } from './helpers';
+import { FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, type SlowSampleId, TWELVE } from './helpers';
+import { quickly } from './jump';
 import { stepResponse } from './point-kinetics';
-
-/**
- * 案内と README に書いた実験と、横軸の長さ。v1.0.0 の 4 つと、1 日まで。
- * キセノンとホウ素を計算する 3 つの実験と「2 日」は、案内を書き足すとき（設計書 6.13 の 5）に、ここも `SAMPLE_IDS` と `SPANS` の全部に戻す。
- */
-const WRITTEN_IDS = FAST_SAMPLE_IDS;
-const isWritten = (span: string): boolean => Number(span) <= 86_400;
 
 // 使い方の案内の文と決まり（HLP-02・04、GEN-04〜07）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -113,7 +108,7 @@ describe('案内の中身（HLP-02）', () => {
     expect(HELP_TABS).toHaveLength(5);
     for (const language of BOTH) {
       const { rows } = HELP_TEXTS[language].start.experiments;
-      expect(rows.map(([name]) => name)).toEqual(WRITTEN_IDS.map((id) => `[${TEXTS[language].samples[id]}]`));
+      expect(rows.map(([name]) => name)).toEqual(SAMPLE_IDS.map((id) => `[${TEXTS[language].samples[id]}]`));
       expect(rows.filter(([, , look]) => look === undefined)).toEqual([]);
     }
   });
@@ -138,15 +133,31 @@ describe('案内の中身（HLP-02）', () => {
 
   it('学習用であること、是非を論じないこと、計算しない大事なものが書いてある（GEN-06・07、要件 4 章）', () => {
     const all = (language: Language): string => stringsOf(HELP_TEXTS[language].about).map(([, text]) => text).join('\n');
-    for (const word of ['実在の原子炉の安全性の評価や、運転には使えません', '原子力発電の是非は論じません', '炉心の平均だけ', '制御棒の自動の調整', 'キセノンとホウ素', '炉心の傷みや、放射性物質の動きは計算しません', '実機の値ではありません']) expect(all('ja')).toContain(word);
-    for (const word of ['cannot be used to judge the safety of a real reactor, or to run one', 'does not argue for or against nuclear power', 'Only the averages', 'Automatic rod control', 'Xenon and boron', 'Damage to the core and the movement of radioactive material are not calculated', 'not values of a real plant']) expect(all('en')).toContain(word);
+    for (const word of ['実在の原子炉の安全性の評価や、運転には使えません', '原子力発電の是非は論じません', '炉心の平均だけ', '制御棒の自動の調整', '4 つの実験のキセノンとホウ素', '炉心の傷みや、放射性物質の動きは計算しません', '実機の値ではありません']) expect(all('ja')).toContain(word);
+    for (const word of ['cannot be used to judge the safety of a real reactor, or to run one', 'does not argue for or against nuclear power', 'Only the averages', 'Automatic rod control', 'Xenon and boron in 4 experiments', 'Damage to the core and the movement of radioactive material are not calculated', 'not values of a real plant']) expect(all('en')).toContain(word);
     expect(HELP_TEXTS.ja.start.intro).toContain('実在の原子炉の安全性の評価や運転には使えません');
     expect(HELP_TEXTS.en.start.intro).toContain('cannot be used to judge the safety of a real reactor, or to run one');
   });
 
-  it('「長い目で出力を決めるもの」に、3 つの断りが添えてある（5.13）', () => {
-    for (const word of ['タービンが使う熱に合うところ', '2 つの係数を 0 にすると、落ち着きません', '[2 次系の弁] が熱を逃がしているとき', '温度は変わったままになります']) expect(HELP_TEXTS.ja.start.experiments.note).toContain(word);
-    for (const word of ['matches the heat the turbine uses', 'With both coefficients at 0, it does not settle', 'the [Dump valve] lets heat out', 'the temperature stays changed']) expect(HELP_TEXTS.en.start.experiments.note).toContain(word);
+  it('キセノンとホウ素の、ことばと、計算していないものが書いてある（HLP-05、PHY-16）', () => {
+    const namesOf = (language: Language, tab: 'words' | 'about', section: number): readonly string[] => HELP_TEXTS[language][tab][section]!.rows.map(([name]) => name);
+    expect(namesOf('ja', 'words', 2)).toEqual(['ヨウ素とキセノン', 'ヨウ素の谷', 'ホウ素', '棒を全部抜いたときの反応度']);
+    expect(namesOf('en', 'words', 2)).toEqual(['Iodine and xenon', 'Iodine pit', 'Boron', 'Reactivity with all rods out']);
+    expect(namesOf('ja', 'about', 2)).toEqual(expect.arrayContaining(['サマリウム', 'キセノンの片寄り', 'ホウ素の濃さと係数', 'ホウ素の混ざり方']));
+    expect(namesOf('en', 'about', 2)).toEqual(expect.arrayContaining(['Samarium', 'Xenon on one side of the core', 'Boron and the coefficients', 'How boron mixes']));
+    expect(HELP_TEXTS.ja.words[2]!.rows[3]![1]).toContain('実際に全部抜いてよい、という意味ではありません');
+    expect(HELP_TEXTS.en.words[2]!.rows[3]![1]).toContain('does not mean that pulling all of them out is acceptable');
+    // 計算する実験と、しない実験の名前を、漏れなく並べる
+    for (const language of BOTH) {
+      const marked = (ids: readonly SampleId[]): readonly string[] => ids.map((id) => TEXTS[language].samples[id]);
+      const [reactivity, others] = [HELP_TEXTS[language].about[1]!.rows[0]![1], HELP_TEXTS[language].about[2]!.rows[2]![1]];
+      expect([namesIn(reactivity), namesIn(others)]).toEqual([marked(SLOW_SAMPLE_IDS), marked(FAST_SAMPLE_IDS)]);
+    }
+  });
+
+  it('「長い目で出力を決めるもの」に、3 つの断りと、キセノンのことが添えてある（5.13・6.11）', () => {
+    for (const word of ['タービンが使う熱に合うところ', '2 つの係数を 0 にすると、落ち着きません', '[2 次系の弁] が熱を逃がしているとき', '温度は変わったままになります', '何時間もかけて、また動きます']) expect(HELP_TEXTS.ja.start.experiments.note).toContain(word);
+    for (const word of ['matches the heat the turbine uses', 'With both coefficients at 0, it does not settle', 'the [Dump valve] lets heat out', 'the temperature stays changed', 'moves again, over many hours']) expect(HELP_TEXTS.en.start.experiments.note).toContain(word);
   });
 });
 
@@ -194,6 +205,16 @@ const until = (player: Player, seconds: number): Player => {
   return player;
 };
 
+/** 何十時間も進めるので、刻みは 0.1 秒にする。製品の刻みと、書く桁まで同じになることは、TST-08 で確かめている */
+const slowPlayerOf = (id: SlowSampleId): Player => {
+  const player = createPlayer(quickly(plantOf(id)));
+  player.setAnimated(false);
+  return player;
+};
+const hoursOf = ({ plant, record }: Player): number => record.state.tick / plant.ticksPerSecond / 3600;
+/** 整数の pcm。符号を付ける */
+const wholePcm = (reactivity: number): string => `${reactivity < 0 ? '−' : '+'}${count(Math.round(Math.abs(reactivity) * 1e5))} pcm`;
+
 /** 解説の文を、続けたもの */
 const storyOf = (player: Player, language: Language): string => Object.values(tellStory(createTeller(player).story, TEXTS[language])).flat().join('');
 
@@ -202,9 +223,24 @@ interface Facts {
   readonly rod: { readonly at: number; readonly risen: string; readonly peakAt: string; readonly peak: string; readonly presses: number; readonly end: number; readonly settled: string; readonly water: readonly [string, string] };
   readonly noFeedback: { readonly at: string; readonly power: string };
   readonly load: { readonly early: string; readonly settled: string; readonly dumped: string };
+  /** 止めた後のキセノン。棒を全部抜いたときの反応度と、時刻（時間） */
+  readonly pit: { readonly start: string; readonly top: string; readonly bottom: string; readonly bottomAt: number; readonly short: string; readonly enough: string };
+  readonly day: { readonly power: string; readonly early: string; readonly low: string; readonly late: string };
+  readonly boron: { readonly arrival: string; readonly peak: string; readonly settled: string; readonly water: readonly [string, string] };
   readonly pump: { readonly after: string; readonly scramAt: string; readonly mark: number; readonly decay: string; readonly share: string; readonly flow: string };
 }
 let facts: Facts;
+/** 1 時間の、1 秒ごとの熱出力（定格を 1 とする）と、スクラム */
+function hourWith(definition: PlantDefinition): { readonly powers: readonly number[]; readonly scram: State['scram'] } {
+  const plant = compilePlant(definition, 10);
+  const session = createSession(plant);
+  const powers: number[] = [];
+  while (powers.length < 3600) {
+    session.step(1);
+    powers.push(inspect(plant, session.current.state).power / plant.rated.power);
+  }
+  return { powers, scram: session.current.state.scram };
+}
 /** 確かめた言葉。文と組にする */
 const told: Record<Language, (readonly [text: string, word: string])[]> = { ja: [], en: [] };
 type Pick = (texts: HelpTexts) => string;
@@ -302,13 +338,77 @@ beforeAll(() => {
   nextHour(pump);
   const hour = read(pump);
   expect(hour.neutron).toBeLessThan(1e-4);
+
+  // 止めた後のキセノン。案内のとおり、10 分の `Step` を 2 回押してから、1 時間ずつ進める
+  const pit = slowPlayerOf('xenon-pit-1');
+  expect(wavesOf(pit.plant)).toContain('slow');
+  const pitStart = read(pit);
+  act(pit, (now) => now.setLength(600));
+  for (const minutes of [1 / 6, 10]) expect(hoursOf(act(pit, (now) => now.step())) * 60).toBeCloseTo(minutes, 9);
+  expect([read(pit).fuel < pitStart.fuel, read(pit).water < pitStart.water]).toEqual([true, true]); // 冷えた
+  act(pit, (now) => now.setLength(3600));
+  const outs: { readonly at: number; readonly value: number }[] = [];
+  const crossings: string[] = [];
+  while (hoursOf(pit) < 16) {
+    act(pit, (now) => now.step());
+    outs.push({ at: hoursOf(pit), value: read(pit).rodsOut });
+    crossings.push(...pit.record.events.flatMap((event) => (event.kind === 'rods-out' ? [`${event.isEnough} ${(event.tick / 36_000).toFixed(1)}`] : [])));
+  }
+  expect(crossings.map((each) => each.split(' ')[0])).toEqual(['false', 'true']);
+  const bottom = outs.reduce((a, b) => (b.value < a.value ? b : a));
+  const cooling = createSession(pit.plant);
+  let top = 0;
+  while (cooling.current.state.tick < 600 * 10) {
+    cooling.step(1);
+    top = Math.max(top, inspect(pit.plant, cooling.current.state).rodsOut);
+  }
+
+  // 負荷を下げて 1 日おく
+  const waters = (moves: Readonly<Record<number, number>>): { readonly powers: readonly string[]; readonly early: number; readonly hourly: readonly number[] } => {
+    const day = slowPlayerOf('xenon-day-1');
+    act(day, (now) => now.setLength(600));
+    for (let i = 0; i < 2; i += 1) act(day, (now) => now.step());
+    const early = read(day).water;
+    act(day, (now) => now.setLength(3600));
+    const powers: string[] = [];
+    const hourly: number[] = [];
+    while (hoursOf(day) < 24) {
+      act(day, (now) => now.step());
+      powers.push(power(day));
+      hourly.push(read(day).water);
+      const boron = moves[hoursOf(day)];
+      if (boron !== undefined) act(day, (now) => now.control({ boron }));
+    }
+    return { powers, early, hourly };
+  };
+  const day = waters({});
+  expect(new Set(day.powers).size).toBe(1);
+  const swing = (values: readonly number[]): number => values.reduce((a, b) => Math.max(a, b)) - values.reduce((a, b) => Math.min(a, b));
+  // ホウ素を 3 回動かすだけで、揺れは 3 分の 2 より小さくなる
+  expect(swing(waters({ 1: 793, 8: 800, 16: 810 }).hourly)).toBeLessThan((swing(day.hourly) * 2) / 3);
+  expect([Math.min(...day.hourly) > day.hourly[3]! - 0.05, day.hourly.at(-1)]).toEqual([true, Math.max(...day.hourly)]); // 底は 4 時間後あたり、1 日後がいちばん高い
+
+  // ホウ素を薄める
+  const boron = playerOf('boron-dilute-1');
+  const boronStart = read(boron).water;
+  act(boron, (now) => now.setLength(1));
+  let [highest, arrived] = [0, NaN];
+  while (secondsOf(boron) < 600) {
+    act(boron, (now) => now.step());
+    highest = Math.max(highest, read(boron).power / boron.plant.rated.power);
+    for (const { kind, tick } of boron.record.events) if (kind === 'boron-arrived') arrived = tick / TICKS_PER_SECOND;
+  }
+
   facts = {
+    pit: { start: wholePcm(pitStart.rodsOut), top: wholePcm(top), bottom: wholePcm(bottom.value), bottomAt: bottom.at, short: crossings[0]!.split(' ')[1]!, enough: crossings[1]!.split(' ')[1]! },
+    day: { power: day.powers[0]!, early: f.celsius(day.early, 1), low: f.celsius(day.hourly[3]!, 1), late: f.celsius(day.hourly.at(-1)!, 1) },
+    boron: { arrival: ((arrived - SAMPLES['boron-dilute-1'].schedule[0]!.at) / 60).toFixed(1), peak: f.percent(highest, 1), settled: power(boron), water: [f.celsius(boronStart, 1), f.celsius(read(boron).water, 1)] },
     rod: { at, risen, peakAt: peakAt!, peak: peak!, presses, end, settled: power(rod), water: [f.celsius(first.water, 1), f.celsius(read(rod).water, 1)] },
     noFeedback: { at: timeOf(noFeedback), power: f.percent(noFeedback.plant.definition.trips.power / 100, 1) },
     load: { early, settled: settled[0]!, dumped: dumped[0]! },
     pump: { after: (scramSeconds - 10).toFixed(2), scramAt, mark, decay: f.megawatts(hour.decayPower), share: f.percent(hour.decayPower / pump.plant.rated.power, 1), flow: f.percent(hour.flow, 1) },
   };
-}, 60_000);
+}, 300_000); // テスト 1 件の上限（vitest.config.ts）と同じ。何十時間も進めるので、遅い機械では時間がかかる
 
 const DEFINITION = SAMPLES['steady-1'];
 const count = (value: number): string => value.toLocaleString('en-US');
@@ -333,11 +433,11 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(step(8), ['を 2 回押します', `${noFeedback.at} 秒で止まります`, `核分裂の出力が ${limit} を超えて`], ['[Next event] twice', `stops at ${noFeedback.at} s`, `fission power went over ${limit}`]);
     expectWords(step(9), ['係数を 1 つずつ'], ['one at a time']);
   },
-  '4 つの実験の見どころ': () => {
-    const { rod, load, pump } = facts;
+  '実験の見どころ': () => {
+    const { rod, load, pump, pit, day, boron } = facts;
     const [all, electric] = [count(core.power), count(secondary.electric)];
-    expect(WRITTEN_IDS).toHaveLength(4);
-    expectWords((texts) => texts.start.experiments.heading, [`${WRITTEN_IDS.length} つの実験`], [`the ${WRITTEN_IDS.length} experiments`]);
+    expect([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]).toEqual(SAMPLE_IDS);
+    expectWords((texts) => texts.start.experiments.heading, [`${SAMPLE_IDS.length} つの実験`], [`the ${SAMPLE_IDS.length} experiments`]);
     expect(DEFINITION.schedule).toEqual([]);
     expectWords(look(0), ['反応度は 0 のまま', `出る熱 ${all} MW のうち`, `電気になるのは ${electric} MW`, `残りの ${WASTE} MW`], ['reactivity stays at 0', `the ${all} MW of heat`, `${electric} MW becomes electricity`, `The other ${WASTE} MW`]);
     const [out, drop, stop] = [SAMPLES['rod-out-1'], SAMPLES['load-drop-1'], SAMPLES['pump-stop-1']];
@@ -347,11 +447,17 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(look(2), [`${dropAt} 秒に`, `100% から ${lowered.load}% に`, `始めから 2 分で ${load.early} まで下がり`, `やがて ${load.settled} で落ち着きます`], [`At ${dropAt} s`, `from 100% to ${lowered.load}%`, `falls to ${load.early} by 2 minutes from the start`, `settles at ${load.settled}`]);
     const stopAt = stop.schedule[0]!.at;
     expectWords(look(3), [`${stopAt} 秒に`, `${pump.after} 秒後に、流量が ${f.percent(trips.flow / 100, 1)} を下回って`, `1 時間後にまだ ${pump.decay} MW（定格の ${pump.share}）`, `定格の ${pump.flow} の流れ`], [`At ${stopAt} s`, `${pump.after} s later the flow goes under ${f.percent(trips.flow / 100, 1)}`, `an hour later decay heat still gives ${pump.decay} MW (${pump.share} of rated power)`, `${pump.flow} of the rated flow`]);
+    const [shut, lower, dilute] = [SAMPLES['xenon-pit-1'].schedule[0]!, SAMPLES['xenon-day-1'].schedule[0]!, SAMPLES['boron-dilute-1'].schedule[0]!];
+    expect([shut.set, lower.set, dilute.set]).toEqual([{ scram: true }, drop.schedule[0]!.set, { boron: 790 }]);
+    expectWords(look(4), [`${shut.at} 秒に`, '横軸の [10 分]', '[1 区間] の [10 分] で [Step] を 2 回', '[1 区間] の [1 時間]', '横軸の [2 日]', `始めの ${pit.start} から`, `いったん ${pit.top} まで`, `${pit.short} 時間後に 0 を下回り`, `底は ${pit.bottomAt} 時間後の ${pit.bottom} です`, `${pit.enough} 時間後に、また届く`], [`At ${shut.at} s`, 'a time span of [10 min]', '[Step] twice with [10 min] under [Section]', '[1 h] under [Section]', 'a time span of [2 days]', `from ${pit.start} at the start to ${pit.top}`, `At ${pit.short} hours that value goes under 0`, `The bottom is ${pit.bottom}, at ${pit.bottomAt} hours`, `again from ${pit.enough} hours`]);
+    expectWords(look(5), [`${lower.at} 秒に`, '100% から 90% に', '[1 区間] の [1 時間]', `1 時間後から ${day.power} のまま`, `10 分後の ${day.early} から`, `4 時間後の ${day.low} に下がり`, `1 日後には ${day.late} まで`], [`At ${lower.at} s`, 'from 100% to 90%', '[1 h] under [Section]', `stays at ${day.power} from 1 hour on`, `from ${day.early} at 10 minutes`, `to ${day.low} at 4 hours`, `to ${day.late} by 1 day`]);
+    expect(SAMPLES['boron-dilute-1'].boron!.start).toBe(800);
+    expectWords(look(6), [`${dilute.at} 秒に`, '800 ppm から 790 ppm に', `${boron.arrival} 分かけて`, `いちばん高いところでも ${boron.peak} で`, `10 分後には ${boron.settled} に戻って`, `平均で ${boron.water[0]} から ${boron.water[1]} に`], [`At ${dilute.at} s`, 'from 800 ppm to 790 ppm', `after ${boron.arrival} minutes`, `Even at its highest, thermal power is ${boron.peak}`, `at 10 minutes it is back at ${boron.settled}`, `goes from ${boron.water[0]} to ${boron.water[1]}`]);
     expectWords((texts) => texts.start.experiments.note!, ['2 つの係数を 0 にすると', `70% に下げると、出力は ${load.dumped} です`], ['With both coefficients at 0', `at a load of 70%, power is ${load.dumped}`]);
   },
   '画面の見かたと、動かし方': () => {
     expectWords(rowOf('screen', 0, 2), ['0 から左右に', '[1 つ前の記録]'], ['left or right from 0']);
-    const spans = (language: Language): readonly string[] => Object.entries(TEXTS[language].wave.spans).flatMap(([span, name]) => (isWritten(span) ? [`[${name}]`] : []));
+    const spans = (language: Language): readonly string[] => Object.values(TEXTS[language].wave.spans).map((name) => `[${name}]`);
     expectWords(rowOf('screen', 0, 3), [spans('ja').join('・')], [`${spans('en').slice(0, -1).join(', ')} or ${spans('en').at(-1)}`]);
     expectWords(noteOf('screen', 0), ['1 つ選びます', `ほかの ${FIGURES.length - 1} つは`], ['Choose one figure', 'The other two are shown small']);
     expect(FIGURES.length - 1).toBe(2);
@@ -360,9 +466,13 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('screen', 1, 4), ['比べ方は 2 通り'], ['There are 2 ways', 'the two reactors']);
     const { scramAt, mark } = facts.pump;
     expectWords(rowOf('moving', 0, 0), ['[1 区間]', `[1 秒] なら、${scramAt} 秒の次は ${mark} 秒`], ['[1 s]', `the step after ${scramAt} s ends at ${mark} s`]);
-    expectWords(rowOf('moving', 0, 1), ['次の 1 時間の目盛り'], ['the next full hour']);
+    // 止まる目盛りは、session.test.ts と slow-session.test.ts で確かめている（STP-03・STP-11）
+    expectWords(rowOf('moving', 0, 1), ['次の 1 時間の目盛り', '次の 24 時間の目盛り'], ['the next full hour', 'the next full 24 hours']);
     const last = SPEEDS.at(-1)!;
     expectWords(rowOf('moving', 0, 3), [`実際の ${SPEEDS.map((speed) => `${speed} 倍`).join('、')}から`], [`${SPEEDS.slice(0, -1).join(', ')} or ${last} times real time`]);
+    const [least, most] = [BORON_RANGE.min, count(BORON_RANGE.max)];
+    // ボタン 1 回の幅は、画面のテスト（tests/ui/boron.test.tsx）で確かめている
+    expectWords(rowOf('moving', 2, 1), [`${least} から ${most} までの整数`, '10 ずつ変える'], [`a whole number from ${least} to ${most}`, 'change it by 10']);
     expectWords(noteOf('moving', 1), [`${count(DEFAULT_HISTORY_LIMIT)} 件`], [`latest ${count(DEFAULT_HISTORY_LIMIT)} records`]);
   },
   '原子炉のことば': () => {
@@ -381,23 +491,40 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('words', 0, 5), [`${core.delayedFraction} pcm に届いたとき`], [`reaches ${core.delayedFraction} pcm`]);
     const [doppler, moderator] = [core.doppler, core.moderator].map((value) => `−${-value} pcm`);
     expectWords(rowOf('words', 1, 3), ['1 ℃ 上がったとき', `ドップラーが ${doppler}、減速材が ${moderator}`], ['rises by 1 ℃', `${doppler} for Doppler and ${moderator} for the moderator`]);
+    const { xenon, boron } = SAMPLES['xenon-pit-1'];
+    expectWords(rowOf('words', 2, 0), [`半分になるまでに ${xenon!.iodineHalfLife} 時間`, `（${xenon!.xenonHalfLife} 時間で半分）`], [`${xenon!.iodineHalfLife} hours to fall by half`, `by half in ${xenon!.xenonHalfLife} hours`]);
+    expectWords(rowOf('words', 2, 2), [`${1e6 / 1e4} 万分の 1`, `1 ppm 薄めると、反応度は ${-boron!.worth} pcm 上がり`], [`1 ppm is one part in ${count(1e6)}`, `by 1 ppm raises reactivity by ${-boron!.worth} pcm`]);
     const [heat, electric] = [`${count(core.power)} MWt`, `${count(secondary.electric)} MWe`];
-    expectWords(rowOf('words', 2, 0), [`熱出力が ${heat}、発電が ${electric}`], [`${heat} of thermal power and ${electric}`]);
-    expectWords(rowOf('words', 2, 5), ['定格を 100% と'], ['The rated value is 100%']);
+    expectWords(rowOf('words', 3, 0), [`熱出力が ${heat}、発電が ${electric}`], [`${heat} of thermal power and ${electric}`]);
+    expectWords(rowOf('words', 3, 5), ['定格を 100% と'], ['The rated value is 100%']);
     const [open, close] = [pressurizer.reliefOpen, pressurizer.reliefClose].map((value) => `${value.toFixed(2)} MPa`);
-    expectWords(rowOf('words', 2, 6), [`${open} に届くと`, `${close} まで下がると`], [`reaches ${open}`, `falls to ${close}`]);
-    expectWords(rowOf('words', 2, 7), [`${secondary.dumpFrom} ℃ を超えると`], [`over ${secondary.dumpFrom} ℃`]);
-    expectWords(rowOf('words', 2, 9), ['あと何 ℃'], []);
+    expectWords(rowOf('words', 3, 6), [`${open} に届くと`, `${close} まで下がると`], [`reaches ${open}`, `falls to ${close}`]);
+    expectWords(rowOf('words', 3, 7), [`${secondary.dumpFrom} ℃ を超えると`], [`over ${secondary.dumpFrom} ℃`]);
+    expectWords(rowOf('words', 3, 9), ['あと何 ℃'], []);
   },
   '計算していること': () => {
-    // 案内の文は、v1.0.0 の実験の 3 つ。キセノンとホウ素の 2 つは、案内の文と一緒に足す（設計書 6.13 の 5）
-    const { total: _, xenon: __, boron: ___, ...parts } = inspect(plantOf('steady-1'), playerOf('steady-1').record.state).reactivity;
-    expectWords(rowOf('about', 1, 0), [`${Object.keys(parts).length} つの足し算`], [`The sum of ${Object.keys(parts).length} parts`]);
-    expectWords(rowOf('about', 1, 1), ['炉心を 1 点とみなし', `${DELAYED_GROUPS.length} つの群`], ['treated as 1 point', `in ${DELAYED_GROUPS.length} groups`]);
-    expectWords(rowOf('about', 1, 2), [`${DECAY_GROUPS.length} つの群`], [`${DECAY_GROUPS.length} groups`]);
-    expectWords(rowOf('about', 1, 3), ['3 つの温度'], ['3 temperatures: the fuel, the primary water, and the secondary side']);
+    /** 内訳のうち、その実験で動くもの */
+    const partsOf = (id: SampleId): number => {
+      const { total: _, xenon, boron, ...parts } = inspect(plantOf(id), playerOf(id).record.state).reactivity;
+      return Object.keys(parts).length + (plantOf(id).slow === null ? 0 : [xenon, boron].length);
+    };
+    expect([FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS].map((ids) => [...new Set(ids.map(partsOf))])).toEqual([[3], [5]]);
+    expectWords(rowOf('about', 1, 0), ['3 つの足し算', '5 つの足し算'], ['The sum of 3 parts', 'the sum of 5 parts']);
+    expectWords(rowOf('about', 1, 2), ['炉心を 1 点とみなし', `${DELAYED_GROUPS.length} つの群`], ['treated as 1 point', `in ${DELAYED_GROUPS.length} groups`]);
+    expectWords(rowOf('about', 1, 3), [`${DECAY_GROUPS.length} つの群`], [`${DECAY_GROUPS.length} groups`]);
+    expectWords(rowOf('about', 1, 4), ['3 つの温度'], ['3 temperatures: the fuel, the primary water, and the secondary side']);
     expectWords(noteOf('about', 1), [`${1000 / TICKS_PER_SECOND} ミリ秒ずつ`], [`${1000 / TICKS_PER_SECOND} milliseconds at a time`]);
-    expectWords(rowOf('about', 2, 5), [`熱の ${EFFICIENCY} が電気`], [`${EFFICIENCY} of the heat`]);
+    // キセノンとホウ素を足しても、1 時間までの熱出力は、1 秒ごとに比べて定格の 0.2% と違わず、スクラムも同じ
+    expect(FAST_SAMPLE_IDS).toHaveLength(4);
+    const { xenon, boron } = SAMPLES['xenon-day-1'];
+    for (const id of FAST_SAMPLE_IDS) {
+      const [without, added] = [hourWith(SAMPLES[id]), hourWith({ ...SAMPLES[id], xenon: xenon!, boron: boron! })];
+      expect(Math.max(...added.powers.map((each, i) => Math.abs(each - without.powers[i]!))), id).toBeLessThan(0.002);
+      expect([id, added.scram?.reason]).toEqual([id, without.scram?.reason]);
+      expect(added.scram?.tick ?? 0).toBeCloseTo(without.scram?.tick ?? 0, 6);
+    }
+    expectWords(rowOf('about', 2, 2), ['4 つの実験', '見どころは 1 時間までに'], ['in 4 experiments', 'within 1 hour']);
+    expectWords(rowOf('about', 2, 9), [`熱の ${EFFICIENCY} が電気`], [`${EFFICIENCY} of the heat`]);
   },
   '計算の範囲の端': () => {
     const limit = `${count(core.fuelLimit)} ℃`;
@@ -414,6 +541,10 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expect([scramShare(fall), scramShare(fall - 0.01) < 1]).toEqual([1, true]);
     expectWords(rowOf('about', 4, 2), [`平均の温度 ${core.fuelTemperature} ℃`, `${fall} 秒の落ち方`], [`temperature of ${core.fuelTemperature} ℃`, `its ${fall} s fall`]);
     expectWords(rowOf('about', 4, 3), [`${trips.highPressure} MPa と ${trips.lowPressure} MPa`, '出力 0 で待つとき'], [`at ${trips.highPressure} MPa and ${trips.lowPressure} MPa`, 'wait at 0 power']);
+    const { xenon, boron } = SAMPLES['xenon-pit-1'];
+    for (const id of SLOW_SAMPLE_IDS) expect([id, SAMPLES[id].xenon, { ...SAMPLES[id].boron, start: 0 }]).toEqual([id, xenon, { ...boron, start: 0 }]);
+    expectWords(rowOf('about', 4, 4), [`効き目 ${count(xenon!.worth)} pcm`], [`effect of ${count(xenon!.worth)} pcm`]);
+    expectWords(rowOf('about', 4, 5), [`1 ppm あたり −${-boron!.worth} pcm`, `1 時間に ${boron!.dilution}%`, `${count(boron!.supply)} ppm の水`, `が ${boron!.boration}% で`], [`−${-boron!.worth} pcm for each ppm`, `at ${boron!.dilution}% per hour`, `at ${boron!.boration}% per hour`, `water of ${count(boron!.supply)} ppm`]);
     expectWords(rowOf('about', 5, 0), [`割合 ${core.delayedFraction} pcm`, `係数 −${-core.moderator} pcm/K`, `効き目 ${count(rods.worth)} pcm`, `端から端まで ${rods.strokeTime} 秒`], [`neutrons, ${core.delayedFraction} pcm`, `coefficient, −${-core.moderator} pcm/K`, `an effect of ${count(rods.worth)} pcm`, `a speed of ${rods.strokeTime} s`]);
     // 高さは定義に無い。浮く力の割合を求めるときに決めた値で、設計書の付録 A.1 にある
     expect(readFileSync(place('docs/architecture.md'), 'utf8')).toContain('**仮の高さ** 10 m から');
@@ -434,21 +565,22 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     const [[, low, high]] = TWELVE as [(typeof TWELVE)[number]];
     const change = `${Math.round((1 - low / core.fuelHeatCapacity) * 100)}%`;
     expect(high / core.fuelHeatCapacity).toBeCloseTo(1.2, 12);
-    // 結末が変わらないことは、samples.test.ts と、`npm run test:full`（TST-03）で確かめている
-    expectWords(noteOf('about', 5), [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `${WRITTEN_IDS.length} つの実験の結末`], [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${WRITTEN_IDS.length} experiments`]);
+    // 結末が変わらないことは、samples.test.ts と、`npm run test:full`（TST-03・TST-07）で確かめている
+    expectWords(noteOf('about', 5), [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `${SAMPLE_IDS.length} つの実験の結末`], [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.length} experiments`]);
   },
 };
 
 /** 計算や決まりと関わらない、数の入った言い回し。題の印の中の名前と、文書の名前も入る */
 const USUAL: Readonly<Record<Language, RegExp>> = {
-  ja: /[12] 次[系側]|1 つ前の記録|1 つ前|1 つずつ|1 つだけ|\[1 区間\]|\[この値で、始めからやり直す\]|一覧|一定|一気に|一瞬|一度|一回り|LA-11534-T|ウラン 235|ANS-5\.1（1973）|DOC\(99\)8|IAPWS-IF97/g,
-  en: /from the first screen|another experiment first|before this one|one at a time|the one just before|works once|at once|\btwo (?:buttons|reactors)|comes first|warms first|Set one to|Press one to|it is the button|run one|Use this one|LA-11534-T|uranium-235|ANS-5\.1 \(1973\)|DOC\(99\)8|IAPWS-IF97/gi,
+  ja: /[12] 次[系側]|1 つ前の記録|1 つ前|1 つずつ|1 つだけ|\[1 区間\]|\[この値で、始めからやり直す\]|一覧|一定|一気に|一瞬|一度|一回り|半減期|LA-11534-T|ウラン 235|ANS-5\.1（1973）|DOC\(99\)8|IAPWS-IF97/g,
+  en: /from the first screen|another experiment first|before this one|one at a time|the one just before|works once|at once|\btwo (?:buttons|reactors)|comes first|warms first|Set one to|Press one to|it is the button|run one|Use this one|Both are products|half-lives|on one side|Here both stay|both in ppm|LA-11534-T|uranium-235|ANS-5\.1 \(1973\)|DOC\(99\)8|IAPWS-IF97/gi,
 };
 const NUMBER: Readonly<Record<Language, RegExp>> = {
   ja: /[0-9]|[一二三四五六七八九十半倍]/,
   en: /[0-9]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|half|halve|once|twice|both)\b/i,
 };
-const restOf = (language: Language, text: string, words: readonly string[]): string => words.reduce((now, word) => now.replaceAll(word, ''), text).replace(USUAL[language], '');
+/** 確かめた言葉と、実験の名前（画面と同じことは、別に確かめている）を除いた残り */
+const restOf = (language: Language, text: string, words: readonly string[]): string => [...words, ...Object.values(TEXTS[language].samples)].reduce((now, word) => now.replaceAll(word, ''), text).replace(USUAL[language], '');
 
 describe('案内に書いた数（HLP-04）', () => {
   /** 済んだ確かめ。1 つだけ選んで動かしても、最後の確かめが成り立つようにする */
@@ -488,11 +620,11 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     expect(BOTH.map((language) => links(readme(language)).filter((link) => link.startsWith('README')))).toEqual([['README.md'], ['README.ja.md']]);
   });
 
-  it('リポジトリの中へのリンクと、その言語の写真 2 枚が、実際にある', () => {
+  it('リポジトリの中へのリンクと、その言語の写真 3 枚が、実際にある', () => {
     for (const language of BOTH) {
       const inside = links(readme(language)).filter((link) => !link.startsWith('https:'));
       expect(inside.filter((link) => !existsSync(place(link)))).toEqual([]);
-      expect(inside.filter((link) => link.startsWith('docs/images/'))).toEqual(['peak', 'settled'].map((name) => `docs/images/${name}-${language}.png`));
+      expect(inside.filter((link) => link.startsWith('docs/images/'))).toEqual(['peak', 'settled', 'pit'].map((name) => `docs/images/${name}-${language}.png`));
     }
   });
 
@@ -509,7 +641,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     for (const language of BOTH) {
       const text = readme(language).replaceAll(/```[\s\S]*?```/g, '').replaceAll(/`src\/[a-z]+\/`/g, '').replaceAll('src/samples/', '');
       const rows = sectionOf(language, 2).split('\n').filter((line) => /^\| (?!実験 |Experiment )/.test(line));
-      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(WRITTEN_IDS.map((id) => TEXTS[language].samples[id]));
+      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS.map((id) => TEXTS[language].samples[id]));
       const names = [...text.matchAll(/`([^`/]+)`/g)].map(([, name]) => name!).filter((name) => name !== '?');
       expect(names.length).toBeGreaterThan(5);
       expect(names.filter((name) => !NAMES[language].has(name))).toEqual([]);
@@ -519,29 +651,34 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
   });
 
   it('書いた数は、計算と決まりから求めた値と同じで、確かめていない数が無い', () => {
-    const { rod, load, pump } = facts;
+    const { rod, load, pump, pit, day, boron } = facts;
     const [all, electric, limit, records] = [count(core.power), count(secondary.electric), `${count(core.fuelLimit)} ℃`, count(DEFAULT_HISTORY_LIMIT)];
-    expect([FIGURES.length, WRITTEN_IDS.length]).toEqual([3, 4]);
-    expect(SAMPLES['load-drop-1'].schedule[0]!.set.load).toBe(90);
+    expect([FIGURES.length, SAMPLE_IDS.length, SLOW_SAMPLE_IDS.length, FAST_SAMPLE_IDS.length]).toEqual([3, 7, 3, 4]);
+    // 表の並びも、終わりの 3 つが、キセノンとホウ素を計算する実験
+    expect(SAMPLE_IDS.slice(-SLOW_SAMPLE_IDS.length)).toEqual(SLOW_SAMPLE_IDS);
+    for (const id of ['load-drop-1', 'xenon-day-1'] as const) expect(SAMPLES[id].schedule[0]!.set.load).toBe(90);
+    expect([SAMPLES['boron-dilute-1'].boron!.start, SAMPLES['boron-dilute-1'].schedule[0]!.set.boron]).toEqual([800, 790]);
     const lengths = (language: Language): readonly string[] => SECTION_LENGTHS.map((length) => TEXTS[language].controls.lengths[length]);
     const words: Readonly<Record<Language, readonly string[]>> = {
       ja: [
-        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `${WRITTEN_IDS.length} つの実験`,
+        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `${SAMPLE_IDS.length} つの実験`,
         `少し抜いて ${rod.end - rod.at} 秒後の画面`, `熱出力が ${rod.peak} で山`, '始めから 10 分の画面', '100% に戻るまで',
         `出る熱 ${all} MW と`, '反応度は 0 のまま', `電気になるのは ${electric} MW で、残りの ${WASTE} MW`, `熱出力は ${rod.peak} まで上がる`, `${rod.settled} に戻る`, '負荷を 90% に下げると', `熱出力も ${load.settled} まで`, `${pump.after} 秒後にスクラム`, `1 時間後にまだ ${pump.decay} MW の崩壊熱`,
         '炉心は 1 点と', `タービンが使う熱の ${EFFICIENCY}`, `反応度が ${core.delayedFraction} pcm に`, `平均の温度が ${limit}`, `遅発中性子の ${DELAYED_GROUPS.length} つの群`, `崩壊熱の ${DECAY_GROUPS.length} つの群`, '出力 0 で待つとき', 'Node.js 22.12 以上（23 と 25 を除く）',
+        'キセノンとホウ素を計算する実験では、その 2 つも', `${pit.short} 時間後には、制御棒を全部抜いても`, `また届くようになるのは、${pit.enough} 時間後`, '負荷を 90% に下げた後', `熱出力は ${day.power} のまま`, `4 時間後の ${day.low} から 1 日後の ${day.late} まで`, `${boron.arrival} 分かけて 800 ppm から 790 ppm に`, `熱出力は ${boron.settled} に戻る`, `終わりの ${SLOW_SAMPLE_IDS.length} つ`, `計算するのは、${SLOW_SAMPLE_IDS.length} つの実験だけ`, `ほかの ${FAST_SAMPLE_IDS.length} つでは`, 'キセノンの、24 時間の画面', '反応度が 0 を下回ってから',
       ],
       en: [
-        `the length you choose (${lengths('en').slice(0, -1).join(', ')} or ${lengths('en').at(-1)})`, `at ${SPEEDS[0]} to ${SPEEDS.at(-1)} times real time`, `last ${records} records`, 'Compare three figures', 'Four experiments',
-        `The screen ${rod.end - rod.at} seconds after`, `peaked at ${rod.peak}`, 'The same experiment at 10 minutes', 'returning to 100%',
+        `the length you choose (${lengths('en').slice(0, -1).join(', ')} or ${lengths('en').at(-1)})`, `at ${SPEEDS[0]} to ${SPEEDS.at(-1)} times real time`, `last ${records} records`, 'Compare three figures', 'Seven experiments',
+        `The screen ${rod.end - rod.at} seconds after`, `peaked at ${rod.peak}`, 'Pull the rods a little, at 10 minutes', 'returning to 100%',
         `The ${all} MW of heat`, 'reactivity stays at 0', `${electric} MW becomes electricity, and the other ${WASTE} MW`, `rises to ${rod.peak}`, `power returns to ${rod.settled}`, 'goes down to 90%', `falls to ${load.settled} too`, `scrams ${pump.after} s later`, `after 1 hour decay heat still gives ${pump.decay} MW`,
         'The core is treated as 1 point', `set to ${EFFICIENCY} of the heat`, `reactivity reaches ${core.delayedFraction} pcm`, `temperature reaches ${limit}`, `the ${DELAYED_GROUPS.length} groups of delayed neutrons`, `The ${DECAY_GROUPS.length} groups of decay heat`, 'waits at 0 power', 'Node.js 22.12 or later, except 23 and 25',
+        'calculate xenon and boron, those two have bars', `From ${pit.short} hours to ${pit.enough} hours, the reactor could not go critical`, `stays at ${day.power}`, `from ${day.low} at 4 hours to ${day.late} at 1 day`, `from 800 ppm to 790 ppm over ${boron.arrival} minutes`, `returns to ${boron.settled}. What`, 'The last three calculate xenon and boron', 'calculated in three experiments only', 'not calculated in the other four', 'Xenon after shutdown, at 24 hours', 'going under 0 and coming back',
       ],
     };
     /** 数と関わらない言い回しと、題名や文書の名前 */
     const usual: Readonly<Record<Language, RegExp>> = {
-      ja: /Z80|1 命令ずつ|1 ビートずつ|1 つ戻れます|表 E-I|10\.2 節|1\.2 節|付録 2|付録 A\.1|値の一つ一つ|一覧/g,
-      en: /Z80|one (?:instruction|beat) at a time|first steps|one by one|(?:press|`) (?=`Step Back` once)|`Step Back` once|appendix 2|appendix A\.1|section (?:10|1)\.2|both in Japanese/g,
+      ja: /Z80|1 命令ずつ|1 ビートずつ|1 つ戻れます|表 E-I|(?:1\.2|2\.1|4\.1|10\.2) 節|4 章|付録 2|付録 A\.1|値の一つ一つ|一覧/g,
+      en: /Z80|one (?:instruction|beat) at a time|first steps|one by one|(?:press|`) (?=`Step Back` once)|`Step Back` once|appendix 2|appendix A\.1|section (?:1\.2|2\.1|4\.1|10\.2)|chapter 4|both in Japanese/g,
     };
     for (const language of BOTH) {
       const text = readme(language).replaceAll(/```[\s\S]*?```/g, '').replaceAll(/\]\([^)\s]+(?:\([^)]*\))?[^)\s]*\)|<https:[^>]+>/g, ']');
@@ -552,11 +689,11 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
   });
 
   it('仮の値があることと、計算しない大事なものを書く（GEN-05・HLP-02）', () => {
-    for (const word of ['桁を合わせた**仮の値**', '実在の原子炉を再現したものではありません', '制御棒を自動で動かすしくみは、計算していません', 'キセノンとホウ素は、入れていません', '炉心の傷みや、放射性物質の動きは計算しません', '見やすくした模式です']) expect(sectionOf('ja', 3)).toContain(word);
-    for (const word of ['**placeholder values** of the right size', 'does not reproduce a real reactor', 'Automatic rod control is not calculated', 'Xenon and boron are not included', 'damage to the core or the movement of radioactive material, is not calculated', 'schematic']) expect(sectionOf('en', 3)).toContain(word);
-    // 出典のリンクは、値の表に 6 つ
+    for (const word of ['桁を合わせた**仮の値**', '実在の原子炉を再現したものではありません', '制御棒を自動で動かすしくみは、計算していません', 'キセノンとホウ素を計算するのは、3 つの実験だけです', 'サマリウム、キセノンが炉心の片側に寄る動き、入れたホウ素が混ざるまでの遅れは、入れていません', 'ホウ素の濃さによらず同じ', '炉心の傷みや、放射性物質の動きは計算しません', '見やすくした模式です']) expect(sectionOf('ja', 3)).toContain(word);
+    for (const word of ['**placeholder values** of the right size', 'does not reproduce a real reactor', 'Automatic rod control is not calculated', 'Xenon and boron are calculated in three experiments only', 'Samarium, which absorbs neutrons as xenon does, xenon building up on one side of the core, and the delay before added boron mixes in are not included', 'the same at any concentration of boron', 'damage to the core or the movement of radioactive material, is not calculated', 'schematic']) expect(sectionOf('en', 3)).toContain(word);
+    // 出典のリンクは、値の表に 9 つ
     const sources = links(sectionOf('ja', 4)).filter((link) => link.startsWith('https:'));
-    expect(new Set(sources).size).toBe(6);
+    expect(new Set(sources).size).toBe(9);
     for (const name of ['LA-11534-T', 'ANS-5.1', 'NEA/NSC/DOC(99)8', 'NRC', 'IAPWS-IF97']) for (const language of BOTH) for (const text of [sectionOf(language, 4), stringsOf(HELP_TEXTS[language].about[4]).join()]) expect(text).toContain(name);
   });
 

@@ -409,7 +409,7 @@ export const en: Text = {
   },
   rebuild: {
     apply: 'Restart with these values',
-    note: 'Nothing changes until you press the button. Restarting puts the rods, load and pump back to their starting values. Auto scram keeps its current setting.',
+    note: 'Nothing changes until you press the button. Restarting puts the values you changed with the controls back to where they started. Auto scram keeps its current setting.',
     lesson: 'Set a coefficient to 0, or turn decay heat off, to see how the reactor behaves without that effect.',
     range: (min, max) => `${min} to ${max}`,
     wrong: (min, max) => `Enter a number from ${min} to ${max}`,

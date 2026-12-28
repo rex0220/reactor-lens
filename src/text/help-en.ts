@@ -26,14 +26,17 @@ export const helpEn: HelpTexts = {
       ['Choose [Compare].', 'The values before and after the rebuild appear side by side, at the same time on the clock. To put the coefficients back one at a time, press [Restore and restart] under [Changed values].'],
     ],
     experiments: {
-      heading: 'What to look for in the 4 experiments',
+      heading: 'What to look for in the 7 experiments',
       rows: [
         ['[Steady full power]', 'No operation is scheduled. The heat made balances the heat used, and reactivity stays at 0. Use this one to try [Rods], [Load] and [Pump] yourself.', 'Look for: of the 3,000 MW of heat, 1,000 MW becomes electricity. The other 2,000 MW leaves through the condenser.'],
         ['[Pull the rods a little]', 'At 10 s, the rod insertion goes from 20% to 17%.', 'Look for: thermal power rises to 108.6%, but returns to 100.0%. What changes is the temperature: the mean of the primary water goes from 308.0 ℃ to 311.2 ℃.'],
         ['[Sudden load drop]', 'At 10 s, the turbine load goes from 100% to 90%.', 'Look for: the rods do not move, yet thermal power falls to 90.1% by 2 minutes from the start, and settles at 90.0%. The unused heat warms the primary water, and warmer water lowers reactivity.'],
         ['[Pump stops]', 'At 10 s, the primary pump stops.', 'Look for: 1.13 s later the flow goes under 90.0% and the reactor scrams. Fission stops, but an hour later decay heat still gives 40 MW (1.3% of rated power). Warm water rising on its own keeps 5.3% of the rated flow moving, and it goes on carrying the heat away.'],
+        ['[Xenon after shutdown]', 'At 10 s, all the control rods drop (a scram). This experiment calculates xenon and boron too. In [Waveform] above the figure, choose [Xenon] and a time span of [10 min]. Then press [Step] twice with [10 min] under [Section]. After that, change to [1 h] under [Section] and a time span of [2 days], and go on.', 'Look for: as the fuel and the water cool, the reactivity with all rods out rises from +195 pcm at the start to +1,324 pcm. Then xenon builds up. At 2.8 hours that value goes under 0, and the reactor could not go critical even with all rods out. The bottom is −753 pcm, at 8 hours. As the xenon decays, it could go critical again from 15.7 hours.'],
+        ['[A day at lower load]', 'At 10 s, the turbine load goes from 100% to 90%. The operation is the same as in [Sudden load drop], but xenon and boron are calculated too. Go on with [1 h] under [Section].', 'Look for: thermal power stays at 90.0% from 1 hour on, yet the temperature of the primary water keeps moving. Its mean falls from 311.4 ℃ at 10 minutes to 306.8 ℃ at 4 hours, and rises to 313.4 ℃ by 1 day. Xenon builds up and then falls, and the change in temperature cancels it. With [Boron], you can make this swing smaller.'],
+        ['[Dilute the boron]', 'At 10 s, the target concentration of boron goes from 800 ppm to 790 ppm. This experiment calculates xenon and boron too.', 'Look for: the primary water is replaced little by little, and the concentration reaches the target after 6.3 minutes. Reactivity goes up, but, as in [Pull the rods a little], what changes is the temperature. Even at its highest, thermal power is 100.7%, and at 10 minutes it is back at 100.0%. The mean of the primary water goes from 308.0 ℃ to 311.6 ℃.'],
       ],
-      note: 'In the long run, power settles where it matches the heat the turbine uses, not where the rods are. There are exceptions. With both coefficients at 0, it does not settle. When the load drops so far that the [Dump valve] lets heat out, power stays above the load by that amount: at a load of 70%, power is 75.4%. A real plant also uses the rods and boron to bring the temperature back. Reactor Lens does not calculate automatic rod control, so the temperature stays changed.',
+      note: 'In the long run, power settles where it matches the heat the turbine uses, not where the rods are. There are exceptions. With both coefficients at 0, it does not settle. When the load drops so far that the [Dump valve] lets heat out, power stays above the load by that amount: at a load of 70%, power is 75.4%. A real plant also uses the rods and boron to bring the temperature back. Reactor Lens does not calculate automatic rod control, so the temperature stays changed. In the experiments that calculate xenon too, it then moves again, over many hours.',
     },
     notes: [
       'The reactor does not stop while this help is open. Close it, try something, and open it again to read on from the same place.',
@@ -45,19 +48,19 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Figures and explanation',
       rows: [
-        ['[What happened]', 'Puts the time that has passed into words, using the calculated values: how thermal power changed, what changed reactivity the most, and where heat is building up. During [Run], it is rewritten at short intervals, covering everything since the last time.'],
+        ['[What happened]', 'Puts the time that has passed into words, using the calculated values: how thermal power changed, what changed reactivity the most, and where heat is building up. In the experiments that calculate xenon, it also tells you how xenon is moving and, after a scram, whether the reactor could go critical with all rods out. During [Run], it is rewritten at short intervals, covering everything since the last time.'],
         ['[Plant]', 'The core, pressurizer, pump, steam generator, turbine and condenser, joined by pipes. The color of water, steam and fuel is temperature, the brightness of the core is fission power, and the length of the white marks in the pipes is flow. A valve changes shape when it opens.'],
-        ['[Reactivity]', 'The parts of reactivity, as bars that point left or right from 0. They show the change from the starting balance, in pcm: right is positive, left is negative. The yellow marks are the values of the [previous record].'],
-        ['[Waveform]', 'The horizontal axis is time. Switch between [Power, reactivity] and [Temp., pressure], and choose a time span of [1 min], [10 min], [1 h] or [1 day]. Operations, scrams, relief valve openings and the end of the range are marked.'],
+        ['[Reactivity]', 'The parts of reactivity, as bars that point left or right from 0. They show the change from the starting balance, in pcm: right is positive, left is negative. The yellow marks are the values of the [previous record]. The experiments that calculate xenon and boron have bars for them too. The outlined bar, [Rods out], is the value with all rods out, and is not part of [Total].'],
+        ['[Waveform]', 'The horizontal axis is time. Switch between [Power, reactivity] and [Temp., pressure], and choose a time span of [1 min], [10 min], [1 h], [1 day] or [2 days]. In the experiments that calculate xenon, you can also choose [Xenon], which shows the amounts of iodine and xenon and the reactivity with all rods out. Operations, scrams, relief valve openings, the end of the range, and the times when it changes whether the reactor could go critical with all rods out are marked.'],
       ],
       note: 'Choose one figure to see large. The other two are shown small (not on a narrow screen). In the plant figure, the shapes and sizes, the speed of the white marks, and the positions of the rods while they fall are schematic.',
     },
     {
       heading: 'Values',
       rows: [
-        ['[Changed values]', 'Lists everything that differs from the start of [Steady full power], including values you changed with the controls. Buttons put them back to standard one at a time.'],
+        ['[Changed values]', 'Lists everything that differs from the start of [Steady full power], including values you changed with the controls. Boron is compared with the concentration at the start of the experiment. Buttons put them back to standard one at a time.'],
         ['[Meters]', '[Thermal power], [Electric output], [Reactivity], [Mean fuel temp.], [Primary pressure] and [Margin to boiling], at the same moment as the figures. Below [Thermal power] are its share of rated power, fission power and decay heat.'],
-        ['[Values]', 'The balance between the heat made in the time that has passed and where it went. Below it are the heat flows at this moment, the core inlet and outlet temperatures, the flow, and the conditions for an automatic scram.'],
+        ['[Values]', 'The balance between the heat made in the time that has passed and where it went. Below it are the heat flows at this moment, the core inlet and outlet temperatures, the flow, and the conditions for an automatic scram. The experiments that calculate xenon also show the amounts of iodine and xenon, how xenon is changing, and the boron concentration.'],
         ['[Rebuild]', 'Changes [Doppler coefficient], [Moderator coefficient], and whether there is decay heat. Set one to 0, or turn it off, to see how the reactor behaves without that effect.'],
         ['[Compare]', 'There are 2 ways to compare. [Before the operation and now] compares the record just before the scheduled operation (or the start, if there is none), or a record you choose, with now. [Before and after rebuilding] compares the two reactors at the same time on the clock.'],
         ['[History]', 'A list of the events and of the operations you made. Press one to go to its record.'],
@@ -69,10 +72,10 @@ export const helpEn: HelpTexts = {
       heading: 'Going forward',
       rows: [
         ['[Step]', 'Goes on to the next mark of the length chosen under [Section]. With [1 s], the step after 11.13 s ends at 12 s. If a major event such as a scram happens on the way, the step ends there.'],
-        ['[Next event]', 'Goes on, without showing what is in between, until the reactor scrams, the relief valve opens, or the calculated range ends. If an operation is scheduled, it stops just before it. If nothing happens, it stops at the next full hour.'],
+        ['[Next event]', 'Goes on, without showing what is in between, until the reactor scrams, the relief valve opens, or the calculated range ends. If an operation is scheduled, it stops just before it. If nothing happens, it stops at the next full hour. In the experiments that calculate xenon, it also stops when the reactor could no longer go critical even with all rods out, and when it could again. If nothing happens there, it goes on to the next full 24 hours.'],
         ['[Run] · [Pause]', 'Starts and stops continuous motion. The two buttons take the same place. While a calculation takes long, [Stop] appears there.'],
         ['[Speed]', 'The speed of [Run]: 1, 10, 100 or 1000 times real time.'],
-        ['[Stop at events]', 'When this is on, [Run] stops at a scram and when the relief valve opens. It always stops at the end of the calculated range.'],
+        ['[Stop at events]', 'When this is on, [Run] stops at a scram and when the relief valve opens. In the experiments that calculate xenon, it also stops when it changes whether the reactor could go critical with all rods out. It always stops at the end of the calculated range.'],
       ],
     },
     {
@@ -89,8 +92,9 @@ export const helpEn: HelpTexts = {
       heading: 'Operating and rebuilding',
       rows: [
         ['[Rods] · [Load] · [Pump] · [Auto scram]', 'Controls that you can change while the reactor runs. A slider takes the value where you let go. The rods move slowly to that value, at a fixed speed. [Step Back] undoes a change.'],
+        ['[Boron]', 'A control that appears only in the experiments that calculate xenon and boron. The number on the left is the concentration now, and the box on the right is the target, both in ppm. Type a whole number from 1 to 2,000 and press Enter, or use the buttons that change it by 10. The concentration moves slowly to the target as the primary water is replaced. The lower it is, the longer it takes to dilute it further. It works after a scram too.'],
         ['[Scram]', 'Drops all the control rods and stops fission. After a scram, the rods cannot be moved. Go back with [Step Back], or start again with [Reset].'],
-        ['[Rebuild]', 'Properties of the reactor that cannot be changed while it runs. Enter the values and press [Restart with these values] to start again. [Rods], [Load] and [Pump] go back to their starting values, and [Auto scram] keeps its current setting.'],
+        ['[Rebuild]', 'Properties of the reactor that cannot be changed while it runs. Enter the values and press [Restart with these values] to start again. [Rods], [Load], [Pump] and [Boron] go back to their starting values, and [Auto scram] keeps its current setting.'],
         ['[Restore] · [Restore and restart]', 'Buttons under [Changed values]. [Restore] puts a control back on the spot. [Restore and restart] puts a rebuilt value back and starts again.'],
         ['[Reset]', 'Goes back to the starting state, and keeps the rebuilt values. The history is cleared. If you opened a shared URL, it goes to the starting state, not to the state in the URL.'],
       ],
@@ -133,6 +137,15 @@ export const helpEn: HelpTexts = {
       ],
     },
     {
+      heading: 'Reactivity that changes over hours',
+      rows: [
+        ['Iodine and xenon', 'Both are products of fission. Iodine turns into xenon, and takes 6.6 hours to fall by half. Xenon absorbs neutrons well, so reactivity falls as it builds up. Xenon decays by itself (by half in 9.1 hours), and it is also used up when it absorbs neutrons.'],
+        ['Iodine pit', 'The time after a shutdown in which reactivity falls and then comes back. After the shutdown, no xenon is used up by absorbing neutrons, but the iodine that is left goes on making more. As the iodine runs down, the xenon falls too, and reactivity comes back.'],
+        ['Boron', 'A substance that absorbs neutrons. It is dissolved in the primary water. Its concentration is given in ppm: 1 ppm is one part in 1,000,000 by weight. Diluting it by 1 ppm raises reactivity by 8 pcm. It works far more slowly than the rods.'],
+        ['Reactivity with all rods out', 'The reactivity if all the control rods were out, with the temperatures, xenon and boron as they are now. If it is negative, the reactor cannot go critical even with all rods out. It does not mean that pulling all of them out is acceptable.'],
+      ],
+    },
+    {
       heading: 'Heat and water',
       rows: [
         ['Rated', 'Running steadily at the highest power the plant is designed for. Here it is 3,000 MWt of thermal power and 1,000 MWe of electric output.'],
@@ -159,7 +172,8 @@ export const helpEn: HelpTexts = {
     {
       heading: 'What is calculated',
       rows: [
-        ['Reactivity', 'The sum of 3 parts: the rods, Doppler and the moderator.'],
+        ['Reactivity', 'The sum of 3 parts: the rods, Doppler and the moderator. In [Xenon after shutdown], [A day at lower load] and [Dilute the boron], it is the sum of 5 parts, with xenon and boron added.'],
+        ['Xenon and boron', 'The amounts of iodine and xenon come from what fission makes, what decays, and what is used up by absorbing neutrons. The boron concentration comes from how fast the primary water is replaced.'],
         ['Fission power', 'The core is treated as 1 point, with the delayed neutrons in 6 groups.'],
         ['Decay heat', 'The sum of 9 groups that die away at different speeds.'],
         ['Heat', 'Calculated with 3 temperatures: the fuel, the primary water, and the secondary side of the steam generator. [Values] shows the balance of the heat made, taken out and stored.'],
@@ -171,8 +185,12 @@ export const helpEn: HelpTexts = {
       heading: 'What is not calculated',
       rows: [
         ['Places within the core', 'Only the averages of power and temperature over the core are calculated.'],
-        ['Automatic rod control', 'A real pressurized water reactor uses the rods and boron to match the primary temperature to the power. Here nothing does that, so the temperature stays high after the load drops.'],
-        ['Xenon and boron', 'Things that change reactivity over a long time are not included.'],
+        ['Automatic rod control', 'A real pressurized water reactor uses the rods and boron to match the primary temperature to the power. Here nothing does that, so the temperature stays high after the load drops. In the experiments that calculate xenon too, it then moves over many hours.'],
+        ['Xenon and boron in 4 experiments', 'They are not calculated in [Steady full power], [Pull the rods a little], [Sudden load drop] and [Pump stops]. What to look for in them happens within 1 hour, and xenon would hardly change the thermal power in that time. The longer you go on, the more they differ from a real reactor.'],
+        ['Samarium', 'Another product of fission that absorbs neutrons, as xenon does. It is not included.'],
+        ['Xenon on one side of the core', 'In a large core, xenon can build up on one side, and the place where power is highest can move back and forth over many hours. Only the averages over the core are calculated, so this does not happen here.'],
+        ['Boron and the coefficients', 'In a real reactor, more boron makes the moderator coefficient weaker, and the effect of boron itself changes too. Here both stay the same at any concentration.'],
+        ['How boron mixes', 'The delay before the added water mixes through the whole primary side is not included. The concentration is always the same everywhere.'],
         ['Finer points of water and metal', 'The time the water takes to go around the primary side, the heat stored in the metal, the heat from the pump, and the change of specific heat with temperature are not included.'],
         ['Water in and out of the pressurizer', 'The heat this water carries, and the water gained or lost through the spray, the heater and the relief valve, are not included. Their effect on the pressure is.'],
         ['Efficiency', 'It is simply set so that 33.3% of the heat the turbine uses becomes electricity.'],
@@ -196,6 +214,8 @@ export const helpEn: HelpTexts = {
         ['Decay heat', 'Fitted to the table of ANS-5.1 (1973). Up to 1 day after shutdown, the difference from the table is under 2%.'],
         ['The reactor itself', 'The mean fuel temperature of 650 ℃, the heat capacity of the fuel, the Doppler coefficient, the neutron generation time, the amounts of water in the primary side and the pressurizer, the effect of a scram and its 2.3 s fall, and the pressure of the safety valves are taken or worked out from NEA/NSC/DOC(99)8.'],
         ['Pressure and temperature settings', 'The automatic scram at 16.55 MPa and 12.96 MPa, the opening pressure of the relief valve, and the pressures for the spray and the heater are from training material of the U.S. Nuclear Regulatory Commission (NRC). The opening temperature of the dump valve follows the temperature at which the same material has the plant wait at 0 power.'],
+        ['Iodine and xenon', 'The half-lives, and the shares made by fission, are from the same training material of the NRC. The effect of 2,850 pcm in balance at rated power, and how fast xenon is used up by absorbing neutrons, were fitted to its figures.'],
+        ['Boron', 'The effect, −8 pcm for each ppm, was chosen from the range in a design report of a pressurized water reactor submitted to the NRC. The primary water is replaced at 12% per hour to dilute it, and at 3% per hour, with water of 7,000 ppm, to add boron. These were worked out from the flows in training material of the NRC.'],
         ['Properties of water and steam', 'From the international formulation IAPWS-IF97.'],
       ],
       note: 'The links to the sources are in “More details” below.',
@@ -209,7 +229,7 @@ export const helpEn: HelpTexts = {
         ['Turbine and dump valve', 'The efficiency, how fast the load changes, and how much heat the dump valve lets out.'],
         ['Conditions and limits', 'The automatic scram at a fission power of 118% and at a flow of 90%, and the fuel temperature limit of 1,500 ℃.'],
       ],
-      note: 'Placeholder values were chosen to be of the right size. They are not values of a real plant. The outcomes of the 4 experiments stay the same in every combination of 12 values, such as the coefficients and heat capacities, raised or lowered by 20%.',
+      note: 'Placeholder values were chosen to be of the right size. They are not values of a real plant. The outcomes of the 7 experiments stay the same in every combination of 12 values, such as the coefficients and heat capacities, raised or lowered by 20%.',
     },
   ],
 };

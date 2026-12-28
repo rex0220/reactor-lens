@@ -136,6 +136,13 @@ describe('`?` のボタンと中身（HLP-01・02）', () => {
     pass(40);
     settle();
     look();
+    // キセノンとホウ素を計算する実験だけに出る名前
+    choose('xenon-day-1');
+    look();
+    press(t.figures.names.reactivity);
+    look();
+    press(t.figures.names.wave);
+    look();
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
   });
 });

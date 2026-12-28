@@ -1,6 +1,6 @@
 # 型検査・lint・テスト・ビルドと、GitHub Pages への公開（docs/architecture.md 5.15、REL-01・TST-04）。
 #
-# どのブランチでも、x64 と arm64 で確かめる。テストは 4 つに分けて、同時に動かす。
+# どのブランチでも、x64 で確かめる（手元の開発機は arm64）。テストは 4 つに分けて、同時に動かす。
 # main への push で、すべての確かめが通り、それが main のいちばん新しいコミットのときだけ公開する。
 # 前もって、リポジトリの Settings → Pages で、Source を「GitHub Actions」にしておく。
 name: CI
@@ -20,17 +20,8 @@ concurrency:
 
 jobs:
   check:
-    name: Check (${{ matrix.cpu }})
-    strategy:
-      # 片方が失敗しても、もう片方は終わりまで走らせる。どちらの CPU の問題かが分かる
-      fail-fast: false
-      matrix:
-        include:
-          - cpu: x64
-            os: ubuntu-24.04
-          - cpu: arm64
-            os: ubuntu-24.04-arm
-    runs-on: ${{ matrix.os }}
+    name: Check
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -45,7 +36,7 @@ jobs:
           cache: npm
 
       - name: Check the CPU
-        run: test "$(node -p process.arch)" = "${{ matrix.cpu }}"
+        run: test "$(node -p process.arch)" = x64
 
       - name: Install
         run: npm ci
@@ -65,25 +56,20 @@ jobs:
         run: node scripts/check-dist.mjs dist --base /reactor-lens/
 
       - name: Upload the site
-        if: matrix.cpu == 'x64' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
   test:
-    name: Test (${{ matrix.cpu }}, ${{ matrix.part }}/4)
+    name: Test (${{ matrix.part }}/4)
     strategy:
+      # どれかが失敗しても、ほかは終わりまで走らせる。問題のあるテストが 1 回で出そろう
       fail-fast: false
       matrix:
-        cpu: [x64, arm64]
         # テストのファイルを 4 つに分けたうちの、何番目か。数を変えるときは、下の --shard の 4 も変える
         part: [1, 2, 3, 4]
-        include:
-          - cpu: x64
-            os: ubuntu-24.04
-          - cpu: arm64
-            os: ubuntu-24.04-arm
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -98,7 +84,7 @@ jobs:
           cache: npm
 
       - name: Check the CPU
-        run: test "$(node -p process.arch)" = "${{ matrix.cpu }}"
+        run: test "$(node -p process.arch)" = x64
 
       - name: Install
         run: npm ci

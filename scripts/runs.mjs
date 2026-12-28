@@ -29,6 +29,22 @@ export const RUNS = /** @type {const} */ ([
   ['steady-1', { doppler: -5, moderator: -40, auto: false }, [{ rod: 0.6, load: 0 }, [600, 12], { rod: 0, load: 1.1 }, [1, 60]]],
 ]);
 
+/**
+ * v1.1.0 で足した 3 つの実験の動かし方。v1.0.0 には無いので、`compare-release.mjs` では使わない。
+ * 谷に入る・出る、ホウ素が着く（薄める・濃くする・途中で目標を変える）、ホウ素だけで谷に出入りする、ホウ素で範囲の端に着く、が入るようにする。
+ */
+export const SLOW_RUNS = /** @type {const} */ ([
+  // 3 つの実験のまま。谷は、出た後まで
+  ['xenon-pit-1', {}, [[1, 14], [600, 2], [3600, 18]]],
+  ['xenon-day-1', {}, [[60, 12], [3600, 4], { boron: 797 }, [600, 6], { rod: 0.22, load: 1 }, [0.1, 9], [3600, 2]]],
+  ['boron-dilute-1', {}, [[1, 14], [60, 9], { boron: 812 }, [60, 4], { boron: 805 }, [60, 20], [600, 3]]],
+  // 止めた後に、濃くして谷に入れ、薄めて戻す。係数と崩壊熱も替える
+  ['boron-dilute-1', { doppler: -1.3, moderator: -33.3, decay: false }, [[1, 11], { scram: true }, [60, 10], { boron: 960 }, [600, 9], { boron: 1 }, [600, 6], { pump: false }, [3600, 3]]],
+  // 運転中に、うんと薄める・濃くする
+  ['boron-dilute-1', { doppler: 0, moderator: -7.25, auto: false }, [[1, 11], { boron: 1 }, [60, 9], [600, 12]]],
+  ['xenon-day-1', { doppler: -4.1 }, [{ boron: 2000 }, [600, 12], [3600, 2]]],
+]);
+
 /** `root` の下の `src/` を、画面と同じように読む。TypeScript を、Vite に読ませる @param {string} root */
 export async function loaderOf(root) {
   const server = await createServer({ root, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false, ws: false } });

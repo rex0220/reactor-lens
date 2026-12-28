@@ -96,7 +96,7 @@ describe('組み替え（UI-10）', () => {
     press('組み替え');
     expect([field(HEADS.doppler).value, field(HEADS.moderator).value, checkbox('崩壊熱を出す').checked]).toEqual(['−2.5', '−20', true]);
     expect([note(HEADS.doppler), note(HEADS.moderator)]).toEqual(['−5〜0', '−40〜0']);
-    expect(values().textContent).toContain('押すまでは、何も変わりません。やり直すと、制御棒・負荷・ポンプは始めの値に戻ります。自動スクラムは、いまの入り切りを引き継ぎます。');
+    expect(values().textContent).toContain('押すまでは、何も変わりません。やり直すと、操作で変えた値は、始めの値に戻ります。自動スクラムは、いまの入り切りを引き継ぎます。');
     expect(values().textContent.match(/pcm\/K/g)).toHaveLength(2);
     expect(isOff(APPLY)).toBe(true);
   });

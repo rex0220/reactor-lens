@@ -16,30 +16,21 @@ describe('公開のワークフロー（REL-01・TST-04）', () => {
   const [check, test, deploy] = [jobs.slice(0, toTest), jobs.slice(toTest, toDeploy), jobs.slice(toDeploy)];
   const runsOf = (job: string) => [...job.matchAll(/^ {8}run: (.+)$/gm)].map(([, command]) => command);
   const ON_MAIN = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'";
-  const ARCH = 'test "$(node -p process.arch)" = "${{ matrix.cpu }}"';
-  /** 公開するものを渡すのは、2 台のうち 1 台だけ */
-  const ONCE = ON_MAIN.replace('if: ', "if: matrix.cpu == 'x64' && ");
+  const ARCH = 'test "$(node -p process.arch)" = x64';
 
-  it('仕事は 3 つ。確かめの 2 つは、x64 と arm64 で走らせ、どれかが失敗しても、ほかは終わりまで見る', () => {
+  it('仕事は 3 つ。どれも x64 の、版まで書いた機械で走らせる', () => {
     expect([...jobs.matchAll(/^ {2}(\w+):$/gm)].map(([, name]) => name)).toEqual(['check', 'test', 'deploy']);
-    for (const job of [check, test]) {
-      expect([...job.matchAll(/- cpu: (\S+)\n {12}os: (\S+)\n/g)].map(([, cpu, os]) => [cpu, os])).toEqual([
-        ['x64', 'ubuntu-24.04'],
-        ['arm64', 'ubuntu-24.04-arm'],
-      ]);
-      expect(job).toMatch(/^ {4}runs-on: \$\{\{ matrix\.os \}\}$/m);
-      expect(job).toMatch(/^ {6}fail-fast: false$/m);
-    }
-    expect(text).not.toMatch(/exclude:/);
+    for (const job of [check, test, deploy]) expect([...job.matchAll(/^ {4}runs-on: (.+)$/gm)].map(([, name]) => name)).toEqual(['ubuntu-24.04']);
+    expect(text).not.toMatch(/\b(?:in|ex)clude:|matrix\.(?!part\b)/);
   });
 
-  it('テストは、分けた数だけの番号を、2 つの CPU ですべて動かす。1 つでも欠けたら落ちる', () => {
-    expect(/^ {8}cpu: \[(.+)\]$/m.exec(test)?.[1]).toBe('x64, arm64');
+  it('テストは、分けた数だけの番号を、すべて動かす。1 つでも欠けたら落ち、どれかが失敗しても、ほかは終わりまで見る', () => {
+    expect(test).toMatch(/^ {6}fail-fast: false$/m);
     const parts = /^ {8}part: \[(.+)\]$/m.exec(test)![1]!.split(', ').map(Number);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts).toEqual(parts.map((_, i) => i + 1));
     expect(runsOf(test)).toEqual([ARCH, 'npm ci', `npm run test -- --shard=\${{ matrix.part }}/${parts.length}`]);
-    expect(test).toContain(`name: Test (\${{ matrix.cpu }}, \${{ matrix.part }}/${parts.length})`);
+    expect(test).toContain(`name: Test (\${{ matrix.part }}/${parts.length})`);
     expect(test).not.toMatch(/\bif: /); // 条件を付けて飛ばさない
   });
 
@@ -48,8 +39,8 @@ describe('公開のワークフロー（REL-01・TST-04）', () => {
     expect(check).toContain('VITE_BASE_PATH: /reactor-lens/');
     expect(text).not.toMatch(/continue-on-error|always\(\)|failure\(\)|\|\| true/);
     // 確かめる手順に、条件を付けて飛ばさない。条件があるのは、公開するものを渡す手順だけ
-    expect(check.match(/\bif: .+/g)).toEqual([ONCE]);
-    expect(check.indexOf(ONCE)).toBeGreaterThan(check.indexOf('check-dist.mjs'));
+    expect(check.match(/\bif: .+/g)).toEqual([ON_MAIN]);
+    expect(check.indexOf(ON_MAIN)).toBeGreaterThan(check.indexOf('check-dist.mjs'));
   });
 
   it('公開は、すべての確かめが通った後、main への push のときだけ', () => {
