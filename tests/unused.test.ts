@@ -1,0 +1,112 @@
+// 使われなかった仮の値だけが違う組を省いても、結果が変わらないこと（設計書 6.12）
+import { describe, expect, it } from 'vitest';
+import { initialState, type State } from '../src/engine';
+import { SAMPLES, SLOW_SAMPLES } from '../src/samples';
+import { checkOutcomes } from './checks/outcomes';
+import { every, type Report, Tally } from './checks/report';
+import { checkSlowOutcomes, COARSE, observeSlow } from './checks/slow-outcomes';
+import { cover, IDLE, together, watchUse } from './checks/unused';
+import { COMBINATIONS, type Json, plantOf, TWELVE, variant } from './helpers';
+import { runTicks } from './run';
+
+const bit = (path: string): number => 1 << TWELVE.findIndex(([each]) => each === path);
+const [RELIEF, SPRAY, DUMP] = ['pressurizer.reliefFlow', 'pressurizer.spray', 'secondary.dumpSlope'].map(bit) as [number, number, number];
+
+/** すべての刻みの状態を、1 つの数にまとめる。1 つの桁でも違えば、違う数になる */
+function trace(json: Json, seconds: number): { readonly mark: number; readonly unused: number } {
+  const plant = plantOf(json);
+  const use = watchUse(plant);
+  const floats = new Float64Array(6);
+  const words = new Uint32Array(floats.buffer);
+  let mark = 0;
+  runTicks(plant, seconds, (state: State) => {
+    use.see(state);
+    [floats[0], floats[1], floats[2], floats[3], floats[4], floats[5]] = [state.neutron, state.fuel, state.water, state.steamSide, state.flow, state.pressure];
+    for (const word of words) mark = (Math.imul(mark, 31) + word) | 0;
+  });
+  return { mark, unused: use.unused() };
+}
+const withLoad = (load: number): Json => ({ ...structuredClone(SAMPLES['load-drop-1']), schedule: [{ at: 10, set: { load } }] });
+
+describe('使われなかった値を見分ける', () => {
+  it.each([
+    ['制御棒を少し抜く', SAMPLES['rod-out-1'], 120, RELIEF | DUMP],
+    ['負荷を急に減らす', SAMPLES['load-drop-1'], 120, RELIEF | DUMP],
+    ['ポンプが止まる', SAMPLES['pump-stop-1'], 120, RELIEF | SPRAY],
+    ['ホウ素を薄める', SLOW_SAMPLES['boron-dilute-1'], 120, RELIEF | DUMP],
+    ['負荷を 10% へ', withLoad(10), 60, 0],
+  ])('%s: 使われなかった値を変えても、すべての刻みがビットまで同じ。使われた値を変えると違う', (_, json, seconds, expected) => {
+    for (const index of [1755, 2340]) {
+      const { mark, unused } = trace(variant(json, index), seconds);
+      expect(unused).toBe(expected);
+      for (const each of [RELIEF, SPRAY, DUMP]) expect(trace(variant(json, index ^ each), seconds).mark === mark, `${index}: ${each}`).toBe((unused & each) !== 0);
+    }
+  });
+
+  it('始めの状態だけでは、どれも使われていない', () => {
+    const plant = plantOf(SAMPLES['steady-1']);
+    const use = watchUse(plant);
+    use.see(initialState(plant));
+    expect(use.unused()).toBe(IDLE);
+  });
+
+  it('2 次側の弁は、開く温度に近づいただけでも、使われたとみなす', () => {
+    const plant = plantOf(SAMPLES['steady-1']);
+    const seen = (steamSide: number): number => {
+      const use = watchUse(plant);
+      use.see({ ...initialState(plant), steamSide });
+      return use.unused() & DUMP;
+    };
+    const { dumpFrom } = plant.secondary;
+    const step = (dumpFrom - plant.start.steamSide) / 3; // 1 刻みにこれだけ動けば、2 倍先で、ちょうど開く温度
+    expect([seen(plant.start.steamSide + step * 0.99), seen(plant.start.steamSide + step * 1.01)]).toEqual([DUMP, 0]);
+  });
+
+  it('逃がし弁が開いた刻みは、終わりの圧力が目標より低くても、スプレーを使ったとみなす', () => {
+    const plant = plantOf(SAMPLES['steady-1']);
+    const use = watchUse(plant);
+    use.see({ ...initialState(plant), reliefOpen: true, pressure: 15e6 });
+    expect(use.unused()).toBe(DUMP);
+  });
+
+  it('値を 1 分ごとに調べる実験でも、使われたかは、すべての刻みで見る', () => {
+    // スクラムの直後の 20 秒ほどだけ、スプレーと 2 次側の弁が動く
+    expect(observeSlow('xenon-pit-1', variant(SLOW_SAMPLES['xenon-pit-1'], 1022), COARSE, 50).unused).toBe(RELIEF);
+  });
+});
+
+describe('組の分け方', () => {
+  it.each([1, 3, 6, 20])('%d 組に分けても、4,096 通りが 1 回ずつ入り、3 つの値だけが違う 8 通りは同じ組にある', (parts) => {
+    const groups = every(1, parts).map((part) => together(part, parts));
+    expect(groups.flat().sort((a, b) => a - b)).toEqual(every(1, COMBINATIONS));
+    for (const group of groups) {
+      const inside = new Set(group);
+      for (const index of group) for (const each of [RELIEF, SPRAY, DUMP]) if (!inside.has(index ^ each)) throw new Error(`${index} の相手が無い`);
+    }
+  });
+
+  it('使われなかった値だけが違う組へ、同じ結果を書く。ほかの組は計算し直す', () => {
+    const written: [index: number, from: number][] = [];
+    // 奇数の組は逃がし弁の流量だけ、偶数の組は 3 つとも使わなかったことにする
+    const runs = cover(together(0, 256), (from) => ({ unused: from & 1 ? RELIEF : IDLE, write: (index) => void written.push([index, from]) }));
+    expect(written.map(([index]) => index).sort((a, b) => a - b)).toEqual(together(0, 256));
+    for (const [index, from] of written) expect((index ^ from) & ~(from & 1 ? RELIEF : IDLE)).toBe(0);
+    expect([written.length, runs]).toEqual([16, written.filter(([index, from]) => index === from).length]);
+  });
+});
+
+describe('省いた結果', () => {
+  // 3 つの値だけが違う 8 通り。どちらの実験も、使われるのはスプレーだけなので、計算するのは 2 通り
+  const eight = together(100, COMBINATIONS / 8);
+  it.each<[string, (indexes: number[]) => Report]>([
+    ['負荷を急に減らす（TST-03）', (indexes) => checkOutcomes('load-drop-1', indexes)],
+    ['ホウ素を薄める（TST-07）', (indexes) => checkSlowOutcomes('boron-dilute-1', indexes)],
+  ])('%s: 1 通りずつ計算した結果と、件数も値の幅もビットまで同じ', (_, check) => {
+    const { '（計算した数）': runs, ...counts } = check(eight).counts;
+    const alone = eight.reduce((tally, index) => tally.add(check([index])), new Tally());
+    const { '（計算した数）': all, ...expected } = alone.counts;
+    expect([eight.length, runs, all]).toEqual([8, 2, 8]);
+    expect(counts).toEqual(expected);
+    expect(check(eight)).toMatchObject({ checked: 8, failures: [], widths: alone.widths });
+  });
+});

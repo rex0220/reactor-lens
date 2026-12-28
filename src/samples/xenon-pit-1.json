@@ -1,0 +1,26 @@
+{
+  "format": "reactor-lens-plant",
+  "version": 1,
+  "name": "止めた後のキセノン",
+  "type": "pwr",
+  "core": {
+    "power": 3000, "fuelTemperature": 650, "fuelHeatCapacity": 36, "filmShare": 0.05,
+    "delayedFraction": 650, "generationTime": 20, "doppler": -2.5, "moderator": -20,
+    "decayHeat": true, "fuelLimit": 1500
+  },
+  "rods": { "worth": 4000, "strokeTime": 190, "scramWorth": 4526 },
+  "primary": { "inlet": 290, "outlet": 326, "heatCapacity": 1250, "expansion": 0.936, "coastdown": 10, "buoyancy": 0.011 },
+  "pressurizer": {
+    "pressure": 15.5, "water": 24.6, "steam": 21.4, "spray": 0.2, "heater": 0.0152,
+    "reliefFlow": 0.49, "reliefOpen": 16.2, "reliefClose": 16.06
+  },
+  "secondary": {
+    "temperature": 275, "heatCapacity": 900, "tubeShare": 0.25, "loadRate": 20,
+    "dumpFrom": 292, "dumpSlope": 375, "dumpMax": 3600, "electric": 1000
+  },
+  "trips": { "power": 118, "highPressure": 16.55, "lowPressure": 12.96, "flow": 90 },
+  "xenon": { "worth": 2850, "iodineHalfLife": 6.6, "xenonHalfLife": 9.1, "iodineYield": 5.9, "xenonYield": 0.3, "burnup": 3.3 },
+  "boron": { "worth": -8, "start": 10, "dilution": 12, "boration": 3, "supply": 7000 },
+  "start": { "power": 100, "rod": 20, "autoScram": true },
+  "schedule": [{ "at": 10, "set": { "scram": true } }]
+}

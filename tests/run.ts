@@ -1,4 +1,4 @@
-import { initialState, type Plant, type PlantEvent, type State } from '../src/engine';
+import { BORON_RANGE, initialState, type Plant, type PlantEvent, type State } from '../src/engine';
 import { applyChange } from '../src/engine/state';
 import { advanceTick } from '../src/engine/tick';
 
@@ -40,7 +40,7 @@ export const endOf = (events: readonly PlantEvent[]): string | undefined => {
   return last?.kind === 'range-end' ? last.reason : undefined;
 };
 
-/** 有限で、0 より大きいはずの値（ENG-07）と、水が沸き始める圧力（PHY-05）。おかしければ `true` */
-export const isBroken = ({ neutron, fuel, water, steamSide, flow, pressure, boilingPressure, precursors, decay }: State): boolean =>
-  !(isPositive(neutron) && isPositive(fuel) && isPositive(water) && isPositive(steamSide) && isPositive(flow) && isPositive(boilingPressure) && pressure < Infinity && pressure >= boilingPressure && precursors.every(isPositive) && decay.every(isPositive));
+/** 有限で、0 より大きいはずの値（ENG-07）、水が沸き始める圧力（PHY-05）、ホウ素の濃度の範囲（PHY-14）。おかしければ `true` */
+export const isBroken = ({ neutron, fuel, water, steamSide, flow, pressure, boilingPressure, precursors, decay, slow }: State): boolean =>
+  !((slow === null || (isPositive(slow.iodine) && isPositive(slow.xenon) && slow.boron >= BORON_RANGE.min && slow.boron <= BORON_RANGE.max)) && isPositive(neutron) && isPositive(fuel) && isPositive(water) && isPositive(steamSide) && isPositive(flow) && isPositive(boilingPressure) && pressure < Infinity && pressure >= boilingPressure && precursors.every(isPositive) && decay.every(isPositive));
 const isPositive = (value: number): boolean => value > 0 && value < Infinity;

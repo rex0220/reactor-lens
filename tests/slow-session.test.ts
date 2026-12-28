@@ -49,6 +49,19 @@ describe('1 時間の区間（STP-11、ENG-04）', () => {
     expect([whole!.state.tick, isDeepFrozen(whole!.state)]).toEqual([end * 200, true]);
   });
 
+  it('崩壊熱を無しにして止めた後、1 時間の区間でも、標準の熱容量なら、収支の残りは 90 J まで（PHY-07、P40）', () => {
+    // 出る熱がほとんど無く、水がゆっくり冷え続けると、丸め誤差がいつも同じ向きに出る。理論の上限は 90 J（付録 C.16）
+    const plant = plantOf(slowJson(10, (json) => [put('core.decayHeat', false), put('schedule', [{ at: 1, set: { scram: true } }])].forEach((change) => change(json))));
+    const session = createSession(plant);
+    const rests = [...Array(7)].map(() => {
+      session.step(3600);
+      return Math.abs(session.current.energy!.residual);
+    });
+    expect(session.current.state.tick).toBe(5 * 3600 * 200); // 初めの 2 件は、予定の操作の直前と、スクラムの瞬間まで
+    expect(Math.max(...rests)).toBeLessThan(90);
+    expect(Math.max(...rests)).toBeGreaterThan(50);
+  });
+
   it('目盛りは 3,600 秒の倍数。どの実験でも使える', () => {
     const fast = quick(plantOf(changed(put('schedule', []))));
     for (const plant of [fast, quick(plantOf(slowJson()))]) {

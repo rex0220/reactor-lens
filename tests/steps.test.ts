@@ -1,40 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, type State } from '../src/engine';
-import { compilePlant } from '../src/engine/definition/compile';
-import { thermalPower } from '../src/engine/kinetics';
-import { type SampleId, SAMPLES } from '../src/samples';
-import { type Json, plantOf } from './helpers';
-import { endOf, stepper } from './run';
+import { type SampleId, SAMPLES, type SlowSampleId, SLOW_SAMPLES } from '../src/samples';
+import { differences } from './checks/steps';
+import type { Json } from './helpers';
 
-const FINER = 8;
-/** 製品の刻みのすべてで、8 倍細かい刻みとの差（%）の最大を求める。温度は K で、3 つのうちの最大 */
-function differences(json: Json, seconds: number) {
-  const plant = plantOf(json);
-  const finer = compilePlant(plant.definition, plant.ticksPerSecond * FINER);
-  const [next, nextFiner] = [stepper(plant), stepper(finer)];
-  let [state, exact] = [initialState(plant), initialState(finer)];
-  const [kinds, exactKinds]: [string[], string[]] = [[], []];
-  const power = ({ neutron, decay }: State): number => thermalPower(plant.kinetics, neutron, decay);
-  const gap = (value: number, right: number): number => Math.abs(value / right - 1) * 100;
-  const most = { neutron: 0, power: 0, temperature: 0, pressure: 0 };
-  while (state.tick < seconds * plant.ticksPerSecond) {
-    const result = next(state);
-    ({ state } = result);
-    for (const { kind } of result.events) kinds.push(kind);
-    for (let i = 0; i < FINER; i += 1) {
-      const small = nextFiner(exact);
-      ({ state: exact } = small);
-      for (const { kind } of small.events) exactKinds.push(kind);
-    }
-    most.neutron = Math.max(most.neutron, gap(state.neutron, exact.neutron));
-    most.power = Math.max(most.power, gap(power(state), power(exact)));
-    most.temperature = Math.max(most.temperature, gap(state.fuel, exact.fuel), gap(state.water, exact.water), gap(state.steamSide, exact.steamSide));
-    most.pressure = Math.max(most.pressure, gap(state.pressure, exact.pressure));
-    expect(endOf(result.events)).toBeUndefined();
-  }
-  expect(kinds).toEqual(exactKinds);
-  return { most, kinds };
-}
 const withLoad = (load: number): Json => ({ ...structuredClone(SAMPLES['load-drop-1']), schedule: [{ at: 10, set: { load } }] });
 
 /** 要件は、どれも 0.1%。ここでは、測った値（付録 A.4・C.5）の 1.5 倍ほどを上限にし、解き方の小さな誤りも見つける */
@@ -45,15 +13,31 @@ describe('刻みの誤差（ENG-05）', () => {
     ['load-drop-1', 910, 1e-6, 1e-6, 1e-7, 0.0017],
     ['pump-stop-1', 3610, 0.06, 0.056, 0.0033, 0.0164],
   ])('%s: 始めから終わりまでのすべての刻みで、8 倍細かい刻みと、差が小さく、できごとの順が同じ', (id, seconds, neutron, power, temperature, pressure) => {
-    const { most } = differences(SAMPLES[id], seconds);
+    const { most, kinds, exactKinds, end } = differences(SAMPLES[id], seconds);
+    expect([kinds, end]).toEqual([exactKinds, undefined]);
     expect(most.neutron).toBeLessThan(neutron);
     expect(most.power).toBeLessThan(power);
     expect(most.temperature).toBeLessThan(temperature);
     expect(most.pressure).toBeLessThan(pressure);
   });
 
+  // 40 時間の全部は、長いテストで比べる
+  it.each<[SlowSampleId, number, number, number, number, number, number]>([
+    ['xenon-pit-1', 3600, 0.0087, 0.0079, 0.000034, 0.0002, 3e-8],
+    ['xenon-day-1', 3600, 4e-6, 4e-6, 1.1e-6, 0.0017, 2e-8],
+    ['boron-dilute-1', 1800, 0.00016, 0.00015, 0.000025, 0.0002, 1.6e-7],
+  ])('%s: 初めの %d 秒のすべての刻みで、ヨウ素・キセノン・ホウ素も含めて、差が小さい（TST-06）', (id, seconds, neutron, power, temperature, pressure, slow) => {
+    const { most, kinds, exactKinds, end } = differences(SLOW_SAMPLES[id], seconds);
+    expect([kinds, end]).toEqual([exactKinds, undefined]);
+    expect(kinds).toEqual(id === 'boron-dilute-1' ? ['boron-arrived'] : []);
+    for (const [key, limit] of Object.entries({ neutron, power, temperature, pressure, slow })) expect(most[key as keyof typeof most], key).toBeLessThan(limit);
+    // 同じ刻みどうしを比べていれば、差が 0 になる
+    expect(most.pressure).toBeGreaterThan(pressure / 10);
+  });
+
   it('逃がし弁が何度も開く場合（負荷 10%）と、弁の後にスクラムする場合（負荷 0%）も、圧力の差が小さい', () => {
     const [low, none] = [differences(withLoad(10), 60), differences(withLoad(0), 60)];
+    for (const { kinds, exactKinds, end } of [low, none]) expect([kinds, end]).toEqual([exactKinds, undefined]);
     expect(low.kinds.filter((kind) => kind === 'relief-open').length).toBeGreaterThan(3);
     expect(low.most.pressure).toBeLessThan(0.0054);
     expect(none.kinds.indexOf('scram')).toBeGreaterThan(none.kinds.indexOf('relief-open'));

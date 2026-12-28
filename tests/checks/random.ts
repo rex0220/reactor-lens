@@ -1,13 +1,14 @@
 // でたらめな定義と操作（ENG-07・TST-02・PHY-07）。区間ごとに `advance()` で進め、同じ区間を 1 刻みずつもう一度進めて、途中も調べる
 import { advance, initialState, SECTION_LENGTHS, type State, withControls } from '../../src/engine';
 import { PRESSURE_LIMIT, VOLUME_LIMIT } from '../../src/engine/constants';
-import type { Change, Plant } from '../../src/engine/definition/compile';
+import { type Change, compilePlant, type Plant } from '../../src/engine/definition/compile';
 import { totalReactivity } from '../../src/engine/kinetics';
 import { steamVolume, waterVolume } from '../../src/engine/pressurizer';
 import { boilingMargin, currentReactivity, type RangeEnd, rangeEnd } from '../../src/engine/state';
-import { plantOf, put, randomNumbers, standard, TWELVE } from '../helpers';
+import { plantOf, put, randomNumbers, slowItems, standard, TWELVE } from '../helpers';
 import { endOf, isBroken, stepper } from '../run';
 import { type Report, Tally } from './report';
+import { kindOf } from './steps';
 
 /** 範囲の端を超えた量。端ごとの、名前と単位 */
 export const OVERSHOOT: Record<RangeEnd, readonly [name: string, amount: (plant: Plant, state: State) => number]> = {
@@ -19,11 +20,17 @@ export const OVERSHOOT: Record<RangeEnd, readonly [name: string, amount: (plant:
   empty: ['行き過ぎ（加圧器）m³', (plant, state) => VOLUME_LIMIT - waterVolume(plant, state.water)],
 };
 
-/** v1.0.0 のときの 4 つ。1 時間を混ぜると、種ごとの並びが変わって前の記録と比べられず、時間も 5 倍になる。1 時間の区間は tests/slow-session.test.ts で調べる */
+/** v1.0.0 のときの 4 つ。1 時間を混ぜると、種ごとの並びが変わって前の記録と比べられず、時間も 5 倍になる。1 時間の区間は、`isSlow` のほうで調べる */
 const LENGTHS = SECTION_LENGTHS.filter((length) => length <= 600);
 
-/** 1 つの種で、`runs` 件の原子炉を、それぞれ 20 区間まで動かす */
-export function checkRandom(seed: number, runs: number): Report {
+/** キセノンが増えて減るまで進むように、1 時間を多めにする */
+const SLOW_LENGTHS = [...LENGTHS, 3600, 3600, 3600] as const;
+
+/** 収支の残りの下限（J。PHY-07、P40）。丸め誤差がいつも同じ向きに出ると、1 時間で、標準の熱容量なら 90 J、20% 増やした定義なら 107 J までになる（付録 C.16） */
+const REST = 110;
+
+/** 1 つの種で、`runs` 件の原子炉を、それぞれ 20 区間まで動かす。`isSlow` なら、キセノンとホウ素を計算し、ホウ素の操作と 1 時間の区間を足す（TST-09）。何時間も進めるので、`ticksPerSecond` で刻みを粗くできる */
+export function checkRandom(seed: number, runs: number, { isSlow = false, ticksPerSecond = 200 } = {}): Report {
   const tally = new Tally();
   const random = randomNumbers(seed);
   const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)] as T;
@@ -36,7 +43,8 @@ export function checkRandom(seed: number, runs: number): Report {
     for (const [path, low, high] of TWELVE) put(path, random() < 0.5 ? pick([low, high]) : low + (high - low) * random())(json);
     put('core.doppler', pick([0, -2.5, -5]))(json);
     put('core.moderator', pick([0, -20, -40]))(json);
-    const plant = plantOf(json);
+    if (isSlow) Object.assign(json, slowItems(pick([1, 10, 800, 2000, 1 + 1999 * random()])));
+    const plant = compilePlant(plantOf(json).definition, ticksPerSecond);
     const next = stepper(plant);
     let state = initialState(plant);
     let end: string | undefined;
@@ -51,11 +59,12 @@ export function checkRandom(seed: number, runs: number): Report {
           () => ({ load: pick([0, 0.1, 1, 1.1, random()]) }),
           () => ({ autoScram: random() < 0.5 }),
           () => (random() < 0.1 ? { scram: true as const } : {}),
+          ...(isSlow ? [() => ({ boron: pick([1, 1, 10, 800, 2000, 1 + 1999 * random()]) }), () => (random() < 0.3 ? { scram: true as const } : {})] : []),
         ])();
         const result = withControls(state, change);
         if (result.kind === 'changed') ({ state } = result);
       }
-      const result = advance(plant, state, pick(LENGTHS));
+      const result = advance(plant, state, pick(isSlow ? SLOW_LENGTHS : LENGTHS));
       if (result.kind !== 'advanced') {
         fail(`${result.kind} ${result.reason}`);
         break;
@@ -77,7 +86,7 @@ export function checkRandom(seed: number, runs: number): Report {
       if (JSON.stringify(now) !== JSON.stringify(result.state)) fail('1 刻みずつ進めた状態と違う');
 
       const { fission, decay, residual } = result.energy;
-      if (!(Math.abs(residual) <= Math.max(100, (fission + decay) * 1e-6))) fail(`収支の残り ${residual} J`);
+      if (!(Math.abs(residual) <= Math.max(REST, (fission + decay) * 1e-6))) fail(`収支の残り ${residual} J`);
       tally.count('区間');
       tally.width('収支の残り J', Math.abs(residual));
       end = endOf(result.events);
@@ -87,8 +96,11 @@ export function checkRandom(seed: number, runs: number): Report {
         const [name, amount] = OVERSHOOT[end as RangeEnd];
         tally.width(name, amount(plant, result.state));
       }
+      if (result.state.slow) tally.width('キセノンの量', result.state.slow.xenon);
+      for (const event of result.events) if (event.kind === 'rods-out' || event.kind === 'boron-arrived') tally.count(kindOf(event));
       ({ state } = result);
     }
+    if (isSlow) tally.width('時間', state.tick / plant.ticksPerSecond / 3600);
     tally.checked += 1;
     tally.count(end ?? '最後まで');
   }

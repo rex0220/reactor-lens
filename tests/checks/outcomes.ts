@@ -6,6 +6,7 @@ import { type SampleId, SAMPLES } from '../../src/samples';
 import { COMBINATIONS, plantOf, variant } from '../helpers';
 import { endOf, runTicks } from '../run';
 import { every, type Report, Tally } from './report';
+import { cover, watchUse } from './unused';
 
 interface Outcome {
   readonly start: State;
@@ -66,11 +67,13 @@ const RULES: Record<SampleId, { seconds: number; rules: Record<string, (plant: P
 export function checkOutcomes(id: SampleId, indexes: Iterable<number>): Report {
   const { seconds, rules } = RULES[id];
   const tally = new Tally();
-  for (const index of indexes) {
-    const plant = plantOf(variant(SAMPLES[id], index));
+  const runs = cover(indexes, (representative) => {
+    const plant = plantOf(variant(SAMPLES[id], representative));
     const start = initialState(plant);
+    const use = watchUse(plant);
     let [highestPower, highestPressure, margin] = [0, 0, Infinity];
     const { state, events } = runTicks(plant, seconds, (now) => {
+      use.see(now);
       highestPower = Math.max(highestPower, thermalPower(plant.kinetics, now.neutron, now.decay));
       highestPressure = Math.max(highestPressure, now.pressure);
       if (now.tick % 20 === 0) margin = Math.min(margin, boilingMargin(plant, now));
@@ -81,20 +84,24 @@ export function checkOutcomes(id: SampleId, indexes: Iterable<number>): Report {
     const warmed = state.water - start.water;
     const outcome: Outcome = { start, state, scram, highestPower, highestPressure, power, warmed, doppler, moderator };
 
-    tally.checked += 1;
-    tally.count([...new Set(events.map((event) => ('reason' in event ? `${event.kind} ${event.reason}` : event.kind)))].join('・') || 'できごと無し');
-    if (state.tick !== seconds * plant.ticksPerSecond || endOf(events)) tally.failures.push(`${index}: 最後まで進まない`);
-    for (const [name, isMet] of Object.entries(rules)) if (!isMet(plant, outcome, events)) tally.failures.push(`${index}: ${name}`);
-    tally.width('熱出力の最大 %', highestPower * 100);
-    tally.width('終わりの熱出力 %', power * 100);
-    tally.width('圧力の最大 MPa', highestPressure / 1e6);
-    tally.width('余裕の最小 K', margin);
-    tally.width('1 次系の平均の変化 K', warmed);
-    tally.width('ドップラー pcm', doppler * 1e5);
-    tally.width('減速材 pcm', moderator * 1e5);
-    tally.width('終わりの流量 %', state.flow * 100);
-    if (scram) tally.width('操作からスクラムまで 秒', scram.tick / plant.ticksPerSecond - 10);
-  }
+    const write = (index: number): void => {
+      tally.checked += 1;
+      tally.count([...new Set(events.map((event) => ('reason' in event ? `${event.kind} ${event.reason}` : event.kind)))].join('・') || 'できごと無し');
+      if (state.tick !== seconds * plant.ticksPerSecond || endOf(events)) tally.failures.push(`${index}: 最後まで進まない`);
+      for (const [name, isMet] of Object.entries(rules)) if (!isMet(plant, outcome, events)) tally.failures.push(`${index}: ${name}`);
+      tally.width('熱出力の最大 %', highestPower * 100);
+      tally.width('終わりの熱出力 %', power * 100);
+      tally.width('圧力の最大 MPa', highestPressure / 1e6);
+      tally.width('余裕の最小 K', margin);
+      tally.width('1 次系の平均の変化 K', warmed);
+      tally.width('ドップラー pcm', doppler * 1e5);
+      tally.width('減速材 pcm', moderator * 1e5);
+      tally.width('終わりの流量 %', state.flow * 100);
+      if (scram) tally.width('操作からスクラムまで 秒', scram.tick / plant.ticksPerSecond - 10);
+    };
+    return { unused: use.unused(), write };
+  });
+  tally.count('（計算した数）', runs);
   return tally;
 }
 
