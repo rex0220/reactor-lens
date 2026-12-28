@@ -19,7 +19,8 @@ const [{ plantOf, usualOf }, { createPlayer }, { textOf }, { FIGURES, SPANS, TAB
 const lines = [`# ${process.arch}（Node.js ${process.version}、${process.platform}）`];
 /** できごとを `種類 理由@刻み` で書く。理由が無ければ、種類だけ。棒を全部抜けば臨界に届くかが変わったときは、向き（`true` なら届くようになった）を書く @param {{ readonly kind: string, readonly reason?: string, readonly isEnough?: boolean, readonly tick: number }} event */
 const written = ({ kind, reason, isEnough, tick }) => `${[kind, reason ?? isEnough].filter((part) => part !== undefined).join(' ')}@${tick}`;
-for (const [sample, changes, moves] of [...RUNS, ...SLOW_RUNS]) {
+const runs = [...RUNS, ...SLOW_RUNS];
+for (const [index, [sample, changes, moves]] of runs.entries()) {
   const player = createPlayer(plantOf(sample, { ...usualOf(sample), ...changes }));
   player.setAnimated(false);
   const waves = wavesOf(player.plant);
@@ -46,6 +47,8 @@ for (const [sample, changes, moves] of [...RUNS, ...SLOW_RUNS]) {
     seen.set(shape, (seen.get(shape) ?? 0) + 1);
     return !/^(?:relief-(?:open|close),?)+$/.test(shape) || (seen.get(shape) ?? 0) <= 2;
   };
+  /** 予定の操作の直前。「次のできごとまで」を初めに押すと止まる所（2F-02）。初めの 14 通りは、v1.0.0 の一覧と行をそろえて比べるので、選ばない */
+  const isDue = () => index >= RUNS.length && player.plant.schedule[player.record.state.applied]?.tick === player.record.state.tick;
   pick(); // 始まり
   run: for (const move of moves) {
     if (!Array.isArray(move)) {
@@ -58,7 +61,7 @@ for (const [sample, changes, moves] of [...RUNS, ...SLOW_RUNS]) {
     for (let i = 0; i < times; i += 1) {
       if (!act(() => player.step())) break run; // 範囲の端
       count += 1;
-      if (isNotable() || count % PICK_EVERY === 0) pick();
+      if (isNotable() || isDue() || count % PICK_EVERY === 0) pick();
     }
   }
 }

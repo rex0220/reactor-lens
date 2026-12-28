@@ -12,13 +12,15 @@ import { runTicks } from './run';
 const bit = (path: string): number => 1 << TWELVE.findIndex(([each]) => each === path);
 const [RELIEF, SPRAY, DUMP] = ['pressurizer.reliefFlow', 'pressurizer.spray', 'secondary.dumpSlope'].map(bit) as [number, number, number];
 
-/** 状態の中の数を、すべて並べる。無い値（null）と文字は NaN にする */
+/** 状態の中の値を、すべて数にして並べる。無い値（null）は NaN、文字（スクラムのわけ）は 1 字ずつの番号にする（2F-01） */
 function numbersIn(value: unknown): number[] {
   if (typeof value === 'number') return [value];
   if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(numbersIn);
+  if (typeof value === 'string') return [...value].map((letter) => letter.codePointAt(0)!);
   return [value === true ? 1 : value === false ? 0 : Number.NaN];
 }
-/** すべての刻みの状態の、すべての数。縮めずに、ビットのまま比べる（2C-04） */
+const bitsOf = (numbers: readonly number[]): Buffer => Buffer.from(new Float64Array(numbers).buffer);
+/** すべての刻みの状態の、すべての値。縮めずに、ビットのまま比べる（2C-04） */
 function trace(json: Json, seconds: number): { readonly bits: Buffer; readonly unused: number } {
   const plant = plantOf(json);
   const use = watchUse(plant);
@@ -27,7 +29,7 @@ function trace(json: Json, seconds: number): { readonly bits: Buffer; readonly u
     use.see(state);
     for (const each of numbersIn(state)) numbers.push(each);
   });
-  return { bits: Buffer.from(new Float64Array(numbers).buffer), unused: use.unused() };
+  return { bits: bitsOf(numbers), unused: use.unused() };
 }
 const withLoad = (load: number): Json => ({ ...structuredClone(SAMPLES['load-drop-1']), schedule: [{ at: 10, set: { load } }] });
 
@@ -44,6 +46,14 @@ describe('使われなかった値を見分ける', () => {
       expect(unused).toBe(expected);
       for (const each of [RELIEF, SPRAY, DUMP]) expect(trace(variant(json, index ^ each), seconds).bits.equals(bits), `${index}: ${each}`).toBe((unused & each) !== 0);
     }
+  });
+
+  it('比べ方は、最後の桁、スクラムのわけ、値の有る無しの違いを、どれも見つける（2C-04・2F-01）', () => {
+    const state = initialState(plantOf(SAMPLES['steady-1']));
+    const stopped: State = { ...state, scram: { reason: 'power', tick: 200 } };
+    const others: readonly State[] = [{ ...stopped, scram: { reason: 'low-flow', tick: 200 } }, { ...stopped, scram: { reason: 'manual', tick: 200 } }, { ...stopped, scram: null }, { ...stopped, neutron: 1 + Number.EPSILON }];
+    const same = (other: State): boolean => bitsOf(numbersIn(other)).equals(bitsOf(numbersIn(stopped)));
+    expect([same(structuredClone(stopped)), ...others.map(same)]).toEqual([true, false, false, false, false]);
   });
 
   it('始めの状態だけでは、どれも使われていない', () => {

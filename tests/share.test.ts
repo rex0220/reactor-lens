@@ -1,7 +1,7 @@
 // 共有 URL の書き方・検査・開いた履歴（SHR-01〜05、STP-10、設計書 5.12）
 import { describe, expect, it } from 'vitest';
 import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type State } from '../src/engine';
-import { SAMPLE_IDS, type SampleId } from '../src/samples';
+import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH, type Shared, type ShareProblem } from '../src/share';
 import { plantOf, settingsOf } from '../src/share/experiment';
 import { FIGURES, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from '../src/share/look';
@@ -270,6 +270,18 @@ describe('共有 URL で開いた履歴（SHR-04、STP-10）', () => {
       other.reset();
       expect([other.record.state, other.record.cause.kind, other.openedAt, other.latest]).toEqual([initialState(player.plant), 'initial', null, 0]);
     }
+  });
+  it.each(SAMPLE_IDS.filter((id) => SAMPLES[id].schedule.length > 0))('%s: 予定の操作の直前で開いて進めると、予定の操作が 1 回だけ入り、もとの履歴と同じになる（2F-02）', (sample) => {
+    const player = play(sample);
+    player.nextEvent();
+    settle(player);
+    expect(player.record.state.tick).toBe(2000);
+    const { player: other, notice } = opened(written(sample, player));
+    other.setAnimated(false);
+    expect([notice, other.record.state.tick, other.record.events]).toEqual([null, 2000, []]);
+    for (const each of [player, other]) go(each, 1, 1);
+    expect(other.record).toStrictEqual({ ...player.record, position: other.record.position });
+    expect(Array.from({ length: other.latest + 1 }, (_, position) => other.recordAt(position)).flatMap(({ events }) => events).filter(({ kind }) => kind === 'scheduled')).toHaveLength(1);
   });
   it('2 件目の URL なら、1 件戻ると「始まり」になる。3 件目なら、途中から開いた履歴になる', () => {
     const player = go(play('rod-out-1'), 1);

@@ -1,0 +1,50 @@
+// 使い方の案内の、新しい 3 つの実験の見どころを、本物の Chrome で、書いてあるとおりに押して通す（HLP-04・HLP-05、設計書の付録 B.13 の 2G-02）。2 つの言語で行う。
+// 押すボタンと順は、案内の文の [名前] と「2 回・twice」から読む。書いていない区間は使わない。見どころの数が、進めた間の画面に出たかを見て、出なかった数を並べる。
+// 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-looks.mjs [ja / en]。公開した場所で確かめるときは、SITE=… を付ける。
+import { launch } from './chrome.mjs';
+const SITE = process.env.SITE ?? 'http://localhost:4417/';
+const page = await launch();
+let bad = 0;
+const help = `const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const seen = (e) => e.getBoundingClientRect().width > 0;
+const bare = (e) => e.textContent.replace(/[▶⏸■◀]/g, '').trim();
+const all = () => document.body.innerText + '\\n' + [...document.querySelectorAll('svg text')].map((e) => e.textContent).join('\\n');
+const now = () => document.querySelector('.controls input[aria-valuetext*=" / "]').getAttribute('aria-valuetext');
+/** 名前のボタン。同じ名前が 2 か所にあれば（「10 分」は、区間と横軸）、枠の中のものを選ぶ */
+const button = (name, place) => { const b = [...document.querySelectorAll(place + ' button')].filter((e) => bare(e) === name && seen(e)); if (b.length !== 1) throw new Error('押すものが ' + b.length + ' 個: ' + name); return b[0]; };
+const press = async (name, place = '') => { const b = button(name, place); if (b.disabled || b.getAttribute('aria-disabled') === 'true') throw new Error('押せない: ' + name); b.click(); await wait(60); };
+/** 記録が 1 つ増え、押せるようになるまで待つ */
+const step = async (name) => { const before = now(); await press(name, '.controls'); const from = performance.now(); while (now() === before || button(name, '.controls').getAttribute('aria-disabled') === 'true') { if (performance.now() - from > 60000) throw new Error('進まない: ' + before); await wait(30); } await wait(400); };`;
+const act = (code) => page.run(`(async () => { ${help} ${code} })()`);
+for (const lang of process.argv[2] ? [process.argv[2]] : ['ja', 'en']) {
+  await page.size(1440, 900);
+  await page.open(SITE);
+  await act(`document.querySelector('button[lang=${lang}]').click(); await wait(100);`);
+  const rows = await act(`document.querySelector('header button[aria-haspopup=dialog]').click(); await wait(100);
+    const row = [...document.querySelectorAll('dialog dt')].map((dt) => ({ name: dt.textContent, parts: [':scope > :not(p), :scope', 'p'].map((part, i) => { const dd = dt.nextElementSibling.cloneNode(true); if (i === 0) dd.querySelector('p')?.remove(); const e = i === 0 ? dd : dd.querySelector('p'); return { text: e?.textContent ?? '', names: [...(e?.querySelectorAll('strong') ?? [])].map((s) => s.textContent) }; }) }));
+    [...document.querySelectorAll('dialog button')].at(-1).click(); await wait(100); return row;`);
+  const names = lang === 'ja' ? { step: 'Step', ten: '10 分', hour: '1 時間', minute: '1 分', twice: /2 回/, figure: '波形', xenon: 'キセノン' } : { step: 'Step', ten: '10 min', hour: '1 h', minute: '1 min', twice: /twice/, figure: 'Waveform', xenon: 'Xenon' };
+  for (const { name, parts } of rows.slice(4, 7)) {
+    const [how, look] = parts;
+    const numbers = look.text.match(/[−+]?\d[\d,.]*(?: ?(?:%|℃|pcm))/g) ?? [];
+    await act(`const s = document.querySelector('select'); const o = [...s.options].find((e) => e.textContent === ${JSON.stringify(name)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);`);
+    // 案内に区間が書いてある実験では、それだけを使う。書いていない実験（ホウ素を薄める）は、1 分ずつ進める
+    const hasTen = how.names.includes(names.ten) && names.twice.test(how.text);
+    const hasHour = how.names.includes(names.hour);
+    const told = [...(hasTen ? [[names.ten, 2]] : []), ...(hasHour ? [[names.hour, 30]] : [])];
+    const lengths = told.length > 0 ? told : [[names.minute, 11]];
+    let result;
+    try {
+      result = await act(`${how.names.includes(names.xenon) ? `await press(${JSON.stringify(names.figure)}); await press(${JSON.stringify(names.xenon)});` : ''} const texts = [all()]; const times = []; const record = () => { texts.push(all()); times.push(now().split(' / ')[0]); };
+        for (const [length, most] of ${JSON.stringify(lengths)}) { await press(length, '.controls'); for (let i = 0; i < most && !/^(?:1 日|1 d|24)/.test(now()); i += 1) { await step(${JSON.stringify(names.step)}); record(); } }
+        return { texts, times };`);
+    } catch (error) { bad += 1; console.log(`${lang} ${name} ✗ ${String(error.message).split('\n')[0]}`); continue; }
+    // 画面の pcm は小数 1 桁なので、整数に丸めて比べる
+    const whole = (text) => text.replace(/([−+]?)(\d[\d,]*\.\d) pcm/g, (_, sign, value) => `${sign}${Math.round(Number(value.replaceAll(',', ''))).toLocaleString('en-US')} pcm`);
+    const missing = numbers.filter((n) => !result.texts.some((t) => t.includes(n) || whole(t).includes(n)));
+    console.log(`\n${lang} ${name}\n   押し方${told.length > 0 ? '' : '（区間は書いていない。1 分ずつ進めた）'}: ${how.text}\n   止まった時刻（${result.times.length}）: ${result.times.map((each) => each.replace(/[、,] ?\d+$/, '')).join('、')}\n   見どころの数: ${numbers.join('、')}\n   画面に出なかった数: ${missing.join('、') || '無し'}`);
+  }
+}
+if (page.errors.length > 0) { bad += 1; console.log(page.errors); }
+console.log(`\n通せなかった実験と、画面の間違い: ${bad}`);
+await page.close();
