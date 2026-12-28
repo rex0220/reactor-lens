@@ -1,4 +1,4 @@
-// 泡の割合の変化を、出力・流量・圧力・前からの遅れの 4 つに分ける（UI-22、付録 F.7）
+// 泡の割合の変化を、水に伝わる熱・流量・圧力・前からの遅れの 4 つに分ける（UI-22、付録 F.7）
 import { EXPERIMENTS, advance, heats, plantOf, set, startOf, voidAt } from './model.mjs';
 /** 区間の中で、刻みごとに足し込む。どの部分も、泡の割合と同じ遅れで追いかける */
 export function causes(plant, from, order = 'qwp') {
@@ -18,7 +18,7 @@ export function causes(plant, from, order = 'qwp') {
 const show = (x) => (x * 100).toFixed(2).padStart(7);
 for (const [id, marks] of [['bwr-flow-1', [10, 11, 20, 50, 60, 120, 600]], ['bwr-valve-1', [10, 11, 20, 30, 32.39, 33, 34, 40, 60]], ['bwr-void-1', [10, 11, 12, 18.84, 20, 60]]]) {
   const { change, acts } = EXPERIMENTS[id]; const plant = plantOf(change); let s = startOf(plant); let from = s, sum = causes(plant, s); const queue = acts.map(([t, f]) => [t * 200, f]);
-  console.log(`\n${id}: 区間　変化　出力・流量・圧力・遅れ　合計との差`);
+  console.log(`\n${id}: 区間　変化　熱・流量・圧力・遅れ　合計との差`);
   for (const mark of marks) { while (s.tick < Math.round(mark * 200)) { while (queue[0]?.[0] <= s.tick) s = queue.shift()[1](s); s = advance(plant, s).state; sum.tick(s); }
     const e = sum.end(); const total = e.power + e.flow + e.pressure + e.late; console.log(`${(from.tick / 200).toFixed(1).padStart(6)}〜${(s.tick / 200).toFixed(1).padEnd(6)} ${show(s.void - from.void)}  ${show(e.power)} ${show(e.flow)} ${show(e.pressure)} ${show(e.late)}  ${((total - (s.void - from.void)) * 100).toExponential(1)}`); from = s; sum = causes(plant, s); }
 }

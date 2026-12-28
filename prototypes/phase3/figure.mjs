@@ -8,10 +8,12 @@ import { dashFor, fuelColor, PITCH, waterColor } from '../../src/ui/model/plant.
 const theme = readFileSync(new URL('../../src/ui/theme.css', import.meta.url), 'utf8').match(/@theme static \{([\s\S]*?)\n\}/)[1];
 export const CORE = { left: 142, top: 190, width: 96, height: 96 };
 const RODS = [-32, -16, 0, 16, 32];
-/** 泡の置き場所。下ほど、泡の割合が増えてから現れる。面積の合計が、炉心の面積 × 泡の割合になる数だけ描く */
-const R = 3.2, COLS = 14, ROWS = 14;
-const CELLS = Array.from({ length: COLS * ROWS }, (_, i) => { const [c, r] = [i % COLS, Math.floor(i / COLS)]; const h = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }; const [w, t] = [CORE.width / COLS, CORE.height / ROWS]; return { x: CORE.left + w * (c + 0.5) + (h(i) - 0.5) * 1.2, y: CORE.top + t * (r + 0.5) + (h(i + 999) - 0.5) * 1.2, rank: h(i + 5000) * 0.75 + (r / ROWS) * 1.1 }; }).sort((a, b) => a.rank - b.rank);
-export const bubblesFor = (share) => CELLS.slice(0, Math.min(CELLS.length, Math.round((share * CORE.width * CORE.height) / (Math.PI * R * R))));
+/** 泡は 10 × 10 の升に 1 つずつ。大きさで割合を表し、上の段ほど大きい。升からはみ出さないので、重ならない（P63） */
+const h = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const N = 10, W = CORE.width / N, MOST = (Math.PI / 4) * 0.98;
+export const bubblesFor = (share) => { let rows = Array.from({ length: N }, (_, r) => (1.6 - (1.2 * r) / (N - 1)) * share);
+  for (let k = 0; k < 20; k++) { const over = rows.reduce((m, x) => m + Math.max(x - MOST, 0), 0); rows = rows.map((x) => Math.min(x, MOST)); if (over < 1e-12) break; const room = rows.reduce((m, x) => m + (MOST - x), 0); if (room <= 0) break; rows = rows.map((x) => x + ((MOST - x) / room) * Math.min(over, room)); }
+  return rows.flatMap((x, r) => Array.from({ length: N }, (_, c) => { const radius = Math.sqrt((x * W * W) / Math.PI), slack = W / 2 - radius, i = r * N + c; return { x: CORE.left + W * (c + 0.5) + (h(i) - 0.5) * 2 * slack, y: CORE.top + W * (r + 0.5) + (h(i + 999) - 0.5) * 2 * slack, r: radius }; })); };
 
 const PLACES = {
   wide: { size: [802, 396], steam: 'M190 34V18H504', valve: [432, 18], relief: 'M302 18V54', reliefAt: [302, 42], toTurbine: 'M504 18H544V92', bypass: 'M504 18V232H534', bypassAt: [504, 74], feed: 'M574 258V300H470V150H258',
@@ -35,19 +37,19 @@ export function draw(shape, s) {
   const isOut = s.turbine === 0;
   return `<svg viewBox="-12 0 ${p.size[0] + 12} ${p.size[1]}" width="${p.size[0] + 12}" height="${p.size[1]}" font-size="${text}" fill="var(--color-muted)">
   ${pipe(p.steam, water)}${pipe(p.relief, water, 5)}${pipe(p.toTurbine, water)}${pipe(p.bypass, water, 5)}${pipe(p.feed, 'var(--color-feed)', 6)}${pipe(LOOP, water, 11)}
-  ${marks(p.steam, s.steam)}${marks(p.toTurbine, s.turbine)}${marks(p.bypass, s.steam - s.turbine)}${marks(p.feed, s.steam)}${marks(LOOP, s.flow)}
+  ${marks(p.steam, s.steam)}${marks(p.toTurbine, s.turbine)}${marks(p.bypass, s.steam - s.turbine)}${marks(p.feed, s.steam + s.relief * 0.68)}${marks(p.relief, s.relief * 0.68)}${marks(LOOP, s.flow)}
   <rect x="122" y="34" width="136" height="304" rx="52" fill="var(--color-vessel)" stroke="var(--color-metal)" stroke-width="5"/>
   <path d="M125 118H255V286a49 49 0 0 1 -49 49H174a49 49 0 0 1 -49 -49z" fill="${water}" opacity="0.38"/>
   <path d="M125 118H255" stroke="var(--color-ink)" stroke-width="1.5" stroke-dasharray="5 4" opacity="0.7"/>
   <rect x="${left}" y="${top}" width="${width}" height="${height}" rx="4" fill="${fuelColor(s.fuel + 273.15)}" opacity="${0.3 + 0.7 * Math.min(s.neutron, 1)}"/>
-  ${bubblesFor(s.void).map(({ x, y }) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${R}" fill="#e8f1fb" fill-opacity="0.85"/>`).join('')}
+  ${bubblesFor(s.void).map(({ x, y, r }) => `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${r.toFixed(3)}" fill="#e8f1fb" fill-opacity="0.85"/>`).join('')}
   ${RODS.map((x) => `<rect x="${middle + x - 3}" y="${bottom - height * s.rod}" width="6" height="${height}" rx="2" fill="var(--color-rods)" stroke="var(--color-vessel)" stroke-width="0.8"/>`).join('')}
   <circle cx="316" cy="270" r="19" fill="var(--color-vessel)" stroke="var(--color-ok)" stroke-width="3"/><path d="M306 262h20l-10 17z" fill="var(--color-ok)"/>
   ${switchValve(p.reliefAt, s.relief > 0, 90)}${gate(p.valve, s.valve, shape === 'wide' ? 0 : 90)}${switchValve(p.bypassAt, isOut, 90)}
   <path d="${p.exhaust}" stroke="${water}" stroke-width="12"/><path d="${p.turbine}" fill="var(--color-vessel)" stroke="var(--color-metal)" stroke-width="4"/><path d="${p.shaft}" stroke="var(--color-metal)" stroke-width="6"/>
   <circle cx="${gx}" cy="${gy}" r="24" fill="var(--color-vessel)" stroke="${isOut ? 'var(--color-metal)' : 'var(--color-electric)'}" stroke-width="3"/>
   <rect x="${cx}" y="${cy}" width="104" height="52" rx="6" fill="var(--color-vessel)" stroke="var(--color-metal)" stroke-width="4"/><path d="M${cx + 12} ${cy + 26}c8 -12 16 12 24 0s16 12 24 0s16 12 24 0" fill="none" stroke="var(--color-feed)" stroke-width="4"/>
-  ${pair([112, 66, 'end'], '圧力', `${s.pressure.toFixed(2)} MPa`)}${pair([112, 186, 'end'], '泡の割合', `${(s.void * 100).toFixed(1)}%`)}${pair([112, 222, 'end'], '燃料', `${s.fuel.toFixed(0)} ℃`)}${pair([112, 258, 'end'], '核分裂', `${(s.neutron * 100).toFixed(1)}%`)}${pair([112, 318, 'end'], '制御棒', `${(s.rod * 100).toFixed(0)}% 挿入`)}
+  ${pair([112, 66, 'end'], '圧力', `${s.pressure.toFixed(3)} MPa`)}${pair([112, 186, 'end'], '泡の割合', `${(s.void * 100).toFixed(1)}%`)}${pair([112, 222, 'end'], '燃料', `${s.fuel.toFixed(0)} ℃`)}${pair([112, 258, 'end'], '核分裂', `${(s.neutron * 100).toFixed(1)}%`)}${pair([112, 318, 'end'], '制御棒', `${(s.rod * 100).toFixed(0)}% 挿入`)}
   ${pair(l.pump, '再循環ポンプ', `流量 ${(s.flow * 100).toFixed(0)}%`)}${word(l.relief, `逃がし弁 ${s.relief > 0 ? `${(s.relief * 100).toFixed(0)}%` : '閉'}`)}${pair(l.valve, 'タービンの弁', `${(s.valve * 100).toFixed(1)}%`)}
   ${word(l.turbine, `タービン ${(s.turbine * 100).toFixed(0)}%`)}${pair(l.generator, '発電', `${(s.turbine * 1000).toFixed(0)} MWe`)}${word(l.condenser, '復水器')}${shape === 'wide' ? pair([l.condenser[0], l.condenser[1] + 14, 'start'], '捨てる熱', `${(s.steam * 3000 - s.turbine * 1000).toFixed(0)} MWt`) : ''}${word(l.bypass, `復水器への弁 ${isOut ? `${(s.steam * 100).toFixed(0)}%` : '閉'}`)}
   </svg>`;
