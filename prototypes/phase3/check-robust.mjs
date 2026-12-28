@@ -1,7 +1,7 @@
 // 仮の値と 2 つの係数を ±20% 増減した、全部の組み合わせ（TST-12、付録 F.3）。使い方: check-robust.mjs 実験 何番目 全部でいくつ
 import { EXPERIMENTS, partsOf, plantOf, run, set } from './model.mjs';
 /** 12 個の、定義の範囲の両端（7.3 の表の、十進の数そのもの）。燃料の温度は、水との差の 0.8 倍と 1.2 倍 */
-const ENDS = { fuel: [617.2, 782.8], capacity: [45.6, 68.4], doppler: [-1.44, -2.16], void: [-80, -120], slip: [1.064, 1.596], lag: [0.56, 0.84], collapse: [1.04, 1.56], water: [168, 252], steam: [224, 336], mix: [0.8, 1.2], valveLag: [0.24, 0.36], rodWorth: [8000, 12000] };
+export const ENDS = { fuel: [617.2, 782.8], capacity: [45.6, 68.4], doppler: [-1.44, -2.16], void: [-80, -120], slip: [1.064, 1.596], lag: [0.56, 0.84], collapse: [1.04, 1.56], water: [168, 252], steam: [224, 336], mix: [0.8, 1.2], valveLag: [0.24, 0.36], rodWorth: [8000, 12000] };
 /** 正のボイド係数の例は、その値を増減する（3B-08）。+20 は、弁が全開になる組があるので、例を +10 に替えた（P65） */
 const SMALL = { small: [8, 12], twenty: [16, 24] };
 export const CORNERS = Object.keys(ENDS);

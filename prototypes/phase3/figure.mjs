@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { launch } from '../phase1/chrome.mjs';
 import { boilingPoint } from '../../src/engine/constants.ts';
+import { EXPERIMENTS, heats, plantOf, run, scram, set } from './model.mjs';
 import { dashFor, fuelColor, PITCH, waterColor } from '../../src/ui/model/plant.ts';
 
 const theme = readFileSync(new URL('../../src/ui/theme.css', import.meta.url), 'utf8').match(/@theme static \{([\s\S]*?)\n\}/)[1];
@@ -16,10 +17,10 @@ export const bubblesFor = (share) => { let rows = Array.from({ length: N }, (_, 
   return rows.flatMap((x, r) => Array.from({ length: N }, (_, c) => { const radius = Math.sqrt((x * W * W) / Math.PI), slack = W / 2 - radius, i = r * N + c; return { x: CORE.left + W * (c + 0.5) + (h(i) - 0.5) * 2 * slack, y: CORE.top + W * (r + 0.5) + (h(i + 999) - 0.5) * 2 * slack, r: radius }; })); };
 
 const PLACES = {
-  wide: { size: [802, 396], steam: 'M190 34V18H504', valve: [432, 18], relief: 'M302 18V54', reliefAt: [302, 42], toTurbine: 'M504 18H544V92', bypass: 'M504 18V232H534', bypassAt: [504, 74], feed: 'M574 258V300H470V150H258',
+  wide: { size: [802, 396], steamIn: 'M190 34V18H302', steam: 'M302 18H504', valve: [432, 18], relief: 'M302 18V54', reliefAt: [302, 42], toTurbine: 'M504 18H544V92', bypass: 'M504 18V232H534', bypassAt: [504, 74], feed: 'M574 258V300H470V150H258',
     exhaust: 'M580 138V206', turbine: 'M544 78L624 56V148L544 126z', shaft: 'M624 102h22', generator: [670, 102], condenser: [536, 206],
     labels: { relief: [302, 72, 'middle'], valve: [432, 50, 'middle'], turbine: [560, 46, 'start'], generator: [670, 146, 'middle'], condenser: [650, 226, 'start'], bypass: [494, 110, 'end'], pump: [344, 262, 'start'] } },
-  tall: { size: [518, 682], steam: 'M190 34V18H496V474', valve: [496, 96], relief: 'M302 18V54', reliefAt: [302, 42], toTurbine: 'M496 474H402', bypass: 'M496 474V604H404', bypassAt: [496, 544], feed: 'M298 604H216V402H440V150H258',
+  tall: { size: [518, 682], steamIn: 'M190 34V18H302', steam: 'M302 18H496V474', valve: [496, 96], relief: 'M302 18V54', reliefAt: [302, 42], toTurbine: 'M496 474H402', bypass: 'M496 474V604H404', bypassAt: [496, 544], feed: 'M298 604H216V402H440V150H258',
     exhaust: 'M350 524V578', turbine: 'M402 460L320 438V530L402 508z', shaft: 'M320 484h-32', generator: [264, 484], condenser: [298, 578],
     labels: { relief: [302, 72, 'middle'], valve: [480, 92, 'end'], turbine: [362, 428, 'middle'], generator: [264, 524, 'middle'], condenser: [350, 650, 'middle'], bypass: [484, 548, 'end'], pump: [344, 296, 'start'] } },
 };
@@ -36,8 +37,8 @@ export function draw(shape, s) {
   const [gx, gy] = p.generator, [cx, cy] = p.condenser; const { left, top, width, height } = CORE; const middle = left + width / 2; const bottom = top + height;
   const isOut = s.turbine === 0;
   return `<svg viewBox="-12 0 ${p.size[0] + 12} ${p.size[1]}" width="${p.size[0] + 12}" height="${p.size[1]}" font-size="${text}" fill="var(--color-muted)">
-  ${pipe(p.steam, water)}${pipe(p.relief, water, 5)}${pipe(p.toTurbine, water)}${pipe(p.bypass, water, 5)}${pipe(p.feed, 'var(--color-feed)', 6)}${pipe(LOOP, water, 11)}
-  ${marks(p.steam, s.steam)}${marks(p.toTurbine, s.turbine)}${marks(p.bypass, s.steam - s.turbine)}${marks(p.feed, s.steam + s.relief * 0.68)}${marks(p.relief, s.relief * 0.68)}${marks(LOOP, s.flow)}
+  ${pipe(p.steamIn + p.steam.replace('M302 18', ''), water)}${pipe(p.relief, water, 5)}${pipe(p.toTurbine, water)}${pipe(p.bypass, water, 5)}${pipe(p.feed, 'var(--color-feed)', 6)}${pipe(LOOP, water, 11)}
+  ${marks(p.steamIn, s.steam + s.relief * 0.68)}${marks(p.steam, s.steam)}${marks(p.toTurbine, s.turbine)}${marks(p.bypass, s.steam - s.turbine)}${marks(p.feed, s.steam + s.relief * 0.68)}${marks(p.relief, s.relief * 0.68)}${marks(LOOP, s.flow)}
   <rect x="122" y="34" width="136" height="304" rx="52" fill="var(--color-vessel)" stroke="var(--color-metal)" stroke-width="5"/>
   <path d="M125 118H255V286a49 49 0 0 1 -49 49H174a49 49 0 0 1 -49 -49z" fill="${water}" opacity="0.38"/>
   <path d="M125 118H255" stroke="var(--color-ink)" stroke-width="1.5" stroke-dasharray="5 4" opacity="0.7"/>
@@ -54,16 +55,15 @@ export function draw(shape, s) {
   ${word(l.turbine, `タービン ${(s.turbine * 100).toFixed(0)}%`)}${pair(l.generator, '発電', `${(s.turbine * 1000).toFixed(0)} MWe`)}${word(l.condenser, '復水器')}${shape === 'wide' ? pair([l.condenser[0], l.condenser[1] + 14, 'start'], '捨てる熱', `${(s.steam * 3000 - s.turbine * 1000).toFixed(0)} MWt`) : ''}${word(l.bypass, `復水器への弁 ${isOut ? `${(s.steam * 100).toFixed(0)}%` : '閉'}`)}
   </svg>`;
 }
-const STATES = [
-  { pressure: 7.03, void: 0.3545, fuel: 700, neutron: 1, rod: 0.15, flow: 1, steam: 1, turbine: 1, valve: 1, relief: 0 },
-  { pressure: 6.964, void: 0.3787, fuel: 565, neutron: 0.67, rod: 0.15, flow: 0.6, steam: 0.677, turbine: 0.677, valve: 0.683, relief: 0 },
-  { pressure: 6.84, void: 0.055, fuel: 315, neutron: 0.012, rod: 1, flow: 1, steam: 0.08, turbine: 0, valve: 0.081, relief: 0 },
-  { pressure: 7.8, void: 0.33, fuel: 760, neutron: 1.12, rod: 0.15, flow: 1, steam: 0.5, turbine: 0.5, valve: 0.45, relief: 0.39 },
-];
-const out = process.argv[2];
+/** 図の値は、計算の状態から取る（3RB-05）。定格、流量 60% で落ち着いた所、スクラムの 1 分後、自動スクラムを切って弁を絞り、逃がし弁が開いた所 */
+const look = (plant, s) => { const { v, Q } = plant, h = heats(plant, s), steam = h.valve / Q; return { pressure: s.pressure / 1e6, void: s.void, fuel: s.fuel - 273.15, neutron: s.neutron, rod: s.rod, flow: s.flow, steam, turbine: s.scram || steam < v.bypass ? 0 : steam, valve: s.valve, relief: h.relief / Q / v.relief }; };
+const after = (acts, end, until = () => false) => { const plant = plantOf(); let found = null; const { state } = run(plant, acts, end, 0, (s) => { if (!found && until(s)) found = s; }); return look(plant, found ?? state); };
+const statesFor = () => [after([], 1), after(EXPERIMENTS['bwr-flow-1'].acts, 600), after([[10, scram]], 70), after([[10, set({ valve: 0.5, autoScram: false })]], 600, (s) => s.pressure >= 7.8e6)];
+const out = process.argv[1].endsWith('figure.mjs') ? process.argv[2] : undefined;
 if (out) {
-  const html = `<!doctype html><meta charset="utf-8"><style>:root{${theme}}body{margin:0;background:var(--color-panel);font-family:system-ui,'Hiragino Sans',sans-serif;display:grid;grid-template-columns:814px 814px;gap:10px}</style>${STATES.map((s) => draw('wide', s)).join('')}`;
-  const tall = html.replace(/<svg[\s\S]*$/, '').replace('814px 814px', '530px 530px 530px') + STATES.slice(0, 3).map((s) => draw('tall', s)).join('');
+  const states = statesFor(); console.log(states);
+  const html = `<!doctype html><meta charset="utf-8"><style>:root{${theme}}body{margin:0;background:var(--color-panel);font-family:system-ui,'Hiragino Sans',sans-serif;display:grid;grid-template-columns:814px 814px;gap:10px}</style>${states.map((s) => draw('wide', s)).join('')}`;
+  const tall = html.replace(/<svg[\s\S]*$/, '').replace('814px 814px', '530px 530px 530px') + states.slice(0, 3).map((s) => draw('tall', s)).join('');
   const chrome = await launch();
   for (const [name, page, w, h] of [['wide', html, 1640, 810], ['tall', tall, 1620, 690]]) { const file = out.replace('.png', `-${name}.html`); writeFileSync(file, page); await chrome.size(w, h); await chrome.open(pathToFileURL(file).href); await chrome.shot(out.replace('.png', `-${name}.png`)); }
   await chrome.close();

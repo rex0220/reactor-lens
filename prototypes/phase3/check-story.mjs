@@ -27,14 +27,19 @@ for (const [id, { change, acts }] of Object.entries(CASES)) {
       const urgent = [B.over && '進めない', scrammed && 'スクラム', relief && '逃がし弁', op && (id !== '手動スクラム') && '操作'].filter(Boolean);
       const ups = part.map((x) => w(x.heat, 1)); const [a, b] = [w(A.heat, 1), w(B.heat, 1)]; const hi = Math.max(a, ...ups), lo = Math.min(a, ...ups); const isPeak = hi > Math.max(a, b) || lo < Math.min(a, b);
       const isVoid = w(A.void, 2) !== w(B.void, 2); const isPress = (A.manual || B.manual || op) && w(A.press, 3) !== w(B.press, 3) && !(op && !part[0].manual && !A.manual); const V = isVoid || isPress ? ['圧力と泡'] : [];
-      const diff = Object.fromEntries(['rods', 'doppler', 'void', 'total'].map((k) => [k, (B.p[k] - A.p[k]) * 1e5])); const [mover] = w(diff.total, 1) === 0 ? [null] : ['rods', 'doppler', 'void'].filter((k) => w(diff[k], 1) * diff.total > 0).sort((x, y) => Math.abs(diff[y]) - Math.abs(diff[x]));
+      const diff = Object.fromEntries(['rods', 'doppler', 'void', 'total'].map((k) => [k, (B.p[k] - A.p[k]) * 1e5])); const way = Math.sign(w(B.p.total * 1e5, 1) - w(A.p.total * 1e5, 1)); // 合計は、書いた桁に丸めてから比べる（5.9、src/explain/leg.ts の moverOf）
+      const [mover = null] = way === 0 ? [] : ['rods', 'doppler', 'void'].filter((k) => Math.sign(w(diff[k], 1)) === way).sort((x, y) => Math.abs(diff[y]) - Math.abs(diff[x]));
+      // 圧力が泡を動かし、泡が出力を動かしたとき。いちばん動かしたものによらず、圧力と泡を先にする（3RB-01）
+      const isLed = isPress && isVoid && (B.press - A.press) * (B.void - A.void) < 0 && diff.void * (b - a) > 0;
       const left = Math.max(3 - urgent.length, 0); let topics;
       if (B.scrammed) topics = [...V, '崩壊熱と熱出力', '蒸気の行き先'];
       else if (!isPeak && a === b && B.calm) topics = ['落ち着いている', ...V, '始めとの違い'];
-      else { const P = isPeak && left - V.length >= 2 ? ['熱出力（前）', '熱出力（後）'] : ['熱出力']; topics = urgent.length >= 2 || mover === 'void' ? [...V, ...P, '熱のたまる所'] : [...P, ...V, '熱のたまる所']; }
+      else { const P = isPeak && left - V.length >= 2 ? ['熱出力（前）', '熱出力（後）'] : ['熱出力']; topics = urgent.length >= 2 || mover === 'void' || isLed ? [...V, ...P, '熱のたまる所'] : [...P, ...V, '熱のたまる所']; }
       const all = [...urgent, ...topics]; const told = all.slice(0, 3); add(count, urgent.length, who);
       if (V.length && !told.includes('圧力と泡')) add(bad, `圧力と泡が落ちる（先のもの ${urgent.length}${B.calm ? '・落ち着いている' : ''}）`, who);
       if (!B.scrammed && a !== b && !told.some((x) => x.startsWith('熱出力'))) add(bad, `熱出力が落ちる（先のもの ${urgent.length}）`, who);
+      const place = [told.indexOf('圧力と泡'), told.findIndex((x) => x.startsWith('熱出力'))]; if (!B.scrammed && place[0] >= 0 && place[1] >= 0) add(bad, `（参考）${place[0] < place[1] ? '圧力と泡' : '熱出力'}が先`, who);
+      if (part[0].manual && B.manual && B.press > A.press && isPress && isVoid && B.void < A.void && b > a && v.void < 0 && !B.scrammed) { add(bad, `（参考）弁で出力が上がった区間${mover === 'void' ? '' : '（いちばん動かしたのは泡ではない）'}`, who); if (place[0] < 0 || (place[1] >= 0 && place[1] < place[0])) add(bad, 'UI-22 の順（圧力、泡、反応度、出力）にならない', who); }
       if (told.includes('圧力と泡')) { shown[len] = (shown[len] ?? 0) + 1;
         const g = { heat: 0, flow: 0, pressure: 0 }, wait = { ...g }; for (const x of part) for (const k of KEYS) { g[k] += x.add[k]; wait[k] = wait[k] * keep + (x.add[k] - (k === 'pressure' ? x.push : 0)) * half; }
         const parts = { ...Object.fromEntries(KEYS.map((k) => [k, (g[k] - wait[k]) * 100])), late: A.late * (Math.exp((-part.length * dt) / v.lag) - 1) * 100 }; const change_ = B.void - A.void;
