@@ -1,12 +1,13 @@
 // 1 区間の計算と、エネルギーの収支（STP-01・STP-02・PHY-07・ENG-08。設計書 3.5・5.3、AD-14・AD-15・AD-23）
 import { deepFreeze, type Plant } from './definition/compile';
 import { type ReactivityParts, thermalPower, totalReactivity } from './kinetics';
+import type { SlowState } from './slow';
 import { applyChange, currentReactivity, type RangeEnd, rangeEnd, type State } from './state';
 import { advanceTick, type Failure, type Heats, type PlantEvent } from './tick';
 import { TENTHS } from './units';
 
 /** 1 区間の長さ（s）。その倍数の時刻が、目盛りになる */
-export const SECTION_LENGTHS = [0.1, 1, 60, 600] as const;
+export const SECTION_LENGTHS = [0.1, 1, 60, 600, 3600] as const;
 export type SectionLength = (typeof SECTION_LENGTHS)[number];
 
 /** 1 区間のエネルギーの収支（J） */
@@ -26,7 +27,7 @@ export type Advance =
   | { readonly kind: 'cannot-compute'; readonly reason: Failure };
 
 /** 大きなできごと。区間は、ここで終わる（STP-02） */
-export const isMajor = ({ kind }: PlantEvent): boolean => kind === 'scram' || kind === 'relief-open' || kind === 'range-end';
+export const isMajor = ({ kind }: PlantEvent): boolean => kind === 'scram' || kind === 'relief-open' || kind === 'rods-out' || kind === 'range-end';
 
 /** 時刻が来ている予定の操作を入れる（AD-15）。スクラムの後で入れなかった項目も、できごとに書く（STP-08）。 */
 function applySchedule({ schedule }: Plant, state: State): { state: State; events: PlantEvent[] } {
@@ -45,10 +46,11 @@ export interface Glance {
   /** 熱出力（W） */
   readonly power: number;
   readonly reactivity: ReactivityParts & { readonly total: number };
-  /** 反応度の内訳のわけになる値。燃料と 1 次系の温度（K）と、制御棒の位置 */
+  /** 反応度の内訳のわけになる値。燃料と 1 次系の温度（K）、制御棒の位置、キセノンの量とホウ素の濃度 */
   readonly fuel: number;
   readonly water: number;
   readonly rod: number;
+  readonly slow: SlowState | null;
 }
 
 /** 計算の途中を見る関数。同じ刻みでは、`onTick` を先に呼ぶ */
@@ -61,8 +63,8 @@ export interface Watcher {
 
 const glanceAt = (plant: Plant, state: State): Glance => {
   const parts = currentReactivity(plant, state);
-  const { tick, neutron, decay, fuel, water, rod } = state;
-  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod };
+  const { tick, neutron, decay, fuel, water, rod, slow } = state;
+  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod, slow };
 };
 
 /** 途中で区切れる、1 区間の計算（ENG-08、AD-23） */

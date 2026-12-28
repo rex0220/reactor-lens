@@ -64,7 +64,7 @@ export const ja = {
     more: 'ほかの操作',
     length: '1 区間',
     lengthNote: 'Step 1 回で進む長さ',
-    lengths: { 0.1: '0.1 秒', 1: '1 秒', 60: '1 分', 600: '10 分' } satisfies Record<SectionLength, string>,
+    lengths: { 0.1: '0.1 秒', 1: '1 秒', 60: '1 分', 600: '10 分', 3600: '1 時間' } satisfies Record<SectionLength, string>,
     speed: '速さ',
     speedNote: (speed: string) => `Run の速さ。実際の ${speed} 倍`,
     /** 1 つ目だけに「倍」を付ける。並べたとき、短くするため */
@@ -85,6 +85,7 @@ export const ja = {
     pump: 'ポンプ',
     pumpSpeed: 'ポンプの回転',
     autoScram: '自動スクラム',
+    boron: 'ホウ素',
     scram: 'スクラム',
     scramNote: '全部の制御棒を落として、核分裂を止めます。',
     /** 押せないわけ */
@@ -210,6 +211,9 @@ export const ja = {
     withValue: (value: string) => `（${value}）`,
     values: { fission: (value: string) => `核分裂 ${value}`, flow: (value: string) => `流量 ${value}` },
     rodArrived: '制御棒が目標に着いた',
+    boronArrived: 'ホウ素が目標の濃度に着いた',
+    /** 棒を全部抜いたときの反応度が、0 以上になったか、負になったか */
+    rodsOut: { enough: '棒を全部抜けば、臨界に届くようになった', short: '棒を全部抜いても、臨界に届かなくなった' },
     reliefOpen: '逃がし弁が開いた',
     reliefClose: '逃がし弁が閉じた',
     scram: (reason: string) => `スクラム: ${reason}`,

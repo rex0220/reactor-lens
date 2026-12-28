@@ -11,7 +11,7 @@ describe('手の操作（STP-07・STP-08）', () => {
     const result = withControls(start, { rod: 0.17, load: 0.9, pump: false, pumpSpeed: 0.8, autoScram: false });
     expect(result).toEqual({
       kind: 'changed',
-      state: { ...start, controls: { rod: 0.17, load: 0.9, pump: false, pumpSpeed: 0.8, autoScram: false } },
+      state: { ...start, controls: { rod: 0.17, load: 0.9, pump: false, pumpSpeed: 0.8, autoScram: false, boron: null } },
       change: { rod: 0.17, load: 0.9, pump: false, pumpSpeed: 0.8, autoScram: false },
     });
     expect(isDeepFrozen(result)).toBe(true);

@@ -57,7 +57,7 @@ const CONTROL_KEYS = ['rod', 'load', 'pump', 'pumpSpeed', 'autoScram'] as const 
 export const differing = (one: Settings, other: Settings): readonly SettingKey[] => SETTING_KEYS.filter((key) => one[key] !== other[key]);
 
 /** 標準と違う値。`setting` は組み替えた値で、戻すと始めからになる。`control` は、いまの操作の値 */
-export type Difference = { readonly kind: 'setting'; readonly key: SettingKey } | { readonly kind: 'control'; readonly key: keyof Controls };
+export type Difference = { readonly kind: 'setting'; readonly key: SettingKey } | { readonly kind: 'control'; readonly key: (typeof CONTROL_KEYS)[number] };
 
 /** 組み替えた値と、いまの操作の値のうち、標準と違うもの（5.11）。自動スクラムの始めの値は、いまの値が標準のときだけ挙げる */
 export function changesFrom(settings: Settings, controls: Controls): readonly Difference[] {

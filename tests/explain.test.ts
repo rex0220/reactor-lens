@@ -120,7 +120,7 @@ describe('解説と、すべての刻みの値（UI-05・GEN-04、AD-28）', () 
   ];
   it.each(CASES)('%s: どの長さの区間でも、書いたことが値と合う', (_, id, change) => {
     const sum = counts();
-    for (const [length, until] of [[0.1, 16], [1, 120], [60, 900], [600, 2400]] as const) {
+    for (const [length, until] of [[0.1, 16], [1, 120], [60, 900], [600, 2400], [3600, 3600]] as const) {
       const at = stage(sampleOf(id, change));
       const check = checker(sum);
       while (at.player.record.state.tick < until * at.player.plant.ticksPerSecond && at.player.stop === null) {
@@ -481,4 +481,4 @@ describe('始めとの違いの選び方（1RB-07）', () => {
   });
 });
 
-it('区間の長さは、4 通りとも試した', () => expect([...SECTION_LENGTHS]).toEqual([0.1, 1, 60, 600]));
+it('区間の長さは、5 通りとも試した', () => expect([...SECTION_LENGTHS]).toEqual([0.1, 1, 60, 600, 3600]));

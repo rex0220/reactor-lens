@@ -5,7 +5,7 @@ import type { Text } from './index';
 // できごとと、止まったわけの文（docs/architecture.md 3.5・3.6）。
 
 /** 変えた操作の値。「制御棒 17%、ポンプ 切」のように書く。`before` があれば、「制御棒 20% → 17%」のように、前の値も書く */
-export function changeText({ rod, load, pump, pumpSpeed, autoScram, scram }: Change, { controls: t, events: { joint, arrow } }: Text, before: Partial<Controls> = {}): string {
+export function changeText({ rod, load, pump, pumpSpeed, autoScram, boron, scram }: Change, { controls: t, events: { joint, arrow } }: Text, before: Partial<Controls> = {}): string {
   const written = <T>(name: string, value: T | undefined, old: T | undefined, write: (value: T) => string): string[] =>
     value === undefined ? [] : [`${name} ${old === undefined || old === value ? write(value) : arrow(write(old), write(value))}`];
   const onOff = (isOn: boolean): string => (isOn ? t.on : t.off);
@@ -15,6 +15,7 @@ export function changeText({ rod, load, pump, pumpSpeed, autoScram, scram }: Cha
     ...written(t.pump, pump, before.pump, onOff),
     ...written(t.pumpSpeed, pumpSpeed, before.pumpSpeed, knobPercent),
     ...written(t.autoScram, autoScram, before.autoScram, onOff),
+    ...written(t.boron, boron, before.boron ?? undefined, (value) => `${value.toFixed(1).replace(/\.0$/, '')} ppm`),
     ...(scram ? [t.scram] : []),
   ].join(joint);
 }
@@ -58,6 +59,10 @@ function plainText(event: Exclude<PlantEvent, { readonly kind: 'scheduled' }>, t
   switch (event.kind) {
     case 'rod-arrived':
       return t.rodArrived;
+    case 'boron-arrived':
+      return t.boronArrived;
+    case 'rods-out':
+      return event.isEnough ? t.rodsOut.enough : t.rodsOut.short;
     case 'relief-open':
       return t.reliefOpen;
     case 'relief-close':

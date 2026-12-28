@@ -19,6 +19,9 @@ export const OVERSHOOT: Record<RangeEnd, readonly [name: string, amount: (plant:
   empty: ['行き過ぎ（加圧器）m³', (plant, state) => VOLUME_LIMIT - waterVolume(plant, state.water)],
 };
 
+/** v1.0.0 のときの 4 つ。1 時間を混ぜると、種ごとの並びが変わって前の記録と比べられず、時間も 5 倍になる。1 時間の区間は tests/slow-session.test.ts で調べる */
+const LENGTHS = SECTION_LENGTHS.filter((length) => length <= 600);
+
 /** 1 つの種で、`runs` 件の原子炉を、それぞれ 20 区間まで動かす */
 export function checkRandom(seed: number, runs: number): Report {
   const tally = new Tally();
@@ -52,7 +55,7 @@ export function checkRandom(seed: number, runs: number): Report {
         const result = withControls(state, change);
         if (result.kind === 'changed') ({ state } = result);
       }
-      const result = advance(plant, state, pick(SECTION_LENGTHS));
+      const result = advance(plant, state, pick(LENGTHS));
       if (result.kind !== 'advanced') {
         fail(`${result.kind} ${result.reason}`);
         break;

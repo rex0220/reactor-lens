@@ -1,8 +1,9 @@
 // 状態と操作、範囲の端とスクラムの条件の判断（PHY-10・PHY-11・STP-07。設計書 3.4、AD-06・AD-17）
-import { boilingPoint, PRESSURE_LIMIT, VOLUME_LIMIT } from './constants';
+import { boilingPoint, PRESSURE_LIMIT, rodShare, VOLUME_LIMIT } from './constants';
 import type { Change, Plant } from './definition/compile';
 import { type ReactivityParts, reactivityParts, totalReactivity } from './kinetics';
 import { type PressureState, steamVolume, waterVolume } from './pressurizer';
+import { type SlowState, slowReactivity } from './slow';
 import { coreRise, heatFlows, type Thermal } from './thermal';
 
 /** 操作の値（STP-07）。割合は、定格や全体を 1 とする */
@@ -14,6 +15,8 @@ export interface Controls {
   /** 負荷の要求 */
   readonly load: number;
   readonly autoScram: boolean;
+  /** ホウ素の目標の濃度（ppm）。計算しない実験では `null` */
+  readonly boron: number | null;
 }
 
 export type TripReason = 'power' | 'high-pressure' | 'low-pressure' | 'low-flow';
@@ -38,13 +41,15 @@ export interface State extends Thermal, PressureState {
   readonly rod: number;
   readonly load: number;
   readonly scram: Scram | null;
+  /** ヨウ素・キセノン・ホウ素の量。計算しない実験では `null`（DEF-09） */
+  readonly slow: SlowState | null;
   /** 済んだ予定の操作の数 */
   readonly applied: number;
   readonly controls: Controls;
 }
 
 /** 釣り合った初めの状態（DEF-04）。遅発中性子と崩壊熱の群も、始めの出力に釣り合わせる */
-export function initialState({ start, kinetics, rated }: Plant): State {
+export function initialState({ start, kinetics, rated, slow }: Plant): State {
   const { power, rod, autoScram, fuel, water, steamSide, flow } = start;
   return Object.freeze({
     tick: 0,
@@ -61,8 +66,9 @@ export function initialState({ start, kinetics, rated }: Plant): State {
     rod,
     load: power,
     scram: null,
+    slow: slow && slow.start, // 凍結してある
     applied: 0,
-    controls: Object.freeze({ rod, pump: true, pumpSpeed: 1, load: power, autoScram }),
+    controls: Object.freeze({ rod, pump: true, pumpSpeed: 1, load: power, autoScram, boron: slow && slow.start.boron }),
   });
 }
 
@@ -76,7 +82,16 @@ export function applyChange(state: State, { scram, rod, ...others }: Change): St
 export const droppingFor = ({ tickSeconds }: Plant, { scram, tick }: State): number | null => scram && (tick - scram.tick) * tickSeconds;
 
 /** いまの反応度の内訳（PHY-01） */
-export const currentReactivity = (plant: Plant, state: State): ReactivityParts => reactivityParts(plant, state.rod, droppingFor(plant, state), state.fuel, state.water);
+export const currentReactivity = (plant: Plant, state: State): ReactivityParts =>
+  reactivityParts(plant, state.rod, droppingFor(plant, state), state.fuel, state.water, slowReactivity(plant, state.slow));
+
+/**
+ * 棒を全部抜いたときの反応度（PHY-16）。スクラムで落ちた棒も、抜いたものとする。
+ * 0 以上なら、棒を抜けば臨界にできる。負なら、全部抜いても臨界に届かない。
+ */
+export function rodsOut({ reactivity, start }: Plant, parts: ReactivityParts): number {
+  return totalReactivity({ ...parts, rods: reactivity.rodWorth * rodShare(start.rod) });
+}
 
 /** 沸騰までの余裕（K）。圧力から求めた沸点と、炉心の出口の温度の差 */
 export const boilingMargin = (plant: Plant, state: State): number =>

@@ -56,6 +56,7 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
       fuelLimit: 1773.15,
       start: { power: 1, rod: 0.2, autoScram: true, fuel: expect.closeTo(923.15, 9) as number, water: 581.15, steamSide: expect.closeTo(548.15, 9) as number, flow: 1 },
       schedule: [{ tick: 2000, change: { rod: 0.17 } }],
+      slow: null,
     });
   });
 

@@ -35,10 +35,10 @@ describe('1 区間（STP-01・STP-02、AD-14・AD-15）', () => {
 
   it('次の目盛りまで進む。外れた時刻からでも、目盛りに戻る', () => {
     const start = initialState(idle);
-    expect(SECTION_LENGTHS).toEqual([0.1, 1, 60, 600]);
+    expect(SECTION_LENGTHS).toEqual([0.1, 1, 60, 600, 3600]);
     for (const length of SECTION_LENGTHS) expect(at(step(idle, start, length).state)).toBe(length);
     const off = { ...start, tick: 2226 }; // 11.13 秒
-    expect([0.1, 1, 60, 600].map((length) => at(step(idle, off, length as SectionLength).state))).toEqual([11.2, 12, 60, 600]);
+    expect(SECTION_LENGTHS.map((length) => at(step(idle, off, length).state))).toEqual([11.2, 12, 60, 600, 3600]);
   });
 
   it('大きなできごとは、その瞬間で終わる', () => {

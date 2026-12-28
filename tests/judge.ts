@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { type Glance, type HistoryRecord, inspect, type Plant, startSection, type State } from '../src/engine';
+import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
 import type { Leg, Story } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
 
@@ -10,6 +10,9 @@ const { format } = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, us
 const digit = (value: number): number => Number(format(value));
 const pcm = (reactivity: number): number => digit(reactivity * 1e5);
 
+/** 途中で終わらなければ、どの記録の区間よりも先まで行く長さ */
+const LONGEST = Math.max(...SECTION_LENGTHS) as SectionLength;
+
 /** 続いた記録の間の、すべての刻みの数値と、0.1 秒ごとの状態を計算し直す */
 export function trace(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[]): { readonly glances: readonly Glance[]; readonly states: readonly State[] } {
   const glances: Glance[] = [];
@@ -17,7 +20,7 @@ export function trace(plant: Plant, before: HistoryRecord, records: readonly His
   let from = before.state;
   for (const { cause, state } of records) {
     if (cause.kind === 'section') {
-      const run = startSection(plant, from, 600, { onTick: (glance) => void (glance.tick <= state.tick && glances.push(glance)), onState: (seen) => void (seen.tick <= state.tick && states.push(seen)) });
+      const run = startSection(plant, from, LONGEST, { onTick: (glance) => void (glance.tick <= state.tick && glances.push(glance)), onState: (seen) => void (seen.tick <= state.tick && states.push(seen)) });
       while ((glances.at(-1)?.tick ?? -1) < state.tick) if (run.next(Math.max(state.tick - (glances.at(-1)?.tick ?? from.tick), 1)) !== null) break;
     }
     from = state;

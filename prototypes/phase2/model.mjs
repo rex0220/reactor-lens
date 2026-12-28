@@ -11,6 +11,8 @@ import { TURBINE_TRIP_RATE } from '../../src/engine/constants.ts';
 import { SAMPLES } from '../../src/samples/index.ts';
 
 export const HOUR = 3600;
+/** 製品のエンジンが、キセノンとホウ素の分も受け取るようになったので、ここでは 0 を渡す（2026-12-28、実装の 1） */
+const NONE = { xenon: 0, boron: 0 };
 /** 値。効き目は pcm、半減期は時間、割合は核分裂 1 回あたり。ホウ素は ppm と、1 時間に入れ替わる水の割合 */
 export const VALUES = { worth: 2850, iodineHalfLife: 6.6, xenonHalfLife: 9.1, iodineYield: 5.9, xenonYield: 0.3, burnup: 3.3, boronWorth: -8, dilution: 0.12, boration: 0.03, acid: 7000 };
 
@@ -37,7 +39,7 @@ export const slowReactivity = (slow, s) => ({ xenon: -slow.worth * (s.xenon - sl
 /** 5 つの内訳と合計、棒を全部抜いたときの反応度（pcm） */
 export function partsOf(plant, slow, s) {
   const dropping = s.scram && (s.tick - s.scram.tick) * plant.tickSeconds;
-  const p = { ...reactivityParts(plant, s.rod, dropping, s.fuel, s.water), ...slowReactivity(slow, s) };
+  const p = { ...reactivityParts(plant, s.rod, dropping, s.fuel, s.water, NONE), ...slowReactivity(slow, s) };
   const rest = p.doppler + p.moderator + p.xenon + p.boron;
   return { ...Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v * 1e5])), total: (rest + p.rods) * 1e5, out: (rest + plant.reactivity.rodWorth * rodShare(plant.start.rod)) * 1e5 };
 }
@@ -60,7 +62,7 @@ export function advance(plant, slow, state) {
   const loadGoal = scram ? 0 : controls.load;
   const loadReach = (scram ? TURBINE_TRIP_RATE : plant.secondary.loadRate) * dt;
   const { xenon: poison, boron: acid } = slowReactivity(slow, state);
-  const rho = (x, { fuel, water }) => { const p = reactivityParts(plant, rodAt(x), dropped === null ? null : dropped + x * dt, fuel, water); return p.rods + p.doppler + p.moderator + poison + acid; };
+  const rho = (x, { fuel, water }) => { const p = reactivityParts(plant, rodAt(x), dropped === null ? null : dropped + x * dt, fuel, water, NONE); return p.rods + p.doppler + p.moderator + poison + acid; };
   const head = pumpHead(plant, controls.pump, controls.pumpSpeed);
   const rates = thermalRates(plant, state, heatFlows(plant, state, state.load), rated.power * thermalPower(kinetics, state.neutron, state.decay), head);
   const middle = moveThermal(state, rates, dt / 2);

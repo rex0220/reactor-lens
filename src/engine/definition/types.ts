@@ -71,6 +71,33 @@ export interface SecondaryDefinition {
   readonly electric: number;
 }
 
+/** ヨウ素とキセノン（PHY-12・PHY-13）。`boron` と、両方書くか、どちらも書かない（AD-30） */
+export interface XenonDefinition {
+  /** 定格で釣り合ったときの効き目（pcm） */
+  readonly worth: number;
+  /** 半減期（時間） */
+  readonly iodineHalfLife: number;
+  readonly xenonHalfLife: number;
+  /** 核分裂 1 回あたりにできる割合（%） */
+  readonly iodineYield: number;
+  readonly xenonYield: number;
+  /** 定格で中性子を吸って減る速さの、自然に減る速さに対する比 */
+  readonly burnup: number;
+}
+
+/** 1 次系の水のホウ素（PHY-14） */
+export interface BoronDefinition {
+  /** 効き目（pcm/ppm） */
+  readonly worth: number;
+  /** 始めの濃度（ppm）。始めの目標も同じ */
+  readonly start: number;
+  /** 薄めるときと濃くするときに、1 時間に入れ替わる水の割合（%） */
+  readonly dilution: number;
+  readonly boration: number;
+  /** 濃くするときに入れる水の濃度（ppm） */
+  readonly supply: number;
+}
+
 /** 自動スクラムの条件。`power` は核分裂の出力（AD-20） */
 export interface TripsDefinition {
   readonly power: number;
@@ -97,6 +124,8 @@ export interface ControlChange {
   /** 負荷の要求（%） */
   readonly load?: number;
   readonly autoScram?: boolean;
+  /** ホウ素の目標の濃度（ppm）。ホウ素を計算する実験だけで使える（STP-12） */
+  readonly boron?: number;
   /** 手動のスクラム */
   readonly scram?: true;
 }
@@ -115,6 +144,9 @@ export interface PlantDefinition {
   readonly pressurizer: PressurizerDefinition;
   readonly secondary: SecondaryDefinition;
   readonly trips: TripsDefinition;
+  /** 無ければ、キセノンとホウ素を計算しない（DEF-09） */
+  readonly xenon?: XenonDefinition;
+  readonly boron?: BoronDefinition;
   readonly start: StartDefinition;
   readonly schedule: readonly ScheduledDefinition[];
 }

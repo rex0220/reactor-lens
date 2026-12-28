@@ -123,7 +123,7 @@ describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
       expect([found.look, found.player.length]).toEqual([look, length]);
       count += 1;
     }
-    expect(count).toBe(3 * 2 * 4 * 4 * 4);
+    expect(count).toBe(3 * 2 * 4 * 4 * 5);
   });
 });
 

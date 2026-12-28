@@ -154,27 +154,33 @@ describe('崩壊熱（PHY-03）', () => {
 
 describe('反応度の内訳（PHY-01・PHY-06、GEN-02）', () => {
   const { fuel, water } = plant.start;
+  /** キセノンとホウ素を計算しない実験での値 */
+  const NONE = { xenon: 0, boron: 0 };
 
-  it.each([100, 50, 10])('出力 %d% の始めは、3 つとも 0（AD-06）', (percent) => {
+  it.each([100, 50, 10])('出力 %d% の始めは、どれも 0（AD-06）', (percent) => {
     const other = plantOf(changed(put('start.power', percent)));
-    for (const part of Object.values(reactivityParts(other, 0.2, null, other.start.fuel, other.start.water))) expect(Math.abs(part)).toBe(0);
+    for (const part of Object.values(reactivityParts(other, 0.2, null, other.start.fuel, other.start.water, NONE))) expect(Math.abs(part)).toBe(0);
   });
 
   it('3 つを別々に求め、合計は、その足し算', () => {
-    const parts = reactivityParts(plant, 0.17, null, fuel + 10, water - 2);
+    const parts = reactivityParts(plant, 0.17, null, fuel + 10, water - 2, NONE);
     expect(parts.rods).toBeCloseTo(fromPcm(72.4), 6);
     expect(parts.doppler).toBeCloseTo(fromPcm(-25), 12);
     expect(parts.moderator).toBeCloseTo(fromPcm(40), 12);
     expect(totalReactivity(parts)).toBe(parts.rods + parts.doppler + parts.moderator);
+    // 計算しない実験では、足す順も v1.0.0 のまま。順を変えると、最後の桁が変わる（DEF-09）
+    const [rods, doppler, moderator] = [0.1, 0.2, 0.3];
+    expect(rods + doppler + moderator).not.toBe(rods + (doppler + moderator));
+    expect(totalReactivity({ rods, doppler, moderator, xenon: 0, boron: 0 })).toBe(rods + doppler + moderator);
   });
 
   it('棒を抜くと正、入れると負。全部抜いて +195 pcm、全部入れて −3,805 pcm', () => {
-    expect(reactivityParts(plant, 0, null, fuel, water).rods).toBeCloseTo(0.0019454, 7);
-    expect(reactivityParts(plant, 1, null, fuel, water).rods).toBeCloseTo(0.0019454 - 0.04, 7);
+    expect(reactivityParts(plant, 0, null, fuel, water, NONE).rods).toBeCloseTo(0.0019454, 7);
+    expect(reactivityParts(plant, 1, null, fuel, water, NONE).rods).toBeCloseTo(0.0019454 - 0.04, 7);
   });
 
   it('スクラムした時刻の値から、表の割合で、−4,526 pcm へ移る', () => {
-    const rods = (dropping: number | null): number => reactivityParts(plant, 0.17, dropping, fuel, water).rods;
+    const rods = (dropping: number | null): number => reactivityParts(plant, 0.17, dropping, fuel, water, NONE).rods;
     const before = rods(null);
     expect(rods(0)).toBe(before);
     expect(rods(1.6)).toBeCloseTo(before * (1 - 0.7296) - 0.04526 * 0.7296, 12);

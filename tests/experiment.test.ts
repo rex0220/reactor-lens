@@ -9,7 +9,7 @@ import { isDeepFrozen } from './helpers';
 describe('組み替え（UI-10）', () => {
   it('標準の値は、定格運転の始めの値', () => {
     expect(STANDARD).toEqual({ doppler: -2.5, moderator: -20, decay: true, auto: true });
-    expect(STANDARD_CONTROLS).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true });
+    expect(STANDARD_CONTROLS).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true, boron: null });
   });
 
   it.each(SAMPLE_IDS)('%s: 値を渡さなければ、実験の定義のまま', (id) => {

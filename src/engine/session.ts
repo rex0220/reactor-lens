@@ -11,7 +11,7 @@ import type { PlantEvent } from './tick';
 export type Halt = Exclude<Advance, { readonly kind: 'advanced' }>;
 
 /**
- * 「次のできごとまで」で止まった所（設計書 3.6）。大きなできごと、予定の操作の直前、1 時間の目盛り、
+ * 「次のできごとまで」で止まった所（設計書 3.6）。大きなできごと、予定の操作の直前、目盛り（1 時間か、キセノンを計算する実験では 24 時間）、
  * 過去位置からたどって着いた最新の記録、途中で止めた、進めなかった。
  */
 export type Stop = { readonly kind: 'event' | 'scheduled' | 'mark' | 'latest' } | Interrupted | Halt;
@@ -80,9 +80,10 @@ export interface Session {
 
 export const DEFAULT_HISTORY_LIMIT = 20_000;
 
-/** 「次のできごとまで」の 1 区間の長さと、何も起きなくても止まる目盛り（s） */
+/** 「次のできごとまで」の 1 区間の長さと、何も起きなくても止まる目盛り（s）。谷に入ってから出るまでは、約 13 時間ある（AD-34） */
 const SEARCH_SECTION = 600;
 const SEARCH_MARK = 3600;
+const SLOW_SEARCH_MARK = 24 * 3600;
 
 const INITIAL = Object.freeze({ kind: 'initial' } as const);
 const OPENED = Object.freeze({ kind: 'opened' } as const);
@@ -197,8 +198,8 @@ export function createSession(plant: Plant, { limit = DEFAULT_HISTORY_LIMIT, ope
   };
 
   const startNextEvent = (watcher: Watcher = {}): Computation<Stop> => {
-    const hour = SEARCH_MARK * plant.ticksPerSecond;
-    const mark = (Math.floor(record(position).state.tick / hour) + 1) * hour;
+    const size = (plant.slow ? SLOW_SEARCH_MARK : SEARCH_MARK) * plant.ticksPerSecond;
+    const mark = (Math.floor(record(position).state.tick / size) + 1) * size;
     let section: SectionRun | null = null;
 
     /** 記録が止まる所なら、その種類。重なれば、上のものを返す */

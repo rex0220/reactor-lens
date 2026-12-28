@@ -59,9 +59,12 @@ describe('外から来た状態の検査（SHR-02、AD-27）', () => {
       scram: [{ reason: 'manual' }, { reason: 'manual', tick: -1 }, { reason: 'manual', tick: 1 }, { reason: 'power?', tick: 0 }, { tick: 0 }, 'manual', false],
       controls: [{}, { ...base.controls, rod: 1.1 }, { ...base.controls, load: 1.2 }, { ...base.controls, pumpSpeed: 0.4 }, { ...base.controls, pump: 1 }, { ...base.controls, autoScram: 'yes' }],
     };
+    // 計算しない実験では、無いことと `null` を同じとみなす（v1.0.0 の URL には、無い）
+    wrong.slow = [{ iodine: 1, xenon: 1, boron: 800 }, 0];
+    (wrong.controls as unknown[]).push({ ...base.controls, boron: 800 });
     expect(Object.keys(wrong).sort()).toEqual(Object.keys(sent(base)).sort());
     for (const [name, values] of Object.entries(wrong)) {
-      for (const value of [...values, Number.NaN, undefined, '1', [], {}]) expect(pass({ ...sent(base), [name]: value }), `${name}: ${JSON.stringify(value)}`).toBe(false);
+      for (const value of [...values, Number.NaN, ...(name === 'slow' ? [] : [undefined]), '1', [], {}]) expect(pass({ ...sent(base), [name]: value }), `${name}: ${JSON.stringify(value)}`).toBe(false);
     }
     for (const value of [null, undefined, 1, 'x', [], {}]) expect(pass(value)).toBe(false);
   });
@@ -165,7 +168,8 @@ describe('途中から始める履歴（SHR-04、付録 B.5 の 1A-02・1A-03、
       const wrong: Record<string, State | false | null> = {
         '同じ状態': before,
         '時刻が戻る': before.tick > 0 && { ...state, tick: before.tick - 1 },
-        '10 分では届かない': { ...state, tick: before.tick + 120_001 },
+        '1 時間では届かない': { ...state, tick: before.tick + 720_001 },
+        '区間の途中の時刻': (count['区間の途中の時刻'] ?? 0) < 20 && { ...state, tick: before.tick + 120_001 },
         '目盛りでない時刻': cause.kind === 'section' && { ...state, tick: state.tick + 1 },
         '水の温度を 100 万分の 1 ずらす': { ...state, water: state.water * (1 + 1e-6) },
         'スクラムの時刻を 1 刻みずらす': scram && scram.tick >= 1 && { ...state, scram: { ...scram, tick: scram.tick - 1 } },
@@ -181,8 +185,15 @@ describe('途中から始める履歴（SHR-04、付録 B.5 の 1A-02・1A-03、
         if (!dropped(plant, before, state_)) throw new Error(`つながった: ${name} ${JSON.stringify([before, state_])}`);
       }
     });
-    expect(Object.keys(count)).toHaveLength(11);
+    expect(Object.keys(count)).toHaveLength(12);
     expect(Math.min(...Object.values(count))).toBeGreaterThan(5);
+  });
+
+  it('つながるかは、いまの状態の時刻までの計算で決める。1 時間の区間の終わりまでは計算しない（SHR-04）', () => {
+    let last = 0;
+    const state = { ...sent(base), tick: 120_001 } as State;
+    const session = createSession(steady, { opening: { state, before: base, watcher: { onTick: ({ tick }) => void (last = tick) } } });
+    expect([session.droppedBefore, last]).toEqual([true, 120_001]);
   });
 
   it('いちばん古い記録が、定義の初めの状態なら、始まりとする。最後の桁の違いは許し、中身は渡された値のまま（SHR-01）', () => {

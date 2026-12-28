@@ -67,6 +67,10 @@ const SECONDARY: Ranges<PlantDefinition['secondary']> = {
   dumpMax: only(3600),
   electric: only(1000),
 };
+const XENON: Ranges<NonNullable<PlantDefinition['xenon']>> = { worth: only(2850), iodineHalfLife: only(6.6), xenonHalfLife: only(9.1), iodineYield: only(5.9), xenonYield: only(0.3), burnup: only(3.3) };
+/** 選べるホウ素の濃度（ppm）。真水で薄めても 0 にはならないので、下の端は 1（AD-32） */
+export const BORON_RANGE = between(1, 2000);
+const BORON: Ranges<NonNullable<PlantDefinition['boron']>> = { worth: only(-8), start: BORON_RANGE, dilution: only(12), boration: only(3), supply: only(7000) };
 const TRIPS: Ranges<PlantDefinition['trips']> = { power: only(118), highPressure: only(16.55), lowPressure: only(12.96), flow: only(90) };
 const START: Ranges<PlantDefinition['start']> = { power: between(10, 100), rod: only(20) };
 /** 操作の数の範囲（%） */
@@ -77,8 +81,8 @@ const SWITCHES = ['pump', 'autoScram'] as const;
 const SCHEDULE_TIME = between(0.1, 86_400);
 const MAX_SCHEDULE = 8;
 const MAX_NAME = 60;
-/** 名前は決まっているが、まだ計算できない項目（DEF-08）。いちばん外側だけ */
-const FUTURE = ['xenon', 'boron'];
+/** 書けば計算する項目。両方書くか、どちらも書かない（DEF-09、AD-30） */
+const SLOW = ['xenon', 'boron'] as const;
 
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -149,8 +153,7 @@ export function parsePlant(input: unknown): ParseResult {
   };
 
   const top: Fields = input;
-  checkUnknown(top, '', ['format', 'version', 'type', 'name', 'core', 'rods', 'primary', 'pressurizer', 'secondary', 'trips', 'start', 'schedule', ...FUTURE]);
-  for (const key of FUTURE) if (Object.hasOwn(top, key)) report(key, 'この項目は、まだ計算できません。', 'unsupported');
+  checkUnknown(top, '', ['format', 'version', 'type', 'name', 'core', 'rods', 'primary', 'pressurizer', 'secondary', 'trips', 'start', 'schedule', ...SLOW]);
   const name = read(top, '', 'name', isName, `1〜${MAX_NAME} 文字の文字列`);
   const groups = {
     core: readGroup('core', CORE_RANGES, ['decayHeat']),
@@ -161,6 +164,9 @@ export function parsePlant(input: unknown): ParseResult {
     trips: readGroup('trips', TRIPS),
     start: readGroup('start', START, ['autoScram']),
   };
+  const isSlow = SLOW.some((key) => Object.hasOwn(top, key));
+  for (const key of SLOW) if (isSlow && !Object.hasOwn(top, key)) report(key, '"xenon" と "boron" は、両方書くか、どちらも書かないでください。');
+  const slow = Object.fromEntries(SLOW.filter((key) => Object.hasOwn(top, key)).map((key) => [key, readGroup(key, key === 'xenon' ? XENON : BORON)]));
 
   const list = read(top, '', 'schedule', isList, '配列') ?? [];
   if (list.length > MAX_SCHEDULE) report('schedule', `予定の操作は ${MAX_SCHEDULE} 件までにしてください。`);
@@ -186,13 +192,15 @@ export function parsePlant(input: unknown): ParseResult {
     schedule.push({ at, set: fields && readChange(fields, `${where}.set`) } as Partial<ScheduledDefinition>);
   }
   function readChange(fields: Fields, where: string): ControlChange {
-    const keys = [...keysOf(CONTROL_RANGES), ...SWITCHES, 'scram'];
-    checkUnknown(fields, where, keys);
+    const keys = [...keysOf(CONTROL_RANGES), ...(isSlow ? ['boron'] : []), ...SWITCHES, 'scram'];
+    if (!isSlow && Object.hasOwn(fields, 'boron')) report(pathOf(where, 'boron'), 'ホウ素を計算しない定義では、使えません。');
+    checkUnknown(fields, where, [...keys, 'boron']);
     if (Object.keys(fields).length === 0) report(where, '操作を 1 つ以上書いてください。');
     const given = keys.filter((key) => Object.hasOwn(fields, key));
     if (given.includes('scram') && given.length > 1) report(where, '"scram" は、ほかの操作と一緒には書けません。');
     const entries: [string, unknown][] = [];
     for (const key of keysOf(CONTROL_RANGES)) if (given.includes(key)) entries.push([key, readNumber(fields, where, key, CONTROL_RANGES[key])]);
+    if (given.includes('boron')) entries.push(['boron', readNumber(fields, where, 'boron', BORON_RANGE)]);
     for (const key of SWITCHES) if (given.includes(key)) entries.push([key, read(fields, where, key, isSwitch, 'true か false ')]);
     if (given.includes('scram')) entries.push(['scram', read(fields, where, 'scram', isTrue, 'true ')]);
     return Object.fromEntries(entries);
@@ -200,5 +208,5 @@ export function parsePlant(input: unknown): ParseResult {
 
   if (found.length > 0) return failed();
   // 誤りが無ければ、すべての項目がそろっている
-  return { ok: true, plant: compilePlant({ name, ...groups, schedule } as unknown as PlantDefinition) };
+  return { ok: true, plant: compilePlant({ name, ...groups, ...slow, schedule } as unknown as PlantDefinition) };
 }

@@ -12,7 +12,7 @@ Reactor Lens is a pressurized water reactor that runs in your browser. Step it f
 
 ## What you can do
 
-- **Go forward and back.** `Step` goes on to the next mark of the length you choose (0.1 s, 1 s, 1 min or 10 min), and `Step Back` returns, with every value exactly as it was. `Next event` goes on until just before a scheduled operation, or until something like a scram happens. `Run` keeps going at 1 to 1000 times real time. The history slider jumps to any of the last 20,000 records.
+- **Go forward and back.** `Step` goes on to the next mark of the length you choose (0.1 s, 1 s, 1 min, 10 min or 1 h), and `Step Back` returns, with every value exactly as it was. `Next event` goes on until just before a scheduled operation, or until something like a scram happens. `Run` keeps going at 1 to 1000 times real time. The history slider jumps to any of the last 20,000 records.
 - **Read what happened.** With each move, a short text built from the calculated values tells you how thermal power changed, what changed reactivity the most, and where heat is building up.
 - **Compare three figures.** The plant, the parts of reactivity and the waveform always show the same moment. In the parts of reactivity, bars show which way the rods, the Doppler effect and the moderator effect push the power, and how hard.
 - **Change things on the way.** Move the rods, change the turbine load, stop the pump, or scram. You can also switch the automatic scram off and see what comes next.

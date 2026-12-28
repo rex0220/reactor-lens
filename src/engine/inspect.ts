@@ -3,13 +3,18 @@ import { boilingPoint, scramShare } from './constants';
 import type { Plant } from './definition/compile';
 import { decayHeat, type ReactivityParts, thermalPower, totalReactivity } from './kinetics';
 import { waterVolume } from './pressurizer';
-import { boilingMargin, currentReactivity, droppingFor, type RangeEnd, rangeEnd, type State } from './state';
+import { type SlowState, type XenonRates, xenonRates } from './slow';
+import { boilingMargin, currentReactivity, droppingFor, type RangeEnd, rangeEnd, rodsOut, type State } from './state';
 import { coreRise, type HeatFlows, heatFlows, liftForce, pumpHead } from './thermal';
 
 /** その瞬間の値。熱は W、温度は K、圧力は Pa、反応度は比 */
 export interface Readings extends HeatFlows {
   /** 反応度の内訳と、その合計（PHY-01） */
   readonly reactivity: ReactivityParts & { readonly total: number };
+  /** 棒を全部抜いたときの反応度（PHY-16） */
+  readonly rodsOut: number;
+  /** ヨウ素・キセノン・ホウ素の量と、キセノンの増減の内訳。計算しない実験では `null` */
+  readonly slow: (SlowState & { readonly rates: XenonRates }) | null;
   /** 核分裂の出力。定格を 1 とする。熱出力とは別の値（P12） */
   readonly neutron: number;
   /** 熱出力と、そのうちの崩壊熱 */
@@ -41,7 +46,7 @@ export interface Readings extends HeatFlows {
 
 export function inspect(plant: Plant, state: State): Readings {
   const { kinetics, rated } = plant;
-  const { neutron, decay, fuel, water, steamSide, pressure, flow, controls } = state;
+  const { neutron, slow, decay, fuel, water, steamSide, pressure, flow, controls } = state;
   const dropping = droppingFor(plant, state);
   const flows = heatFlows(plant, state, state.load);
   const parts = currentReactivity(plant, state);
@@ -49,6 +54,8 @@ export function inspect(plant: Plant, state: State): Readings {
   return Object.freeze({
     ...flows,
     reactivity: Object.freeze({ ...parts, total: totalReactivity(parts) }),
+    rodsOut: rodsOut(plant, parts),
+    slow: plant.slow && slow && Object.freeze({ ...slow, rates: Object.freeze(xenonRates(plant.slow, slow, neutron)) }),
     neutron,
     power: rated.power * thermalPower(kinetics, neutron, decay),
     decayPower: rated.power * decayHeat(kinetics, decay),

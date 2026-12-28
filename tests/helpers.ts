@@ -30,6 +30,17 @@ export function changed(change: (json: Json) => void): Json {
   return json;
 }
 
+/** キセノンとホウ素の項目。始めの濃度（ppm）だけを選べる（DEF-10） */
+export const slowItems = (start = 800): Json => ({
+  xenon: { worth: 2850, iodineHalfLife: 6.6, xenonHalfLife: 9.1, iodineYield: 5.9, xenonYield: 0.3, burnup: 3.3 },
+  boron: { worth: -8, start, dilution: 12, boration: 3, supply: 7000 },
+});
+/** キセノンとホウ素を計算する、標準の値の定義。予定の操作は無い */
+export const slowJson = (start = 800, change: (json: Json) => void = () => {}): Json => changed((json) => {
+  Object.assign(json, slowItems(start), { schedule: [] });
+  change(json);
+});
+
 export const keysIn = (path: string): string[] => path.split(/[.[\]]+/).filter((key) => key !== '');
 /** "a.b[0].c" の場所の値を書き換える。`undefined` なら、項目を消す。 */
 export const put = (path: string, value: unknown) => (json: Json): void => {

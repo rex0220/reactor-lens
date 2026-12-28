@@ -142,6 +142,8 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
     case 'scheduled':
       return topics.some((topic) => topic.kind === 'changed' && topic.changes.some((change) => change.what === what)) || (has('scram') && !isChange({ what } as Happened));
     case 'rod-arrived':
+    case 'boron-arrived':
+    case 'rods-out':
       return false;
   }
 }

@@ -1,28 +1,35 @@
 // 反応度の内訳、中性子と遅発中性子、崩壊熱（PHY-01〜PHY-03・PHY-06。設計書 3.3、AD-02・AD-03）
 import { rodShare, scramShare } from './constants';
 import type { ImplicitStep, Kinetics, Plant } from './definition/compile';
+import type { SlowReactivity } from './slow';
 
-/** 反応度の 3 つの内訳。始めの釣り合いを 0 とする（AD-06） */
-export interface ReactivityParts {
+/** 反応度の 5 つの内訳（PHY-01・PHY-15）。始めの釣り合いを 0 とする（AD-06）。キセノンとホウ素は、計算しない実験では 0 */
+export interface ReactivityParts extends SlowReactivity {
   readonly rods: number;
   readonly doppler: number;
   readonly moderator: number;
 }
 
 /**
- * 制御棒の位置と 2 つの温度（K）から、反応度の内訳を求める。
+ * 制御棒の位置と 2 つの温度（K）から、反応度の内訳を求める。キセノンとホウ素の分は、求めたものを渡す。
  * `dropping` は、スクラムで棒が落ち始めてからの秒数。スクラムしていなければ `null`。`rod` は、そのとき止まった位置。
  */
-export function reactivityParts({ reactivity, start }: Plant, rod: number, dropping: number | null, fuel: number, water: number): ReactivityParts {
+export function reactivityParts({ reactivity, start }: Plant, rod: number, dropping: number | null, fuel: number, water: number, { xenon, boron }: SlowReactivity): ReactivityParts {
   const moved = reactivity.rodWorth * (rodShare(start.rod) - rodShare(rod));
   return {
     rods: dropping === null ? moved : moved + scramShare(dropping) * (-reactivity.scramWorth - moved),
     doppler: reactivity.doppler * (fuel - start.fuel),
     moderator: reactivity.moderator * (water - start.water),
+    xenon,
+    boron,
   };
 }
 
-export const totalReactivity = ({ rods, doppler, moderator }: ReactivityParts): number => rods + doppler + moderator;
+/** 内訳の和。キセノンとホウ素が 0 のうちは、v1.0.0 と同じ 3 つの足し算のままにする（DEF-09） */
+export function totalReactivity({ rods, doppler, moderator, xenon, boron }: ReactivityParts): number {
+  const fast = rods + doppler + moderator;
+  return xenon === 0 && boron === 0 ? fast : fast + xenon + boron;
+}
 
 type Group = ImplicitStep['groups'][number];
 type DecayStep = Kinetics['decayGroups'][number];

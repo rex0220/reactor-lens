@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONTROL_RANGES, CORE_RANGES, parsePlant } from '../src/engine';
-import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, standard, TWELVE } from './helpers';
+import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, slowItems, slowJson, standard, TWELVE } from './helpers';
 
 const broken = (...changes: ((json: Json) => void)[]): string[] => problems(changed((json) => changes.forEach((change) => change(json))));
 
@@ -30,15 +30,42 @@ describe('形式と版と炉型（DEF-01・DEF-02・DEF-08）', () => {
     for (const type of ['PWR', 'rbmk', undefined, 1]) expect(broken(put('type', type), wrong), String(type)).toEqual(['error type']);
   });
 
-  it('いちばん外側のキセノンとホウ素は「未対応」。中の値は調べない。ほかの場所なら「エラー」', () => {
-    for (const value of [true, 'abc', 100, null, {}]) {
-      expect(broken(put('xenon', value))).toEqual(['unsupported xenon']);
-      expect(broken(put('boron', value))).toEqual(['unsupported boron']);
+  it('未対応の炉型は、書き誤りと区別する', () => {
+    expect(broken(put('type', 'bwr'))).toEqual(['unsupported type']);
+  });
+});
+
+describe('キセノンとホウ素の項目（DEF-09・DEF-10、AD-30）', () => {
+  const both = (json: Json): void => void Object.assign(json, slowItems());
+
+  it('両方書けば計算し、どちらも書かなければ計算しない。片方だけなら、無いほうの名前を挙げて断る', () => {
+    expect([broken(both), broken()]).toEqual([[], []]);
+    expect(broken(both, put('xenon', undefined))).toEqual(['error xenon']);
+    expect(broken(both, put('boron', undefined))).toEqual(['error boron']);
+    expect([plantOf(slowJson()).slow !== null, plantOf(standard()).slow, plantOf(standard()).definition]).toEqual([true, null, expect.not.objectContaining({ xenon: expect.anything() as unknown })]);
+  });
+
+  it('始めの濃度は 1〜2,000 ppm。ほかの項目は、標準の値だけ', () => {
+    for (const start of [1, 10, 799.5, 2000]) expect(broken(both, put('boron.start', start)), String(start)).toEqual([]);
+    for (const start of [0, 0.999, 2000.1, -1, '800', null, undefined]) expect(broken(both, put('boron.start', start)), String(start)).toEqual(['error boron.start']);
+    const items = slowItems() as Record<'xenon' | 'boron', Record<string, number>>;
+    for (const group of ['xenon', 'boron'] as const) {
+      for (const [key, value] of Object.entries(items[group]).filter(([name]) => name !== 'start')) {
+        for (const wrong of [value * 1.0001, 0, String(value), undefined]) expect(broken(both, put(`${group}.${key}`, wrong)), `${group}.${key}: ${String(wrong)}`).toEqual([`error ${group}.${key}`]);
+      }
+      expect(broken(both, put(`${group}.extra`, 1))).toEqual([`error ${group}.extra`]);
+      for (const value of [true, 'abc', 100, null, []]) expect(broken(both, put(group, value)), `${group}: ${JSON.stringify(value)}`).toEqual([`error ${group}`]);
     }
+  });
+
+  it('予定の操作に、目標の濃度を書ける。計算しない定義と、ほかの場所では断る', () => {
+    const at = 'schedule[0].set.boron';
+    for (const goal of [1, 790, 2000]) expect(broken(both, put(at, goal)), String(goal)).toEqual([]);
+    for (const goal of [0, 2001, '790', null]) expect(broken(both, put(at, goal)), String(goal)).toEqual([`error ${at}`]);
+    expect(broken(put(at, 790))).toEqual([`error ${at}`]);
+    expect(broken(both, put('schedule[0].set', { boron: 790, scram: true }))).toEqual(['error schedule[0].set']);
     expect(broken(put('core.boron', 100))).toEqual(['error core.boron']);
-    expect(broken(put('schedule[0].set.boron', 100))).toEqual(['error schedule[0].set.boron']);
-    // 書き誤りと一緒なら、両方を知らせる
-    expect(broken(put('xenon', true), put('core.doppler', 1))).toEqual(['unsupported xenon', 'error core.doppler']);
+    expect(plantOf(slowJson(800, put('schedule', [{ at: 10, set: { boron: 790, load: 90 } }]))).schedule).toEqual([{ tick: 2000, change: { boron: 790, load: 0.9 } }]);
   });
 });
 

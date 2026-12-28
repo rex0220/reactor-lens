@@ -40,7 +40,7 @@ describe('数の書き方と読み方（UI-10）', () => {
 describe('標準と違う値の書き方（UI-10）', () => {
   const { ja, en } = TEXTS;
   const settings: Settings = { doppler: 0, moderator: -10.5, decay: false, auto: false };
-  const controls: Controls = { rod: 0.175, load: 0.9, pump: false, pumpSpeed: 0.5, autoScram: false };
+  const controls: Controls = { rod: 0.175, load: 0.9, pump: false, pumpSpeed: 0.5, autoScram: false, boron: null };
   it('組み替えた値', () => {
     const list = (['doppler', 'moderator', 'decay', 'auto'] as const).map((key) => Object.values(differenceText({ kind: 'setting', key }, ja, settings, controls)));
     expect(list).toEqual([
@@ -52,14 +52,14 @@ describe('標準と違う値の書き方（UI-10）', () => {
     expect([settingText('decay', STANDARD, en), settingText('decay', settings, en), settingText('auto', STANDARD, en), settingText('auto', settings, en)]).toEqual([en.settings.decay.on, en.settings.decay.off, en.controls.on, en.controls.off]);
   });
   it('いまの操作の値', () => {
-    const list = (Object.keys(STANDARD_CONTROLS) as (keyof Controls)[]).map((key) => Object.values(differenceText({ kind: 'control', key }, ja, settings, controls)).join());
+    const list = (Object.keys(STANDARD_CONTROLS) as (keyof Controls)[]).filter((key) => key !== 'boron').map((key) => Object.values(differenceText({ kind: 'control', key }, ja, settings, controls)).join());
     expect(list.sort()).toEqual(['ポンプ,切,入', 'ポンプの回転,50%,100%', '制御棒,17.5%,20%', '自動スクラム,切,入', '負荷,90%,100%'].sort());
   });
 });
 
 describe('標準とわずかに違う値（1E-08）', () => {
-  const controls: Controls = { rod: 0.2, load: 1, pump: true, pumpSpeed: 1, autoScram: true };
-  const tell = (key: keyof Controls, value: number): readonly string[] => {
+  const controls: Controls = { rod: 0.2, load: 1, pump: true, pumpSpeed: 1, autoScram: true, boron: null };
+  const tell = (key: 'rod' | 'load' | 'pumpSpeed', value: number): readonly string[] => {
     const { value: now, standard } = differenceText({ kind: 'control', key }, TEXTS.ja, STANDARD, { ...controls, [key]: value });
     return [now, standard];
   };

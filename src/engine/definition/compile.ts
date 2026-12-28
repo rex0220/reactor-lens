@@ -1,8 +1,9 @@
 import { DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, TICKS_PER_SECOND } from '../constants';
+import { balancedXenon, type SlowState } from '../slow';
 import { firstTrip, initialState, rangeEnd } from '../state';
 import { resistanceFactor, type Thermal } from '../thermal';
-import { fromMicroseconds, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
-import type { ControlChange, PlantDefinition } from './types';
+import { fromHours, fromMicroseconds, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
+import type { BoronDefinition, ControlChange, PlantDefinition, XenonDefinition } from './types';
 
 /** 定格で釣り合っているときの値 */
 export interface Rated {
@@ -110,7 +111,34 @@ export interface Trips {
   readonly flow: number;
 }
 
-/** 操作の変更を、比に直したもの。書いてある項目だけを変える */
+/** ホウ素の濃度を変えるときに、入れ替わる水 */
+export interface Exchange {
+  /** 入れる水の濃度（ppm） */
+  readonly supply: number;
+  /** 1 刻みの後に残る、もとの水の割合 */
+  readonly keep: number;
+}
+
+/** 何時間もかけて変わる量（PHY-12〜PHY-14。設計書 6.4）。反応度は比、濃度は ppm、速さは 1/s */
+export interface Slow {
+  /** 定格で釣り合ったキセノンの効き目 */
+  readonly xenonWorth: number;
+  /** キセノンが自然に減る速さと、定格で中性子を吸って減る速さ */
+  readonly xenonDecay: number;
+  readonly burnup: number;
+  /** キセノンのもとのうち、ヨウ素からできる分の割合。残りは、核分裂から直接できる */
+  readonly iodineShare: number;
+  /** 1 刻みの後に残る、ヨウ素の割合 */
+  readonly iodineKeep: number;
+  /** 1 ppm あたり */
+  readonly boronWorth: number;
+  readonly dilution: Exchange;
+  readonly boration: Exchange;
+  /** 始めの量。反応度は、ここからの変化で表す。ヨウ素とキセノンは、始めの出力で釣り合った量（DEF-10） */
+  readonly start: SlowState;
+}
+
+/** 操作の変更を、比に直したもの。書いてある項目だけを変える。ホウ素の濃度は ppm のまま */
 export type Change = ControlChange;
 
 export interface Scheduled {
@@ -133,6 +161,8 @@ export interface Plant {
   readonly pressurizer: Pressurizer;
   readonly secondary: Secondary;
   readonly trips: Trips;
+  /** キセノンとホウ素。計算しない実験では `null`（DEF-09） */
+  readonly slow: Slow | null;
   /** 計算の範囲の端にする、燃料の温度（K） */
   readonly fuelLimit: number;
   /** 釣り合った初めの状態（DEF-04）。3 つの温度と流量は、`power` に合わせて求める */
@@ -188,13 +218,33 @@ function balance(power: number, rated: Rated, heat: Heat, { buoyancy }: Flow): T
   };
 }
 
+/** 半減期（時間）から、自然に減る速さ（1/s）を求める */
+const decayRate = (halfLife: number): number => Math.LN2 / fromHours(halfLife);
+
+function compileSlow(xenon: XenonDefinition, boron: BoronDefinition, startPower: number, tickSeconds: number): Slow {
+  const xenonDecay = decayRate(xenon.xenonHalfLife);
+  const burnup = xenon.burnup * xenonDecay;
+  const exchange = (percentPerHour: number, supply: number): Exchange => ({ supply, keep: Math.exp((-fromPercent(percentPerHour) / fromHours(1)) * tickSeconds) });
+  return {
+    xenonWorth: fromPcm(xenon.worth),
+    xenonDecay,
+    burnup,
+    iodineShare: xenon.iodineYield / (xenon.iodineYield + xenon.xenonYield),
+    iodineKeep: Math.exp(-decayRate(xenon.iodineHalfLife) * tickSeconds),
+    boronWorth: fromPcm(boron.worth),
+    dilution: exchange(boron.dilution, 0), // 真水
+    boration: exchange(boron.boration, boron.supply),
+    start: { iodine: startPower, xenon: balancedXenon({ xenonDecay, burnup }, startPower), boron: boron.start },
+  };
+}
+
 /**
  * 検査を通った定義を、SI 単位に直し、伝熱の係数を定格の釣り合いから、初めの状態を始めの出力の釣り合いから求める（DEF-04）。
  * `ticksPerSecond` は 10 の倍数。変えるのは、刻みの誤差を確かめるテストだけ（ENG-05）。
  */
 export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS_PER_SECOND): Plant {
   if (!Number.isInteger(ticksPerSecond / TENTHS) || ticksPerSecond <= 0) throw new RangeError('1 秒の刻みの数は、10 の倍数にしてください');
-  const { core, rods, primary, pressurizer, secondary, trips, start } = definition;
+  const { core, rods, primary, pressurizer, secondary, trips, xenon, boron, start } = definition;
   const power = core.power * MEGA;
   const fuel = toKelvin(core.fuelTemperature);
   const water = toKelvin((primary.inlet + primary.outlet) / 2);
@@ -256,6 +306,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
       dumpMax: secondary.dumpMax * MEGA,
     },
     trips: { power: fromPercent(trips.power), highPressure: trips.highPressure * MPA, lowPressure: trips.lowPressure * MPA, flow: fromPercent(trips.flow) },
+    slow: xenon && boron ? compileSlow(xenon, boron, startPower, tickSeconds) : null,
     fuelLimit: toKelvin(core.fuelLimit),
     start: { ...balance(startPower, rated, heat, flow), power: startPower, rod: fromPercent(start.rod), autoScram: start.autoScram },
     schedule: definition.schedule.map(({ at, set }) => ({ tick: Math.round(at * TENTHS) * (ticksPerSecond / TENTHS), change: compileChange(set) })),

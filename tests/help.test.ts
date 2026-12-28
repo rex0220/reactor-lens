@@ -383,7 +383,8 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('words', 2, 9), ['あと何 ℃'], []);
   },
   '計算していること': () => {
-    const { total: _, ...parts } = inspect(plantOf('steady-1'), playerOf('steady-1').record.state).reactivity;
+    // 案内の文は、v1.0.0 の実験の 3 つ。キセノンとホウ素の 2 つは、案内の文と一緒に足す（設計書 6.13 の 5）
+    const { total: _, xenon: __, boron: ___, ...parts } = inspect(plantOf('steady-1'), playerOf('steady-1').record.state).reactivity;
     expectWords(rowOf('about', 1, 0), [`${Object.keys(parts).length} つの足し算`], [`The sum of ${Object.keys(parts).length} parts`]);
     expectWords(rowOf('about', 1, 1), ['炉心を 1 点とみなし', `${DELAYED_GROUPS.length} つの群`], ['treated as 1 point', `in ${DELAYED_GROUPS.length} groups`]);
     expectWords(rowOf('about', 1, 2), [`${DECAY_GROUPS.length} つの群`], [`${DECAY_GROUPS.length} groups`]);

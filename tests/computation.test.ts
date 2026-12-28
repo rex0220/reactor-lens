@@ -69,7 +69,7 @@ describe('1 区間を、刻みの数で区切る（ENG-04・ENG-08、AD-23）', 
       for (const glance of glances) {
         if (glance.tick > now.tick) ({ state: now } = next(now));
         const { power, reactivity, fuel, water } = inspect(plant, now);
-        const wanted: Glance = { tick: now.tick, power, reactivity, fuel, water, rod: now.rod };
+        const wanted: Glance = { tick: now.tick, power, reactivity, fuel, water, rod: now.rod, slow: now.slow };
         if (JSON.stringify(glance) !== JSON.stringify(wanted)) expect(glance).toEqual(wanted);
         const seen = states.find(({ tick }) => tick === glance.tick);
         if (seen && glance.tick > state.tick && JSON.stringify(seen) !== JSON.stringify(now)) expect(seen).toEqual(now);
@@ -158,7 +158,7 @@ describe('履歴の計算を、少しずつ進める（ENG-08）', () => {
       const back = random();
       if (back < 0.3) expect(split.stepBack()).toBe(plain.stepBack());
       const isStep = random() < 0.6;
-      const length = SECTION_LENGTHS[Math.floor(random() * 4)] as SectionLength;
+      const length = SECTION_LENGTHS[Math.floor(random() * SECTION_LENGTHS.length)] as SectionLength;
       // 上限が 1 件だと、足した記録のできごとはすぐ消える。同じ区間を、上限の無い履歴で計算したものと比べる（1C-03）
       const [{ state }, isPast] = [plain.current, plain.current.position < plain.latest];
       const halt = isStep ? plain.step(length) : null;

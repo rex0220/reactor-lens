@@ -2,13 +2,14 @@
 import { DELAYED_GROUPS, PRESSURE_LIMIT, VOLUME_LIMIT } from './constants';
 import { withControls } from './controls';
 import { type Change, deepFreeze, type Plant } from './definition/compile';
-import { CONTROL_RANGES } from './definition/parse';
+import { BORON_RANGE, CONTROL_RANGES } from './definition/parse';
 import { inspect } from './inspect';
 import { totalReactivity } from './kinetics';
 import { steamVolume, waterVolume } from './pressurizer';
 import { type Added, controlRecord, sectionRecord } from './record';
 import { markAfter, SECTION_LENGTHS, startSection, type Watcher } from './section';
-import { boilingMargin, type Controls, currentReactivity, initialState, type RangeEnd, rangeEnd, type Scram, type ScramReason, type State } from './state';
+import type { SlowState } from './slow';
+import { boilingMargin, type Controls, currentReactivity, initialState, type RangeEnd, rangeEnd, rodsOut, type Scram, type ScramReason, type State } from './state';
 import { fromPcm, fromPercent, MPA } from './units';
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -32,10 +33,22 @@ const OVERSHOOT: Readonly<Record<RangeEnd, readonly [room: number, amount: (plan
   empty: [0.1, (plant, { water }) => VOLUME_LIMIT - waterVolume(plant, water)],
 };
 
-function readControls(value: unknown): Controls | null {
-  const { rod, pump, pumpSpeed, load, autoScram } = fieldsOf(value);
+/** ホウ素の濃度か。上下の端を含む */
+const isConcentration = (value: unknown): value is number => isWithin(value, BORON_RANGE.min, BORON_RANGE.max);
+
+function readControls({ slow }: Plant, value: unknown): Controls | null {
+  const { boron = null, ...others } = fieldsOf(value);
+  if (slow ? !isConcentration(boron) : boron !== null) return null;
+  const { rod, pump, pumpSpeed, load, autoScram } = others;
   const accepts = (name: keyof typeof CONTROL_RANGES, given: unknown): given is number => isWithin(given, fromPercent(CONTROL_RANGES[name].min), fromPercent(CONTROL_RANGES[name].max));
-  return accepts('rod', rod) && isSwitch(pump) && accepts('pumpSpeed', pumpSpeed) && accepts('load', load) && isSwitch(autoScram) ? { rod, pump, pumpSpeed, load, autoScram } : null;
+  return accepts('rod', rod) && isSwitch(pump) && accepts('pumpSpeed', pumpSpeed) && accepts('load', load) && isSwitch(autoScram) ? { rod, pump, pumpSpeed, load, autoScram, boron: boron as number | null } : null;
+}
+
+/** ヨウ素・キセノン・ホウ素の量。計算する実験に無いか、計算しない実験にあれば `undefined` */
+function readSlow({ slow }: Plant, value: unknown = null): SlowState | null | undefined {
+  if (!slow) return value === null ? null : undefined;
+  const { iodine, xenon, boron } = fieldsOf(value);
+  return isPositive(iodine, 10) && isPositive(xenon, 10) && isConcentration(boron) ? { iodine, xenon, boron } : undefined;
 }
 
 function readScram(value: unknown, tick: number): Scram | null | undefined {
@@ -64,9 +77,10 @@ export function restoreState(plant: Plant, value: unknown): State | null {
   if (!Number.isSafeInteger(tick) || !isWithin(tick, 0, LAST_TICK)) return null;
   const precursors = readGroups(given.precursors, DELAYED_GROUPS.length);
   const decay = readGroups(given.decay, plant.kinetics.decayGroups.length);
-  const controls = readControls(given.controls);
+  const controls = readControls(plant, given.controls);
+  const slow = readSlow(plant, given.slow);
   const scram = readScram(given.scram, tick);
-  if (!precursors || !decay || !controls || scram === undefined || !isPositive(neutron, 10)) return null;
+  if (!precursors || !decay || !controls || scram === undefined || slow === undefined || !isPositive(neutron, 10)) return null;
   const isTemperature = (kelvin: unknown): kelvin is number => isWithin(kelvin, 273.15, 3000);
   if (!isTemperature(fuel) || !isTemperature(water) || !isTemperature(steamSide) || !isPositive(flow, 2)) return null;
   if (!isWithin(pressure, MPA, 20 * MPA) || !isPositive(boilingPressure, pressure)) return null;
@@ -75,7 +89,7 @@ export function restoreState(plant: Plant, value: unknown): State | null {
   if (!isWithin(rod, 0, 1) || !isWithin(load, 0, fromPercent(CONTROL_RANGES.load.max))) return null;
 
   const applied = plant.schedule.filter((due) => due.tick < tick).length;
-  const state: State = deepFreeze({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, applied, controls });
+  const state: State = deepFreeze({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, applied, controls });
   if (Object.values(OVERSHOOT).some(([room, amount]) => !(amount(plant, state) <= room))) return null;
   if (!isFiniteAll(inspect(plant, state))) return null;
   return startSection(plant, state, 600).next(1)?.kind === 'cannot-compute' ? null : state;
@@ -92,6 +106,8 @@ interface Tolerance {
 const EXACT: Tolerance = { temperature: 0, share: 0, relative: 0, scram: 0 };
 /** `Math.exp` などの最後の桁は、ブラウザーで違うことがある */
 const RECOMPUTED: Tolerance = { temperature: 1e-8, share: 1e-9, relative: 1e-9, scram: 1e-3 };
+
+const amountsIn = ({ slow }: State): readonly number[] => (slow ? [slow.iodine, slow.xenon, slow.boron] : []);
 
 function matches(a: State, b: State, { temperature, share, relative, scram }: Tolerance): boolean {
   const near = (x: number, y: number, room: number): boolean => Math.abs(x - y) <= room;
@@ -114,7 +130,8 @@ function matches(a: State, b: State, { temperature, share, relative, scram }: To
     similar(a.pressure, b.pressure) &&
     similar(a.boilingPressure, b.boilingPressure) &&
     similarAll(a.precursors, b.precursors) &&
-    similarAll(a.decay, b.decay)
+    similarAll(a.decay, b.decay) &&
+    similarAll(amountsIn(a), amountsIn(b))
   );
 }
 
@@ -128,6 +145,16 @@ function changeBetween(before: State, state: State): Change {
 }
 
 /**
+ * できごとがもう起きたかを決める値の、境のどちら側にいるか（AD-37）。
+ * 値の差は小さくても、境をまたいでいれば、次の刻みで、同じできごとがもう一度起きるか、範囲の端の先まで計算できてしまう。
+ */
+const sidesOf = (plant: Plant, state: State): readonly unknown[] => [
+  rangeEnd(plant, state),
+  Math.sign(state.rod - state.controls.rod), // 棒が着いたか
+  ...(state.slow && state.controls.boron !== null ? [Math.sign(state.slow.boron - state.controls.boron), rodsOut(plant, currentReactivity(plant, state)) >= 0] : []),
+];
+
+/**
  * 2 つの状態が、製品の 1 件の記録としてつながるなら、その記録を返す。つながらなければ `null`。
  * 同じ操作か 1 区間として計算し直して比べる。記録には、渡された `state` と、計算し直したできごとと収支を入れる。
  */
@@ -139,9 +166,11 @@ export function connect(plant: Plant, before: State, state: State, watcher?: Wat
   // 途中で終わる区間は、どの長さでも同じ所で終わる（ENG-04）。だから、届くいちばん短い長さを、1 回だけ試す
   const length = state.tick > before.tick ? SECTION_LENGTHS.find((seconds) => markAfter(plant, before.tick, seconds) >= state.tick) : undefined;
   if (length === undefined) return null;
-  const made = startSection(plant, before, length, watcher).next();
+  // `state` の時刻で終わらない区間は、つながらない。そこまでで止め、長い目盛りの終わりまでは計算しない
+  const made = startSection(plant, before, length, watcher).next(state.tick - before.tick);
   if (made?.kind !== 'advanced') return null;
-  // もう起きたスクラムの時刻は、計算し直さずに引き継ぐ値なので、差を許さない。範囲の端は、小さな差でもまたぐことがある（付録 B.6）
+  // もう起きたスクラムの時刻は、計算し直さずに引き継ぐ値なので、差を許さない
   const tolerance = before.scram ? { ...RECOMPUTED, scram: 0 } : RECOMPUTED;
-  return matches(made.state, state, tolerance) && rangeEnd(plant, made.state) === rangeEnd(plant, state) ? { ...sectionRecord(made), state } : null;
+  const sides = sidesOf(plant, state);
+  return matches(made.state, state, tolerance) && sidesOf(plant, made.state).every((side, i) => side === sides[i]) ? { ...sectionRecord(made), state } : null;
 }
