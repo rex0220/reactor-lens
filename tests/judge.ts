@@ -2,6 +2,7 @@ import { expect } from 'vitest';
 import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
 import type { Leg, Story } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
+import { isLedByFission, judgeSlow, type SlowCounts, slowCounts } from './judge-slow';
 
 // 解説に書いたことを、すべての刻みの値と、別に比べる（UI-05・GEN-04。設計書 5.9、AD-28）。
 
@@ -13,8 +14,13 @@ const pcm = (reactivity: number): number => digit(reactivity * 1e5);
 /** 途中で終わらなければ、どの記録の区間よりも先まで行く長さ */
 const LONGEST = Math.max(...SECTION_LENGTHS) as SectionLength;
 
-/** 続いた記録の間の、すべての刻みの数値と、0.1 秒ごとの状態を計算し直す */
-export function trace(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[]): { readonly glances: readonly Glance[]; readonly states: readonly State[] } {
+/** 続いた記録の間の、すべての刻みの数値と、0.1 秒ごとの状態 */
+export interface Traced {
+  readonly glances: readonly Glance[];
+  readonly states: readonly State[];
+}
+/** 計算し直す */
+export function trace(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[]): Traced {
   const glances: Glance[] = [];
   const states: State[] = [];
   let from = before.state;
@@ -38,11 +44,12 @@ export interface Counts {
   sections: number;
   calm: number;
   readonly reasons: Record<Leg['reason'], number>;
+  readonly slow: SlowCounts;
 }
-export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 } });
+export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 }, slow: slowCounts() });
 
 /** 区間の解説を調べる。合わなければ例外。落ち着いていると書いたかと、0.1 秒ごとの状態を返す */
-export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts): { readonly isCalm: boolean; readonly states: readonly State[] } {
+export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts, { glances, states }: Traced = trace(plant, before, records)): { readonly isCalm: boolean; readonly states: readonly State[] } {
   const { state } = records.at(-1) as HistoryRecord;
   const { headline, topics } = story;
   const where = `${before.state.tick} → ${state.tick}: ${JSON.stringify(topics.map(({ kind }) => kind))}`;
@@ -52,7 +59,6 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
   sum.sections += 1;
   claim(headline.kind === 'section' && headline.from === before.state.tick && headline.to === state.tick, '見出し');
   claim(topics.length >= 1 && topics.length <= 3, '段落の数');
-  const { glances, states } = trace(plant, before, records);
   const percent = ({ power }: Glance): number => digit((power / plant.rated.power) * 100);
   const powers = glances.map(percent);
   const [first, last] = [glances[0] as Glance, glances.at(-1) as Glance];
@@ -74,6 +80,7 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
       claim(half === (extreme === null ? null : i === 0 ? 'before' : 'after'), 'そこまでと、その後');
       const inside = extreme === null ? glances : glances.filter(({ tick }) => (half === 'before' ? tick <= extreme.tick : tick >= extreme.tick));
       judgeLeg(leg, inside, percent, claim);
+      if (state.scram !== null && !['same', 'facts'].includes(leg.reason)) claim(isLedByFission(plant, inside[0] as Glance, inside.at(-1) as Glance), '止まった後の、熱出力の動きのわけ');
     });
   }
 
@@ -95,15 +102,16 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
       claim(topic.isFaint === (large.length === 0) && (topic.isFaint || topic.destinations.map(({ place }) => place).sort().join() === large.sort().join()), '熱の行き先の選び方');
     }
   }
+  if (plant.slow !== null) judgeSlow(plant, records, story, glances, outside.peak > 0 || outside.trough > 0 ? 2 : 1, claim, sum.slow);
   const isCalm = topics.some(({ kind }) => kind === 'calm');
   if (isCalm) sum.calm += 1;
   return { isCalm, states };
 }
 
-/** 日本語の、数えているのではない数字 */
-const NAMES = /[12] (?=次系|次側|区間|点)/g;
+/** 日本語の、数えているのではない数字。「1 時間に」は、時刻の「1 時間 0 分」と分ける */
+const NAMES = /[12] (?=次系|次側|区間|点|時間に)/g;
 /** 文の中の数字を、並べ替えて返す。符号も含める */
-const numbersIn = (written: string): string[] => (written.replace(NAMES, '').match(/[+−±]?\d[\d,]*(?:\.\d+)?/g) ?? []).sort();
+const numbersIn = (written: string): string[] => (written.replace(NAMES, '').match(/[+−±]?\d(?:[\d,]*\d)?(?:\.\d+)?/g) ?? []).sort();
 /** 2 つの言語の文を調べる（UI-05・GEN-04）。抜けた値や、違う数字があれば例外 */
 export function readable(story: Story): void {
   const [ja, en] = [tellStory(story, TEXTS.ja), tellStory(story, TEXTS.en)];
@@ -133,10 +141,11 @@ function judgeLeg({ reason, move, power, reactivity, mover }: Leg, inside: reado
   if (reason === 'through') claim(start < 0 && end >= 0, '反応度が符号を越えた');
   if (reason === 'same') claim(move === 0, '熱出力は同じ');
   const way = Math.sign(rho.at(-1)! - rho[0]!);
-  if (mover === null) return claim(way === 0 || (['rods', 'doppler', 'moderator'] as const).every((part) => Math.sign(pcm(b.reactivity[part] - a.reactivity[part])) !== way), '反応度を動かしたものを書いていない');
-  const change = (part: 'rods' | 'doppler' | 'moderator'): number => b.reactivity[part] - a.reactivity[part];
+  const parts = ['rods', 'doppler', 'moderator', 'xenon', 'boron'] as const;
+  if (mover === null) return claim(way === 0 || parts.every((part) => Math.sign(pcm(b.reactivity[part] - a.reactivity[part])) !== way), '反応度を動かしたものを書いていない');
+  const change = (part: (typeof parts)[number]): number => b.reactivity[part] - a.reactivity[part];
   claim(way !== 0 && Math.sign(mover.change) === way && mover.change === change(mover.part), '反応度を動かしたものの向き');
-  claim((['rods', 'doppler', 'moderator'] as const).every((part) => change(part) * way <= mover.change * way), 'いちばん動かしたもの');
-  const causes = { rods: [a.rod, b.rod], doppler: [a.fuel, b.fuel], moderator: [a.water, b.water] } as const;
+  claim(parts.every((part) => change(part) * way <= mover.change * way), 'いちばん動かしたもの');
+  const causes = { rods: [a.rod, b.rod], doppler: [a.fuel, b.fuel], moderator: [a.water, b.water], xenon: [a.slow?.xenon, b.slow?.xenon], boron: [a.slow?.boron, b.slow?.boron] } as const;
   expect([mover.from, mover.to]).toEqual(causes[mover.part]);
 }

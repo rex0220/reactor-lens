@@ -45,6 +45,8 @@ export interface Glance {
   readonly tick: number;
   /** 熱出力（W） */
   readonly power: number;
+  /** 核分裂の出力。定格を 1 とする */
+  readonly neutron: number;
   readonly reactivity: ReactivityParts & { readonly total: number };
   /** 反応度の内訳のわけになる値。燃料と 1 次系の温度（K）、制御棒の位置、キセノンの量とホウ素の濃度 */
   readonly fuel: number;
@@ -64,7 +66,7 @@ export interface Watcher {
 const glanceAt = (plant: Plant, state: State): Glance => {
   const parts = currentReactivity(plant, state);
   const { tick, neutron, decay, fuel, water, rod, slow } = state;
-  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod, slow };
+  return { tick, power: plant.rated.power * thermalPower(plant.kinetics, neutron, decay), neutron, reactivity: { ...parts, total: totalReactivity(parts) }, fuel, water, rod, slow };
 };
 
 /** 途中で区切れる、1 区間の計算（ENG-08、AD-23） */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type ControlChange, initialState, inspect, type PlantEvent, type RangeEnd, type Readings, type ScramReason, type State } from '../src/engine';
-import type { Destination, Drive, Happened, Headline, Leg, Mover, Pending, Reason, Story, Topic } from '../src/explain';
+import { type ControlChange, initialState, inspect, type PlantEvent, type RangeEnd, type Readings, type ScramReason, type State, type XenonRates } from '../src/engine';
+import type { Destination, Drive, Happened, Headline, Leg, Mover, Pending, Reason, Story, Topic, XenonPart } from '../src/explain';
 import { SAMPLES } from '../src/samples';
 import { tellStory, type Text, TEXTS } from '../src/text';
 import { plantOf } from './helpers';
@@ -29,6 +29,49 @@ const cooling = (drive: Drive, flow: number, destinations: readonly Destination[
 const reactivity: Readings['reactivity'] = { ...readings.reactivity, total: 0, rods: 120.04e-5, doppler: -20e-5, moderator: -100e-5 };
 const degrees = (celsius: number): number => celsius + 273.15;
 
+/** キセノンとホウ素の話題（6.9） */
+const flows = (fromIodine: number, fromFission: number, absorbed: number, decayed: number): XenonRates => ({ fromIodine, fromFission, absorbed, decayed });
+const pace = (part: XenonPart, pcm: number, rate: number): Topic => ({ kind: 'xenon-pace', pace: pcm * 1e-5, main: { part, rate } });
+const crossed = (isEnough: boolean, value: number): Topic => ({ kind: 'rods-out', reactivity: value * 1e-5, crossing: { kind: 'rods-out', tick: 12_000, isEnough } });
+const rodsOut = (value: number): Topic => ({ kind: 'rods-out', reactivity: value * 1e-5, crossing: null });
+const back = (isLasting: boolean, fission: number, from: number | null, to: number, raised: readonly [Mover['part'], number][] = [['boron', 5206.84], ['doppler', 740]]): Topic => ({
+  kind: 'back',
+  isLasting,
+  fission: fission * 1e6,
+  from: from === null ? null : from * 1e-5,
+  to: to * 1e-5,
+  raised: raised.map(([part, value]) => ({ part, reactivity: value * 1e-5 })),
+});
+const offset = (xenon: number, doppler: number, moderator: number, power: readonly [number, number], water: readonly [number, number]): Topic => ({
+  kind: 'offset',
+  xenon: xenon * 1e-5,
+  causes: ([['doppler', doppler], ['moderator', moderator]] as const).filter(([, change]) => change !== 0).map(([part, change]) => ({ part, change: change * 1e-5 })),
+  power,
+  water: [degrees(water[0]), degrees(water[1])],
+});
+const XENON: readonly (readonly [Topic, string])[] = [
+  [{ kind: 'xenon', from: 1.0384, to: 1.2113, change: -492.9e-5, flows: flows(0.2446, 0, 0.0001, 0.0716), turn: null }, 'キセノンの量（定格の釣り合いを 1 とする）は 1.038 から 1.211 に増えて、反応度を 492.9 pcm 減らしました。内訳は、ヨウ素から +0.245、核分裂から直接 ±0.000、中性子を吸って ±0.000、自然に壊れて −0.072 です。'],
+  [{ kind: 'xenon', from: 1.0001, to: 0.99772, change: 6.9e-5, flows: flows(0.0467, 0.0021, 0.0398, 0.0114), turn: -2.25e-5 }, 'キセノンの量（定格の釣り合いを 1 とする）は 1.0001 から 0.9977 に減って、反応度を 6.9 pcm 増やしました。内訳は、ヨウ素から +0.0467、核分裂から直接 +0.0021、中性子を吸って −0.0398、自然に壊れて −0.0114 です。いまは逆に、1 時間に 2.3 pcm の速さで、反応度を減らしています。'],
+  [{ kind: 'xenon', from: 1, to: 1.0031, change: -8.8e-5, flows: flows(0.0042, 0, 0.0001, 0.001), turn: 3e-5 }, 'キセノンの量（定格の釣り合いを 1 とする）は 1.0000 から 1.0031 に増えて、反応度を 8.8 pcm 減らしました。内訳は、ヨウ素から +0.0042、核分裂から直接 ±0.0000、中性子を吸って −0.0001、自然に壊れて −0.0010 です。いまは逆に、1 時間に 3.0 pcm の速さで、反応度を増やしています。'],
+  [pace('fromIodine', -336.9, 0.232), 'キセノンは、いま、1 時間に 336.9 pcm の速さで、反応度を減らしています。増える分が、減る分を上回っています。いちばん大きいのは、ヨウ素から増える分（量で、1 時間に +0.232）です。キセノンは、まだ、ゆっくり動き続けます。'],
+  [pace('fromFission', -2, 0.016), 'キセノンは、いま、1 時間に 2.0 pcm の速さで、反応度を減らしています。増える分が、減る分を上回っています。いちばん大きいのは、核分裂から直接増える分（量で、1 時間に +0.016）です。キセノンは、まだ、ゆっくり動き続けます。'],
+  [pace('absorbed', 2.9, 0.235), 'キセノンは、いま、1 時間に 2.9 pcm の速さで、反応度を増やしています。減る分が、増える分を上回っています。いちばん大きいのは、中性子を吸って減る分（量で、1 時間に −0.235）です。キセノンは、まだ、ゆっくり動き続けます。'],
+  [pace('decayed', 302.6, 0.119), 'キセノンは、いま、1 時間に 302.6 pcm の速さで、反応度を増やしています。減る分が、増える分を上回っています。いちばん大きいのは、自然に壊れて減る分（量で、1 時間に −0.119）です。キセノンは、まだ、ゆっくり動き続けます。'],
+  [offset(-33.1, 3.6, 29.52, [0.9, 0.90004], [309.4, 307.9]), 'キセノンが反応度を 33.1 pcm 減らし、1 次系の水と燃料が冷えて 33.1 pcm 増やしました。合わせると、ほぼ 0 です。熱出力は 90.0% のままで、1 次系の水は 309.4 ℃ から 307.9 ℃ になりました。'],
+  [offset(12, -1.5, -10.5, [0.9, 0.9], [307, 307.5]), 'キセノンが反応度を 12.0 pcm 増やし、1 次系の水と燃料が温まって 12.0 pcm 減らしました。合わせると、ほぼ 0 です。熱出力は 90.0% のままで、1 次系の水は 307.0 ℃ から 307.5 ℃ になりました。'],
+  [offset(-1.1, 1.1, 0, [0.89949, 0.9004], [309.01, 309.02]), 'キセノンが反応度を 1.1 pcm 減らし、燃料が冷えて 1.1 pcm 増やしました。合わせると、ほぼ 0 です。熱出力は 89.9%〜90.0% の間で、1 次系の水は 309.0 ℃ から、ほとんど動いていません。'],
+  [offset(5, 1.2, -6.2, [0.9, 0.9], [307, 307.3]), 'キセノンが反応度を 5.0 pcm 増やし、燃料が冷えて 1.2 pcm 増やし、1 次系の水が温まって 6.2 pcm 減らしました。合わせると、ほぼ 0 です。熱出力は 90.0% のままで、1 次系の水は 307.0 ℃ から 307.3 ℃ になりました。'],
+  [crossed(false, -0.0004), '1 分 0 秒に、棒を全部抜いたときの反応度が 0 を下回り、全部抜いても、臨界に届かなくなりました。いまは ±0.0 pcm です。'],
+  [crossed(true, 41.4), '1 分 0 秒に、棒を全部抜いたときの反応度が 0 以上になり、全部抜けば、臨界に届くようになりました。いまは +41.4 pcm です。'],
+  [rodsOut(1264.7), '棒を全部抜いたときの反応度は +1,264.7 pcm です。0 以上なので、全部抜けば、臨界に届きます。'],
+  [rodsOut(-55.3), '棒を全部抜いたときの反応度は −55.3 pcm です。負なので、全部抜いても、臨界に届きません。'],
+  [rodsOut(0.02), '棒を全部抜いたときの反応度は ±0.0 pcm です。臨界に届くかどうかの、ちょうど境です。'],
+  [back(true, 447.3, -53.5, 3.8), '制御棒は入ったままなのに、核分裂が続いています。核分裂の熱は 447 MW、反応度は −53.5 → +3.8 pcm です。始めから反応度を増やしたのは、主に、ホウ素（+5,206.8 pcm）とドップラー（+740.0 pcm）です。'],
+  [back(true, 447.3, null, 3.8), '制御棒は入ったままなのに、核分裂が続いています。核分裂の熱は 447 MW、反応度は +3.8 pcm です。始めから反応度を増やしたのは、主に、ホウ素（+5,206.8 pcm）とドップラー（+740.0 pcm）です。'],
+  [back(false, 0.02, -2.1, 3.4, [['boron', 5000]]), '制御棒は入ったままなのに、反応度が 0 を超えました（−2.1 → +3.4 pcm）。核分裂の熱は、まだ、ごくわずか（0.1 MW 未満）です。始めから反応度を増やしたのは、主に、ホウ素（+5,000.0 pcm）です。'],
+  [back(false, 0.44, 3.4, 4.1, []), '制御棒は入ったままなのに、反応度が正（+4.1 pcm）になっています。核分裂の熱は 0.4 MW です。'],
+];
+
 /** すべての話題を、書き方の分かれ目ごとに並べたもの。右は、日本語の文 */
 const TOPICS: readonly (readonly [Topic, string])[] = [
   ...(
@@ -55,6 +98,7 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [{ kind: 'relief', opened: 1, closed: 2, isOpen: false }, '逃がし弁が 1 回開きました。圧力が 16.20 MPa に届くと開き、16.06 MPa まで下がると閉じます。いまは閉じています。'],
   [{ kind: 'changed', changes: [byHand(2000, { rod: 0.17 }), happened({ kind: 'scheduled', tick: 2500, change: { load: 0.9, rod: 0.1 }, skipped: ['rod'] })], isIdle: true }, '10 秒に操作: 制御棒 20% → 17%、12.5 秒に予定の操作: 制御棒 10%、負荷 100% → 90%（スクラムの後なので、制御棒は入れていません）。スクラムの後はタービンが止まっているので、負荷は効きません。'],
   [{ kind: 'pending', what: ['rods'] }, '時間は進んでいないので、棒の位置と反応度は、まだ変わっていません。'],
+  [{ kind: 'pending', what: ['boron'] }, '時間は進んでいないので、ホウ素の濃度と反応度は、まだ変わっていません。'],
   [{ kind: 'pending', what: ['load', 'flow'] }, '時間は進んでいないので、タービンの負荷と、1 次系の流量は、まだ変わっていません。'],
   [{ kind: 'auto-scram', isOn: true }, '条件を超えたら、自動でスクラムします。'],
   [{ kind: 'auto-scram', isOn: false }, '条件を超えても、自動ではスクラムしません。'],
@@ -72,6 +116,10 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [alone(legOf('still', 1, [0.9, 0.91], [-20e-5, -3e-5], mover('doppler', 9e-5, degrees(650), degrees(640)))), '反応度はまだ負ですが、−20.0 から −3.0 pcm に増えたので、熱出力は 90.0% から 91.0% に上がりました。反応度を増やしたのは、主にドップラー（+9.0 pcm）です。燃料が 650.0 ℃ から 640.0 ℃ に冷えました。'],
   [alone(legOf('through', 1, [0.9, 0.95], [-5e-5, 5e-5], mover('moderator', 9e-5, degrees(310), degrees(308)))), '反応度が −5.0 から +5.0 pcm に増えたので、熱出力は 90.0% から 95.0% に上がりました。反応度を増やしたのは、主に減速材（+9.0 pcm）です。1 次系の水が 310.0 ℃ から 308.0 ℃ に冷えました。'],
   [alone(legOf('through', -1, [0.95, 0.9], [5e-5, -5e-5], mover('moderator', -9e-5, degrees(308), degrees(310)))), '反応度が +5.0 から −5.0 pcm に減ったので、熱出力は 95.0% から 90.0% に下がりました。反応度を減らしたのは、主に減速材（−9.0 pcm）です。1 次系の水が 308.0 ℃ から 310.0 ℃ に温まりました。'],
+  [alone(legOf('sign', 1, [1, 1.006], [0, 0.6e-5], mover('boron', 10.7e-5, 800, 798.66))), '反応度が正（±0.0 → +0.6 pcm）なので、熱出力は 100.0% から 100.6% に上がりました。反応度を増やしたのは、主にホウ素（+10.7 pcm）です。ホウ素が 800 ppm から 798.7 ppm に薄くなりました。'],
+  [alone(legOf('sign', -1, [1, 0.99], [0, -2e-5], mover('boron', -20e-5, 800, 802.5))), '反応度が負（±0.0 → −2.0 pcm）なので、熱出力は 100.0% から 99.0% に下がりました。反応度を減らしたのは、主にホウ素（−20.0 pcm）です。ホウ素が 800 ppm から 802.5 ppm に濃くなりました。'],
+  [alone(legOf('through', 1, [0.006, 0.162], [-53.5e-5, 3.8e-5], mover('xenon', 181.5e-5, 1.627, 1.5633))), '反応度が −53.5 から +3.8 pcm に増えたので、熱出力は 0.6% から 16.2% に上がりました。反応度を増やしたのは、主にキセノン（+181.5 pcm）です。キセノンの量が 1.627 から 1.563 に減りました。'],
+  [alone(legOf('sign', -1, [0.9, 0.89], [0, -1e-5], mover('xenon', -10e-5, 1.0001, 1.0036))), '反応度が負（±0.0 → −1.0 pcm）なので、熱出力は 90.0% から 89.0% に下がりました。反応度を減らしたのは、主にキセノン（−10.0 pcm）です。キセノンの量が 1.0001 から 1.0036 に増えました。'],
   [alone(legOf('same', 0, [1, 1.0001], [0, -0.3e-5])), '熱出力は 100.0% のままです。反応度は ±0.0 → −0.3 pcm です。'],
   [alone(legOf('facts', 1, [1, 1.02], [3e-5, 3e-5])), '熱出力は、初めが 100.0%、終わりが 102.0% です。反応度は +3.0 pcm です。'],
   [{ kind: 'power', leg: RISE, extreme: { kind: 'peak', tick: 3140, power: 1.0467 }, half: 'before' }, '途中（15.7 秒）で、熱出力は最大の 104.7% になりました。そこまでは、反応度が正（±0.0 → +64.4 pcm）なので、熱出力は 100.0% から 104.7% に上がりました。反応度を増やしたのは、主に制御棒（+120.0 pcm）です。制御棒が 20.0% から 17.0% に動きました。'],
@@ -82,6 +130,8 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [{ kind: 'since', differences: [{ key: 'fuel', from: degrees(650), to: degrees(655) }, { key: 'water', from: degrees(308), to: degrees(313.2) }], power: 1, reactivity, lesson: 'rods' }, '制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ 100.0% です。変わったのは温度です。始めと比べて、燃料は 650.0 ℃ から 655.0 ℃、1 次系の水は 308.0 ℃ から 313.2 ℃ に変わりました。反応度は、制御棒 +120.0、ドップラー −20.0、減速材 −100.0 pcm が打ち消し合っています。'],
   [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'load' }, '制御棒の位置は始めと同じですが、熱出力は、負荷に見合う大きさに変わりました。始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
   [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: null }, '始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
+  [{ kind: 'since', differences: [{ key: 'water', from: degrees(308), to: degrees(311.6) }], power: 1, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'boron' }, 'ホウ素の濃度を変えましたが、制御棒を動かしたときと同じく、負荷が同じなので、熱出力は始めと同じ 100.0% です。変わったのは温度です。始めと比べて、1 次系の水は 308.0 ℃ から 311.6 ℃ に変わりました。'],
+  ...XENON,
   [{ kind: 'unsettled', place: 'steamSide', rate: 18.23e6 }, 'まだ落ち着いていません。2 次側に、毎秒 18.2 MJ の熱がたまっています。'],
   [{ kind: 'unsettled', place: 'fuel', rate: -0.6e6 }, 'まだ落ち着いていません。燃料にたまっていた熱が、毎秒 0.6 MJ ずつ減っています。'],
   [{ kind: 'unsettled', place: 'water', rate: 1e6 }, 'まだ落ち着いていません。1 次系の水に、毎秒 1.0 MJ の熱がたまっています。'],
@@ -96,6 +146,7 @@ const HEADLINES: readonly (readonly [Headline, ja: string, en: string])[] = [
   [{ kind: 'oldest', tick: 2000 }, '残っている、いちばん古い記録（10 秒）', 'Oldest record kept (10 s)'],
   [{ kind: 'control', tick: 2000 }, '10 秒で操作', 'Operation at 10 s'],
   [section, '10 秒 → 1 分 10 秒', '10 s → 1 min 10 s'],
+  [{ ...section, major: { kind: 'rods-out', tick: 3000, isEnough: false } }, '棒を全部抜いても、臨界に届かなくなった（10 秒 → 1 分 10 秒）', 'Even with all the rods out, the reactor can no longer become critical (10 s → 1 min 10 s)'],
   [{ ...section, major: { kind: 'relief-open', tick: 3000 } }, '逃がし弁が開いた（10 秒 → 1 分 10 秒）', 'The relief valve opened (10 s → 1 min 10 s)'],
 ];
 
@@ -118,6 +169,14 @@ describe('解説の文（UI-05、設計書 5.9）', () => {
       expect([tellStory(story, TEXTS.ja).headline, tellStory(story, TEXTS.en).headline]).toEqual([ja, en]);
       readable(story);
     }
+  });
+
+  it('キセノンとホウ素を計算する原子炉では、始めとの違いの内訳に、動いたものだけを書く（6.9）', () => {
+    const slow = plantOf(SAMPLES['xenon-day-1']);
+    const parts = { ...readings.reactivity, total: 0, rods: 0, doppler: 85.9e-5, moderator: 1.8e-5, xenon: -87.7e-5, boron: 0 };
+    const story: Story = { ...storyOf([{ kind: 'since', differences: [{ key: 'fuel', from: degrees(650), to: degrees(615.6) }], power: 0.9, reactivity: parts, lesson: null }]), plant: slow };
+    expect(tellStory(story, TEXTS.ja).topics).toEqual(['始めと比べて、燃料は 650.0 ℃ から 615.6 ℃ に変わりました。反応度は、ドップラー +85.9、減速材 +1.8、キセノン −87.7 pcm が打ち消し合っています。']);
+    readable(story);
   });
 
   it('操作だけの記録では、時刻を見出しにだけ書く', () => {

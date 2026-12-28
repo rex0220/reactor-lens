@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Glance, initialState } from '../src/engine';
+import { type Glance, initialState, inspect, type Readings } from '../src/engine';
 import { type Digest, joinDigests } from '../src/explain';
 import { type Band, createDigester, isCalm, written } from '../src/explain/digest';
 import { courseOf, type Part, type Reason } from '../src/explain/leg';
@@ -14,7 +14,7 @@ const start = initialState(plant);
 /** 熱出力（定格の %）と、反応度の 3 つの内訳（pcm）から作る、1 刻みの値 */
 function glance(tick: number, percent: number, [rods, doppler, moderator]: readonly [number, number, number]): Glance {
   const parts = { rods: rods * 1e-5, doppler: doppler * 1e-5, moderator: moderator * 1e-5, xenon: 0, boron: 0 };
-  return { tick, power: (percent / 100) * plant.rated.power, reactivity: { ...parts, total: parts.rods + parts.doppler + parts.moderator }, fuel: 900 + tick, water: 580 + tick, rod: tick / 1000, slow: null };
+  return { tick, power: (percent / 100) * plant.rated.power, neutron: percent / 100, reactivity: { ...parts, total: parts.rods + parts.doppler + parts.moderator }, fuel: 900 + tick, water: 580 + tick, rod: tick / 1000, slow: null };
 }
 function digestOf(list: readonly Glance[]): Digest {
   const digester = createDigester(plant, start, null);
@@ -26,7 +26,7 @@ const bandOf = (list: readonly Glance[]): Band => {
   return { low: Math.min(...powers), high: Math.max(...powers), lowReactivity: Math.min(...totals), highReactivity: Math.max(...totals) };
 };
 /** すべてを並べて数え上げた答え。同じ高さなら、早いほう */
-function counted(list: readonly Glance[]): Omit<Digest, 'calm'> {
+function counted(list: readonly Glance[]): Omit<Digest, 'calm' | 'flows'> {
   const powers = list.map(({ power }) => power);
   const turnAt = (index: number) => ({ at: list[index] as Glance, before: bandOf(list.slice(0, index + 1)), after: bandOf(list.slice(index)) });
   return { first: list[0] as Glance, last: list.at(-1) as Glance, all: bandOf(list), top: turnAt(powers.indexOf(Math.max(...powers))), bottom: turnAt(powers.indexOf(Math.min(...powers))) };
@@ -55,11 +55,32 @@ describe('区間の要約（AD-28・AD-29）', () => {
       // 同じ値が何度も出るように、少ない種類から選ぶ
       const list = Array.from({ length: 2 + Math.floor(random() * 12) }, (_, tick) => glance(tick, 97 + Math.floor(random() * 6), [Math.floor(random() * 9) - 4, 0, 0]));
       const whole = digestOf(list);
-      expect(whole).toEqual({ ...counted(list), calm: null });
+      expect(whole).toEqual({ ...counted(list), calm: null, flows: null });
       const cut = 1 + Math.floor(random() * (list.length - 1));
       // 後の区間は、前の区間の終わりから始まる
       expect(joinDigests(digestOf(list.slice(0, cut)), digestOf(list.slice(cut - 1)))).toEqual(whole);
     }
+  });
+
+  it('キセノンの 4 つの内訳の和は、台形で足す。つなげると、足した値になる（6.9）', () => {
+    const slow = plantOf(SAMPLES['xenon-day-1']);
+    const from = initialState(slow);
+    const readings = inspect(slow, from);
+    const rates = (scale: number): Readings => ({ ...readings, slow: { ...readings.slow!, rates: { fromIodine: 4 * scale, fromFission: 3 * scale, absorbed: 2 * scale, decayed: scale } } });
+    const digestFor = (marks: readonly (readonly [tick: number, scale: number])[]): Digest => {
+      const digester = createDigester(slow, from, null);
+      digester.tick(glance(0, 100, [0, 0, 0]));
+      for (const [tick, scale] of marks) digester.mark(tick, rates(scale));
+      return digester.end() as Digest;
+    };
+    const flowsOf = (seconds: number) => ({ fromIodine: 4 * seconds, fromFission: 3 * seconds, absorbed: 2 * seconds, decayed: seconds });
+    expect(digestFor([[0, 1]]).flows).toEqual(flowsOf(0));
+    // 0〜20 刻みは 0.1 秒で 1 から 3、20〜30 刻みは 0.05 秒で 3 から 1
+    const [a, b] = [digestFor([[0, 1], [20, 3]]), digestFor([[20, 3], [30, 1]])];
+    for (const [digest, seconds] of [[a, 0.2], [b, 0.1], [joinDigests(a, b), 0.3], [digestFor([[0, 1], [20, 3], [30, 1]]), 0.3]] as const) {
+      for (const [part, value] of Object.entries(flowsOf(seconds))) expect(digest.flows?.[part as 'decayed']).toBeCloseTo(value, 12);
+    }
+    expect(joinDigests({ ...a, flows: null }, b).flows).toBeNull();
   });
 
   it('落ち着き始めた時刻は、つなげると、後の区間のものになる', () => {
@@ -125,7 +146,7 @@ describe('熱出力の動きの分け方と、わけ（AD-28）', () => {
     const [from, to] = [glance(100, 100, [0, 0, 0]), glance(200, 100, change)];
     const { mover } = courseOf(plant, digestOf([from, to])).legs[0];
     if (part === null) return expect(mover).toBeNull();
-    const causes = { rods: [from.rod, to.rod], doppler: [from.fuel, to.fuel], moderator: [from.water, to.water] };
+    const causes: Partial<Record<Part, readonly number[]>> = { rods: [from.rod, to.rod], doppler: [from.fuel, to.fuel], moderator: [from.water, to.water] };
     expect([mover?.part, [mover?.from, mover?.to]]).toEqual([part, causes[part]]);
     expect(mover?.change).toBeCloseTo(change[['rods', 'doppler', 'moderator'].indexOf(part)]! * 1e-5, 12);
   });

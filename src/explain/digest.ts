@@ -1,4 +1,4 @@
-import type { Glance, Plant, Readings, State } from '../engine';
+import type { Glance, Plant, Readings, State, XenonRates } from '../engine';
 
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
 // 記録の値だけを比べると、途中の山や、反応度の符号の変わり目を見落とす（1B-02・1RB-01・1RB-05）。
@@ -28,7 +28,17 @@ export interface Digest {
   readonly bottom: Turn;
   /** 落ち着いた条件が、続いて当てはまり始めた時刻（刻み）。いま当てはまっていなければ null */
   readonly calm: number | null;
+  /** キセノンの増減の 4 つの内訳の、この間の和（6.9）。量は、定格で釣り合ったときを 1 とする。計算しない原子炉では null */
+  readonly flows: XenonRates | null;
 }
+/** `scale` 倍した `rates` を足す */
+const addRates = (sum: XenonRates, rates: XenonRates, scale: number): XenonRates => ({
+  fromIodine: sum.fromIodine + rates.fromIodine * scale,
+  fromFission: sum.fromFission + rates.fromFission * scale,
+  absorbed: sum.absorbed + rates.absorbed * scale,
+  decayed: sum.decayed + rates.decayed * scale,
+});
+const NO_FLOWS: XenonRates = Object.freeze({ fromIodine: 0, fromFission: 0, absorbed: 0, decayed: 0 });
 
 /** 熱のたまる所。正なら、そこに毎秒たまっていく熱（W）、負なら減っていく熱 */
 export interface Stores {
@@ -71,7 +81,7 @@ export interface Digester {
  * 状態 `from` からの区間の要約を始める。`calm` は、前の記録の要約から引き継ぐ。
  * 予定の操作が入る区間では引き継がない。何もしていない間だけを数えるため。
  */
-export function createDigester({ schedule }: Plant, from: State, calm: number | null): Digester {
+export function createDigester({ schedule, tickSeconds, slow }: Plant, from: State, calm: number | null): Digester {
   const due = schedule[from.applied];
   let since = due !== undefined && due.tick <= from.tick ? null : calm;
   let first: Glance | null = null;
@@ -79,6 +89,8 @@ export function createDigester({ schedule }: Plant, from: State, calm: number | 
   let all: Band | null = null;
   let top: Turn | null = null;
   let bottom: Turn | null = null;
+  let flows = slow && NO_FLOWS;
+  let past: { readonly tick: number; readonly rates: XenonRates } | null = null;
   const see = (turn: Turn | null, isNew: boolean, now: Glance, here: Band, whole: Band): Turn =>
     turn === null || isNew ? { at: now, before: whole, after: here } : { at: turn.at, before: turn.before, after: wider(turn.after, here) };
   return {
@@ -92,8 +104,14 @@ export function createDigester({ schedule }: Plant, from: State, calm: number | 
     },
     mark(tick, readings) {
       since = isQuiet(readings) ? (since ?? tick) : null;
+      if (flows === null || readings.slow === null) return;
+      const { rates } = readings.slow;
+      // 前に見たときからの和。その間の速さは、まっすぐ変わったとみなす（台形）
+      const half = past === null ? 0 : ((tick - past.tick) * tickSeconds) / 2;
+      if (past !== null) flows = addRates(addRates(flows, past.rates, half), rates, half);
+      past = { tick, rates };
     },
-    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since })),
+    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows })),
   };
 }
 
@@ -107,5 +125,6 @@ export function joinDigests(a: Digest, b: Digest): Digest {
     top: join(a.top, b.top, b.top.at.power > a.top.at.power),
     bottom: join(a.bottom, b.bottom, b.bottom.at.power < a.bottom.at.power),
     calm: b.calm,
+    flows: a.flows && b.flows && addRates(a.flows, b.flows, 1),
   };
 }

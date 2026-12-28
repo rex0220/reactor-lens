@@ -10,6 +10,7 @@ import { checkReturns, RETURNS } from '../checks/returns';
 import { checkSlowOutcomes, compared, compareTicks } from '../checks/slow-outcomes';
 import { checkStart } from '../checks/start';
 import { checkSteps } from '../checks/steps';
+import { checkLongStay, checkStories } from '../checks/stories';
 import { together } from '../checks/unused';
 
 const CHECKS = {
@@ -31,6 +32,8 @@ const CHECKS = {
   'TST-08 負荷を下げて 1 日おく': (part) => compareTicks('xenon-day-1', [compared('xenon-day-1')[part]!]),
   'TST-09 でたらめな操作': (part) => checkRandom(part + 1, 10, { isSlow: true }),
   'TST-09 大きなホウ素の操作と、長くおく場合': (part, parts) => checkReturns(every(parts, RETURNS.length, part), 200),
+  'UI-15 キセノンとホウ素の解説': (part) => checkStories(part + 1, 4),
+  'UI-15 止めたまま 60 時間の解説': () => checkLongStay(),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

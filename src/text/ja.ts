@@ -1,10 +1,10 @@
 import type { RangeEnd, ScramReason, SectionLength } from '../engine';
-import type { Compared, Drive, Part, Pending, Place, Reason } from '../explain';
+import type { Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';
 import type { ShareProblem } from '../share';
 import type { Figure, Span, Tab, Wave } from '../share/look';
-import type { DestinationWords, LegWords, ReliefWords } from './story';
+import type { DestinationWords, LegWords, OffsetWords, ReliefWords, XenonWords } from './story';
 
 // 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -17,6 +17,11 @@ const along = (from: string, to: string): string => (from === to ? to : `${from}
 const PLACES = { turbine: 'タービン', dump: '2 次系の弁', fuel: '燃料', water: '1 次系の水', steamSide: '2 次側' } satisfies Record<Place, string>;
 const GOING: Readonly<Record<Place, string>> = { turbine: 'タービン', dump: '2 次系の弁', fuel: '燃料にたまる', water: '1 次系の水にたまる', steamSide: '2 次側にたまる' };
 const COMPARED: Readonly<Record<Compared, string>> = { power: '熱出力', fuel: '燃料', water: '1 次系の水' };
+/** キセノンの増減の内訳と、温度で反応度を動かすもの */
+const FLOWS = { fromIodine: 'ヨウ素から', fromFission: '核分裂から直接', absorbed: '中性子を吸って', decayed: '自然に壊れて' } satisfies Record<XenonPart, string>;
+const raised = (isRaising: boolean): string => (isRaising ? '増やし' : '減らし');
+const heated = (part: 'doppler' | 'moderator' | 'both', isRaising: boolean): string =>
+  `${{ doppler: '燃料', moderator: '1 次系の水', both: '1 次系の水と燃料' }[part]}が${isRaising ? '冷えて' : '温まって'}`;
 
 export const ja = {
   title: 'Reactor Lens',
@@ -153,7 +158,7 @@ export const ja = {
     },
     idleLoad: 'スクラムの後はタービンが止まっているので、負荷は効きません。',
     pending: (what: readonly string[]) => `時間は進んでいないので、${what.join('と、')}は、まだ変わっていません。`,
-    pendings: { rods: '棒の位置と反応度', load: 'タービンの負荷', flow: '1 次系の流量' } satisfies Record<Pending, string>,
+    pendings: { rods: '棒の位置と反応度', load: 'タービンの負荷', flow: '1 次系の流量', boron: 'ホウ素の濃度と反応度' } satisfies Record<Pending, string>,
     autoScram: { on: '条件を超えたら、自動でスクラムします。', off: '条件を超えても、自動ではスクラムしません。' },
     heat: {
       both: (power: string, share: string, fission: string, decay: string) => `熱出力は ${power} MW（定格の ${share}）です。内訳は、核分裂が ${fission} MW、崩壊熱が ${decay} MW です。`,
@@ -191,6 +196,8 @@ export const ja = {
       rods: (from: string, to: string) => `制御棒が ${from} から ${to} に動きました。`,
       doppler: (from: string, to: string, isUp: boolean) => `燃料が ${from} から ${to} に${isUp ? '温まり' : '冷え'}ました。`,
       moderator: (from: string, to: string, isUp: boolean) => `1 次系の水が ${from} から ${to} に${isUp ? '温まり' : '冷え'}ました。`,
+      xenon: (from: string, to: string, isUp: boolean) => `キセノンの量が ${from} から ${to} に${isUp ? '増え' : '減り'}ました。`,
+      boron: (from: string, to: string, isUp: boolean) => `ホウ素が ${from} から ${to} に${isUp ? '濃く' : '薄く'}なりました。`,
     } satisfies Record<Part, (from: string, to: string, isUp: boolean) => string>,
     calm: {
       main: (power: string, reactivity: string) => `落ち着いています。熱出力は ${power}、反応度は ${reactivity} pcm です。`,
@@ -202,9 +209,52 @@ export const ja = {
       lessons: {
         rods: (power: string) => `制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ ${power} です。変わったのは温度です。`,
         load: () => '制御棒の位置は始めと同じですが、熱出力は、負荷に見合う大きさに変わりました。',
+        boron: (power: string) => `ホウ素の濃度を変えましたが、制御棒を動かしたときと同じく、負荷が同じなので、熱出力は始めと同じ ${power} です。変わったのは温度です。`,
       },
       main: (list: readonly (readonly [key: Compared, from: string, to: string])[]) => `始めと比べて、${list.map(([key, from, to]) => `${COMPARED[key]}は ${from} から ${to}`).join('、')} に変わりました。`,
       parts: (list: readonly (readonly [part: string, value: string])[]) => `反応度は、${list.map(([part, value]) => `${part} ${value}`).join('、')} pcm が打ち消し合っています。`,
+    },
+    xenon: {
+      moved: ({ isUp, from, to, change }: XenonWords) => `キセノンの量（定格の釣り合いを 1 とする）は ${from} から ${to} に${isUp ? '増えて' : '減って'}、反応度を ${change} pcm ${raised(!isUp)}ました。`,
+      flows: (flows: XenonWords['flows']) => `内訳は、${(Object.keys(FLOWS) as XenonPart[]).map((part) => `${FLOWS[part]} ${flows[part]}`).join('、')} です。`,
+      /** 区間と、いまの向きが逆 */
+      turned: (isRaising: boolean, pace: string) => `いまは逆に、1 時間に ${pace} pcm の速さで、反応度を${raised(isRaising)}ています。`,
+      pace: (isRaising: boolean, pace: string) => `キセノンは、いま、1 時間に ${pace} pcm の速さで、反応度を${raised(isRaising)}ています。`,
+      /** その向きで、いちばん大きい内訳。量の、1 時間あたり */
+      main: {
+        fromIodine: (rate: string) => `増える分が、減る分を上回っています。いちばん大きいのは、${FLOWS.fromIodine}増える分（量で、1 時間に ${rate}）です。`,
+        fromFission: (rate: string) => `増える分が、減る分を上回っています。いちばん大きいのは、${FLOWS.fromFission}増える分（量で、1 時間に ${rate}）です。`,
+        absorbed: (rate: string) => `減る分が、増える分を上回っています。いちばん大きいのは、${FLOWS.absorbed}減る分（量で、1 時間に ${rate}）です。`,
+        decayed: (rate: string) => `減る分が、増える分を上回っています。いちばん大きいのは、${FLOWS.decayed}減る分（量で、1 時間に ${rate}）です。`,
+      } satisfies Record<XenonPart, (rate: string) => string>,
+      goesOn: 'キセノンは、まだ、ゆっくり動き続けます。',
+    },
+    /** キセノンの動きを、温度の動きが打ち消した */
+    offset: {
+      balance: ({ isXenonUp, xenon, causes }: OffsetWords) =>
+        `キセノンが反応度を ${xenon} pcm ${raised(!isXenonUp)}、${causes.map(({ part, isRaising, change }) => `${heated(part, isRaising)} ${change} pcm ${raised(isRaising)}`).join('、')}ました。合わせると、ほぼ 0 です。`,
+      result: ({ power, water: [from, to] }: OffsetWords) =>
+        `熱出力は ${power.join('〜')} ${power.length > 1 ? 'の間' : 'のまま'}で、1 次系の水は ${from === to ? `${to} から、ほとんど動いていません` : `${from} から ${to} になりました`}。`,
+    },
+    /** 棒を全部抜いたときの反応度。`short` は、全部抜いても臨界に届かない。`edge` は、書いた桁で 0 */
+    rodsOut: {
+      crossed: {
+        enough: (time: string) => `${time}に、棒を全部抜いたときの反応度が 0 以上になり、全部抜けば、臨界に届くようになりました。`,
+        short: (time: string) => `${time}に、棒を全部抜いたときの反応度が 0 を下回り、全部抜いても、臨界に届かなくなりました。`,
+      },
+      now: (value: string) => `いまは ${value} pcm です。`,
+      enough: (value: string) => `棒を全部抜いたときの反応度は ${value} pcm です。0 以上なので、全部抜けば、臨界に届きます。`,
+      short: (value: string) => `棒を全部抜いたときの反応度は ${value} pcm です。負なので、全部抜いても、臨界に届きません。`,
+      edge: (value: string) => `棒を全部抜いたときの反応度は ${value} pcm です。臨界に届くかどうかの、ちょうど境です。`,
+    },
+    /** スクラムの後に、臨界に戻った */
+    back: {
+      lasting: (fission: string, before: string | null, after: string) => `制御棒は入ったままなのに、核分裂が続いています。核分裂の熱は ${fission} MW、反応度は ${along(before ?? after, after)} pcm です。`,
+      crossed: (before: string, after: string) => `制御棒は入ったままなのに、反応度が 0 を超えました（${before} → ${after} pcm）。`,
+      positive: (value: string) => `制御棒は入ったままなのに、反応度が正（${value} pcm）になっています。`,
+      fission: (heat: string) => `核分裂の熱は ${heat} MW です。`,
+      faint: '核分裂の熱は、まだ、ごくわずか（0.1 MW 未満）です。',
+      raised: (list: readonly (readonly [part: string, value: string])[]) => `始めから反応度を増やしたのは、主に、${list.map(([part, value]) => `${part}（${value}）`).join('と')}です。`,
     },
     unsettled: {
       filling: (place: string, rate: string) => `まだ落ち着いていません。${place}に、毎秒 ${rate} MJ の熱がたまっています。`,

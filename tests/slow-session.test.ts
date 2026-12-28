@@ -1,28 +1,18 @@
 // キセノンとホウ素を計算する実験の、区間・履歴・外から来た状態（STP-11・STP-13・SHR-02・SHR-04。設計書 6.6、AD-34・AD-37）
 import { describe, expect, it } from 'vitest';
 import { advance, createSession, initialState, inspect, isMajor, type Plant, type PlantEvent, restoreState, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
-import { compilePlant } from '../src/engine/definition/compile';
 import type { SlowState } from '../src/engine/slow';
 import { changed, isDeepFrozen, type Json, plantOf, put, slowJson } from './helpers';
+import { jump, quickly } from './jump';
 
 /** 止めた後のキセノン（設計書 6.7）と、ホウ素を薄める実験の、予定の操作だけを写したもの */
 const pit = plantOf(slowJson(10, put('schedule', [{ at: 10, set: { scram: true } }])));
 const dilute = plantOf(slowJson(800, put('schedule', [{ at: 10, set: { boron: 790 } }])));
-const quick = (plant: Plant): Plant => compilePlant(plant.definition, 10);
 const amounts = ({ slow }: State): SlowState => slow as SlowState;
 const told = (plant: Plant, events: readonly PlantEvent[]): string[] => events.map((event) => `${event.kind}${event.kind === 'rods-out' ? (event.isEnough ? ' +' : ' -') : ''} ${(event.tick / plant.ticksPerSecond).toFixed(1)}`);
 /** URL を通したのと同じく、文字にして読み戻した値 */
 const sent = (state: State): Json => JSON.parse(JSON.stringify(state));
 
-/** 粗い刻みで `seconds` 秒まで進めた状態を、製品の刻みの状態に直す。何時間も先から始めるため */
-function jump(plant: Plant, seconds: number): State {
-  const session = createSession(quick(plant));
-  while (session.current.state.tick < seconds * 10) if (session.step(60)) throw new Error('進めない');
-  const { state } = session.current;
-  const found = restoreState(plant, { ...state, tick: state.tick * 20, scram: state.scram && { ...state.scram, tick: state.scram.tick * 20 } });
-  if (!found) throw new Error('断った');
-  return found;
-}
 /** `end` 秒まで、同じ長さの区間で進める */
 function walk(plant: Plant, from: State, end: number, length: SectionLength): { state: State; events: readonly PlantEvent[] } {
   let state = from;
@@ -63,8 +53,8 @@ describe('1 時間の区間（STP-11、ENG-04）', () => {
   });
 
   it('目盛りは 3,600 秒の倍数。どの実験でも使える', () => {
-    const fast = quick(plantOf(changed(put('schedule', []))));
-    for (const plant of [fast, quick(plantOf(slowJson()))]) {
+    const fast = quickly(plantOf(changed(put('schedule', []))));
+    for (const plant of [fast, quickly(plantOf(slowJson()))]) {
       const session = createSession(plant);
       session.step(60);
       session.step(3600);
@@ -75,7 +65,7 @@ describe('1 時間の区間（STP-11、ENG-04）', () => {
 
 describe('次のできごとまで（STP-03・STP-13、AD-34）', () => {
   it('谷の実験では、予定の直前、スクラム、谷に入る、谷を出る、24 時間の目盛り、の順に止まる', () => {
-    const plant = quick(pit);
+    const plant = quickly(pit);
     const session = createSession(plant);
     const stops = [...Array(6)].map(() => {
       const { kind } = session.nextEvent();
@@ -91,7 +81,7 @@ describe('次のできごとまで（STP-03・STP-13、AD-34）', () => {
   });
 
   it('計算しない実験では、1 時間の目盛りのまま', () => {
-    const session = createSession(quick(plantOf(changed(put('schedule', [])))));
+    const session = createSession(quickly(plantOf(changed(put('schedule', [])))));
     expect([session.nextEvent().kind, session.current.state.tick]).toEqual(['mark', 36_000]);
   });
 });

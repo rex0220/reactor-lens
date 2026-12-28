@@ -1,5 +1,5 @@
 import type { ControlChange, RangeEnd, Readings, ScramReason } from '../engine';
-import type { Destination, Drive, Extreme, Happened, Headline, Leg, Mover, Pending, Story, Topic } from '../explain';
+import type { Destination, Drive, Extreme, Happened, Headline, Leg, Mover, Pending, Story, Topic, XenonPart } from '../explain';
 import { changeText, eventText } from './events';
 import * as f from './format';
 import type { Text } from './index';
@@ -32,6 +32,25 @@ export interface ReliefWords {
 export interface DestinationWords {
   readonly place: Destination['place'];
   readonly heat: string;
+}
+/** 区間のキセノンの動きに書くこと。`flows` は、4 つの内訳の和 */
+export interface XenonWords {
+  readonly isUp: boolean;
+  readonly from: string;
+  readonly to: string;
+  /** 反応度の差の大きさ（pcm） */
+  readonly change: string;
+  readonly flows: Readonly<Record<XenonPart, string>>;
+}
+/** 温度の動きが、キセノンの動きを打ち消したことに書くこと。大きさは pcm */
+export interface OffsetWords {
+  readonly isXenonUp: boolean;
+  readonly xenon: string;
+  /** 1 つなら、同じ向きに動いたもの全部。2 つなら、逆の向き */
+  readonly causes: readonly { readonly part: 'doppler' | 'moderator' | 'both'; readonly isRaising: boolean; readonly change: string }[];
+  /** 書いた桁で同じなら 1 つ、違えば、いちばん低い所と高い所 */
+  readonly power: readonly string[];
+  readonly water: readonly [from: string, to: string];
 }
 
 const megawatts = (watts: number, n = 0): string => f.fixed(watts / 1e6, n);
@@ -74,9 +93,20 @@ function happenedText({ plant }: Story, { what, before, state }: Happened, text:
   return isTimed ? text.story.at(told, f.clock(what.tick / plant.ticksPerSecond, text.time)) : told;
 }
 
+/** キセノンの量の書き方。0.01 より小さい動きは、1 桁細かく書く。3 桁では、内訳の差が見えないため */
+const amountsOf = (from: number, to: number): ((value: number) => string) => (value) => f.fixed(value, digitsFor(from, to));
+const digitsFor = (from: number, to: number): 3 | 4 => (Math.abs(to - from) < 0.01 ? 4 : 3);
 function moverText({ part, change, from, to }: Mover, text: Text): string {
   const { story: t, reactivity, gap } = text;
-  const write = (value: number): string => (part === 'rods' ? f.percent(value, 1) : f.celsius(value, 1));
+  const amount = amountsOf(from, to);
+  const writers: Record<Mover['part'], (value: number) => string> = {
+    rods: (value) => f.percent(value, 1),
+    doppler: (value) => f.celsius(value, 1),
+    moderator: (value) => f.celsius(value, 1),
+    xenon: amount,
+    boron: (value) => `${f.concentration(value)} ppm`,
+  };
+  const write = writers[part];
   const main = t.mover(change > 0, reactivity.parts[part], f.reactivity(change));
   return write(from) === write(to) ? main : `${main}${gap}${t.causes[part](write(from), write(to), to > from)}`;
 }
@@ -118,13 +148,64 @@ function calmText({ power, turbine, dump, electric, reactivity }: Readings, shar
     t.split(megawatts(electric), megawatts(turbine - electric + dump)),
   ].join(gap);
 }
-function sinceText({ differences, power, reactivity, lesson }: Extract<Topic, { kind: 'since' }>, { story: { since: t }, reactivity: { parts }, gap }: Text): string {
-  const written = (['rods', 'doppler', 'moderator'] as const).map((part) => [parts[part], f.pcm(reactivity[part])] as const);
+function sinceText({ plant }: Story, { differences, power, reactivity, lesson }: Extract<Topic, { kind: 'since' }>, { story: { since: t }, reactivity: { parts }, gap }: Text): string {
+  const all = (['rods', 'doppler', 'moderator', 'xenon', 'boron'] as const).map((part) => [parts[part], f.pcm(reactivity[part])] as const);
+  // キセノンとホウ素を計算する原子炉では、内訳が 5 つになるので、動いていないものは書かない（6.9）
+  const written = plant.slow === null ? all.slice(0, 3) : all.filter(([, value]) => value !== f.pcm(0));
   return [
     ...(lesson === null ? [] : [t.lessons[lesson](f.percent(power, 1))]),
     t.main(differences.map(({ key, from, to }) => [key, ...([from, to].map((value) => (key === 'power' ? f.percent(value, 1) : f.celsius(value, 1))) as [string, string])] as const)),
     ...(written.every(([, value]) => value === f.pcm(0)) ? [] : [t.parts(written)]),
   ].join(gap);
+}
+
+/** 1 時間あたりの、反応度の速さの大きさ（pcm） */
+const paceText = (pace: number): string => f.fixed(Math.abs(pace) * 1e5, 1);
+const magnitude = (reactivity: number): string => f.fixed(Math.abs(reactivity) * 1e5, 1);
+function xenonText({ from, to, change, flows, turn }: Extract<Topic, { kind: 'xenon' }>, { story: { xenon: t }, gap }: Text): string {
+  const amount = amountsOf(from, to);
+  const flow = (value: number): string => f.signed(value, digitsFor(from, to));
+  const { fromIodine, fromFission, absorbed, decayed } = flows;
+  const words: XenonWords = {
+    isUp: to > from,
+    from: amount(from),
+    to: amount(to),
+    change: magnitude(change),
+    flows: { fromIodine: flow(fromIodine), fromFission: flow(fromFission), absorbed: flow(-absorbed), decayed: flow(-decayed) },
+  };
+  return [t.moved(words), t.flows(words.flows), ...(turn === null ? [] : [t.turned(turn > 0, paceText(turn))])].join(gap);
+}
+function paceTopicText({ pace, main: { part, rate } }: Extract<Topic, { kind: 'xenon-pace' }>, { story: { xenon: t }, gap }: Text): string {
+  const isGrowing = pace < 0;
+  return [t.pace(!isGrowing, paceText(pace)), t.main[part](f.signed(isGrowing ? rate : -rate, 3)), t.goesOn].join(gap);
+}
+function offsetText({ xenon, causes, power, water }: Extract<Topic, { kind: 'offset' }>, { story: { offset: t }, gap }: Text): string {
+  const [one, two] = causes;
+  const isTogether = one !== undefined && two !== undefined && one.change * two.change > 0;
+  const written = isTogether ? [{ part: 'both' as const, change: one.change + two.change }] : causes;
+  const [low, high] = power.map((share) => f.percent(share, 1)) as [string, string];
+  const words: OffsetWords = {
+    isXenonUp: xenon < 0,
+    xenon: magnitude(xenon),
+    causes: written.map(({ part, change }) => ({ part, isRaising: change > 0, change: magnitude(change) })),
+    power: low === high ? [low] : [low, high],
+    water: [f.celsius(water[0], 1), f.celsius(water[1], 1)],
+  };
+  return [t.balance(words), t.result(words)].join(gap);
+}
+function rodsOutText({ plant }: Story, { reactivity, crossing }: Extract<Topic, { kind: 'rods-out' }>, text: Text): string {
+  const { rodsOut: t } = text.story;
+  const value = f.pcm(reactivity);
+  if (crossing !== null) return `${t.crossed[crossing.isEnough ? 'enough' : 'short'](f.clock(crossing.tick / plant.ticksPerSecond, text.time))}${text.gap}${t.now(value)}`;
+  return t[value === f.pcm(0) ? 'edge' : reactivity > 0 ? 'enough' : 'short'](value);
+}
+function backText({ isLasting, fission, from, to, raised }: Extract<Topic, { kind: 'back' }>, { story: { back: t }, reactivity: { parts }, gap }: Text): string {
+  const [before, after] = [from === null ? null : f.pcm(from), f.pcm(to)];
+  const heat = megawatts(fission, 1);
+  // 書いた数字どうしで、0 をまたいでいるか
+  const isCrossed = before !== null && !before.startsWith('+');
+  const main = isLasting ? [t.lasting(megawatts(fission), before, after)] : [isCrossed ? t.crossed(before, after) : t.positive(after), heat === '0.0' ? t.faint : t.fission(heat)];
+  return [...main, ...(raised.length === 0 ? [] : [t.raised(raised.map(({ part, reactivity }) => [parts[part], f.reactivity(reactivity)]))])].join(gap);
 }
 
 function tellTopic(story: Story, topic: Topic, text: Text): string {
@@ -153,7 +234,17 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
     case 'calm':
       return calmText(topic.readings, topic.share, text);
     case 'since':
-      return sinceText(topic, text);
+      return sinceText(story, topic, text);
+    case 'xenon':
+      return xenonText(topic, text);
+    case 'xenon-pace':
+      return paceTopicText(topic, text);
+    case 'offset':
+      return offsetText(topic, text);
+    case 'rods-out':
+      return rodsOutText(story, topic, text);
+    case 'back':
+      return backText(topic, text);
     case 'unsettled':
       return t.unsettled[topic.rate > 0 ? 'filling' : 'emptying'](t.places[topic.place], f.fixed(Math.abs(topic.rate) / 1e6, 1));
     case 'standing':

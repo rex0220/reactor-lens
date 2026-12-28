@@ -1,6 +1,6 @@
-import type { Plant, PlantEvent, RangeEnd, Readings, ScramReason } from '../engine';
+import type { Plant, PlantEvent, RangeEnd, Readings, ScramReason, XenonRates } from '../engine';
 import type { Happened } from './happenings';
-import type { Extreme, Leg } from './leg';
+import type { Extreme, Leg, Part } from './leg';
 
 // 解説の見出しと話題（docs/architecture.md 5.9）。種類と数値だけで、文字を含まない。文は src/text/story.ts が作る。
 // 時刻は刻み、割合は比、ほかは SI 単位。
@@ -13,7 +13,7 @@ export type Headline =
   | { readonly kind: 'section'; readonly from: number; readonly to: number; readonly major: PlantEvent | null };
 
 /** 操作の後、まだ変わっていないもの */
-export type Pending = 'rods' | 'load' | 'flow';
+export type Pending = 'rods' | 'load' | 'flow' | 'boron';
 /** 流れを動かしているもの。`faint` は、ポンプが切れていて、書いた桁で 0 */
 export type Drive = 'pump' | 'coasting' | 'natural' | 'faint';
 /** 熱の行き先。たまる所は、負なら、たまっていた熱が出ている */
@@ -29,6 +29,8 @@ export interface Difference {
   readonly from: number;
   readonly to: number;
 }
+/** キセノンの増減の内訳 */
+export type XenonPart = keyof XenonRates;
 
 export type Topic =
   /** 計算の範囲の端。`readings` は、届いた所の値 */
@@ -52,9 +54,32 @@ export type Topic =
   /** 落ち着いている */
   | { readonly kind: 'calm'; readonly readings: Readings; readonly share: number }
   /** 落ち着いた所の、始めとの違い。`lesson` は、いまの操作の値と熱出力で決まる、見どころ */
-  | { readonly kind: 'since'; readonly differences: readonly Difference[]; readonly power: number; readonly reactivity: Readings['reactivity']; readonly lesson: 'rods' | 'load' | null }
+  | { readonly kind: 'since'; readonly differences: readonly Difference[]; readonly power: number; readonly reactivity: Readings['reactivity']; readonly lesson: 'rods' | 'load' | 'boron' | null }
   /** まだ落ち着いていない。いちばん熱がたまるか、減っている所 */
   | { readonly kind: 'unsettled'; readonly place: 'fuel' | 'water' | 'steamSide'; readonly rate: number }
+  /** 区間のキセノンの動き（6.9）。量は、定格で釣り合ったときを 1 とする。`change` は反応度の差、`turn` は、区間と向きが逆のときの、いまの速さ（反応度、1 時間あたり） */
+  | { readonly kind: 'xenon'; readonly from: number; readonly to: number; readonly change: number; readonly flows: XenonRates; readonly turn: number | null }
+  /** キセノンの、いまの速さ。`pace` は反応度の、`main` はその向きでいちばん大きい内訳の、1 時間あたり */
+  | { readonly kind: 'xenon-pace'; readonly pace: number; readonly main: { readonly part: XenonPart; readonly rate: number } }
+  /** キセノンの反応度の差 `xenon` を、温度の動き `causes` が打ち消した。`power` は、その間の熱出力の幅 */
+  | {
+      readonly kind: 'offset';
+      readonly xenon: number;
+      readonly causes: readonly { readonly part: 'doppler' | 'moderator'; readonly change: number }[];
+      readonly power: readonly [low: number, high: number];
+      readonly water: readonly [from: number, to: number];
+    }
+  /** スクラムの後の、棒を全部抜いたときの反応度。`crossing` は、その間に 0 をまたいだできごと */
+  | { readonly kind: 'rods-out'; readonly reactivity: number; readonly crossing: Extract<PlantEvent, { kind: 'rods-out' }> | null }
+  /** スクラムの後に、臨界に戻った。`isLasting` は、核分裂の熱が目に付く大きさか。`from` は、前が分からなければ null。`raised` は、始めから反応度を増やした内訳 */
+  | {
+      readonly kind: 'back';
+      readonly isLasting: boolean;
+      readonly fission: number;
+      readonly from: number | null;
+      readonly to: number;
+      readonly raised: readonly { readonly part: Part; readonly reactivity: number }[];
+    }
   /** 前が分からないときの、いまの値 */
   | { readonly kind: 'standing'; readonly power: number; readonly reactivity: number }
   /** 次の予定の操作 */

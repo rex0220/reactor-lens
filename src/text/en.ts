@@ -1,4 +1,4 @@
-import type { Compared, Pending, Place } from '../explain';
+import type { Compared, Pending, Place, XenonPart } from '../explain';
 import type { Text } from './index';
 
 // 英語の文。形は ja.ts と同じ。
@@ -11,8 +11,11 @@ const PLACES = { turbine: 'the turbine', dump: 'the dump valve', fuel: 'the fuel
 const GOING: Readonly<Record<Place, string>> = { ...PLACES, fuel: 'storage in the fuel', water: 'storage in the primary water', steamSide: 'storage in the secondary side' };
 const COMPARED: Readonly<Record<Compared, string>> = { power: 'thermal power', fuel: 'the fuel', water: 'the primary water' };
 /** 文の中での、反応度の内訳の名前 */
-const inner = (part: string): string => (part === 'Doppler' ? part : `the ${part.toLowerCase()}`);
-const PENDINGS: Record<Pending, string> = { rods: 'the rod position and the reactivity', load: 'the turbine load', flow: 'the primary flow' };
+const inner = (part: string): string => (part === 'Doppler' ? part : `${part === 'Xenon' || part === 'Boron' ? '' : 'the '}${part.toLowerCase()}`);
+const PENDINGS: Record<Pending, string> = { rods: 'the rod position and the reactivity', load: 'the turbine load', flow: 'the primary flow', boron: 'the boron concentration and its reactivity' };
+const FLOWS = { fromIodine: 'from iodine', fromFission: 'directly from fission', absorbed: 'by absorbing neutrons', decayed: 'by decay' } satisfies Record<XenonPart, string>;
+const raised = (isRaising: boolean): string => (isRaising ? 'raised' : 'lowered');
+const HEATED = { doppler: 'fuel', moderator: 'primary water', both: 'primary water and fuel' } as const;
 
 export const en: Text = {
   title: 'Reactor Lens',
@@ -139,7 +142,7 @@ export const en: Text = {
       return isOpen ? `The relief valve closed at ${close}, but the pressure reached ${open} again and it opened.` : `The primary pressure reached ${open} and the relief valve opened. It closed when the pressure fell to ${close}.`;
     },
     idleLoad: 'The turbine is stopped after a scram, so the load has no effect.',
-    pending: (what) => `No time has passed, so ${what.join(' and ')} ${what.length > 1 || what[0] === PENDINGS.rods ? 'have' : 'has'} not changed yet.`,
+    pending: (what) => `No time has passed, so ${what.join(' and ')} ${what.length > 1 || what[0] === PENDINGS.rods || what[0] === PENDINGS.boron ? 'have' : 'has'} not changed yet.`,
     pendings: PENDINGS,
     autoScram: { on: 'The reactor scrams by itself when a condition is met.', off: 'The reactor does not scram by itself, even when a condition is met.' },
     heat: {
@@ -178,6 +181,8 @@ export const en: Text = {
       rods: (from, to) => `The rods moved from ${from} to ${to}.`,
       doppler: (from, to, isUp) => `The fuel ${isUp ? 'warmed' : 'cooled'} from ${from} to ${to}.`,
       moderator: (from, to, isUp) => `The primary water ${isUp ? 'warmed' : 'cooled'} from ${from} to ${to}.`,
+      xenon: (from, to, isUp) => `The amount of xenon ${isUp ? 'grew' : 'fell'} from ${from} to ${to}.`,
+      boron: (from, to, isUp) => `Boron ${isUp ? 'rose' : 'fell'} from ${from} to ${to}.`,
     },
     calm: {
       main: (power, reactivity) => `The reactor is steady. Thermal power is ${power} and reactivity is ${reactivity} pcm.`,
@@ -189,9 +194,46 @@ export const en: Text = {
       lessons: {
         rods: (power) => `The rods have moved, but the load is the same, so thermal power is ${power}, the same as at the start. What changed is the temperature.`,
         load: () => 'The rods are where they were at the start, yet thermal power has changed to match the load.',
+        boron: (power) => `The boron concentration has changed, but, as with the rods, the load is the same, so thermal power is ${power}, the same as at the start. What changed is the temperature.`,
       },
       main: (list) => `Since the start, ${series(list.map(([key, from, to]) => `${COMPARED[key]} went from ${from} to ${to}`))}.`,
       parts: (list) => `Reactivity cancels out: ${list.map(([part, value]) => `${part} ${value}`).join(', ')} pcm.`,
+    },
+    xenon: {
+      moved: ({ isUp, from, to, change }) => `Xenon (balance at rated power = 1) ${isUp ? 'grew' : 'fell'} from ${from} to ${to} and ${raised(!isUp)} reactivity by ${change} pcm.`,
+      flows: (flows) => `Of this: ${(Object.keys(FLOWS) as XenonPart[]).map((part) => `${FLOWS[part]} ${flows[part]}`).join(', ')}.`,
+      turned: (isRaising, pace) => `Now it goes the other way and is ${isRaising ? 'raising' : 'lowering'} reactivity by ${pace} pcm per hour.`,
+      pace: (isRaising, pace) => `Xenon is now ${isRaising ? 'raising' : 'lowering'} reactivity by ${pace} pcm per hour.`,
+      main: {
+        fromIodine: (rate) => `More is made than is lost, mostly ${FLOWS.fromIodine} (amount: ${rate} per hour).`,
+        fromFission: (rate) => `More is made than is lost, mostly ${FLOWS.fromFission} (amount: ${rate} per hour).`,
+        absorbed: (rate) => `More is lost than is made, mostly ${FLOWS.absorbed} (amount: ${rate} per hour).`,
+        decayed: (rate) => `More is lost than is made, mostly ${FLOWS.decayed} (amount: ${rate} per hour).`,
+      },
+      goesOn: 'Xenon keeps changing slowly.',
+    },
+    offset: {
+      balance: ({ isXenonUp, xenon, causes }) =>
+        `Xenon ${raised(!isXenonUp)} reactivity by ${xenon} pcm, and ${causes.map(({ part, isRaising, change }) => `${isRaising ? 'cooler' : 'warmer'} ${HEATED[part]} ${raised(isRaising)} it by ${change} pcm`).join(', and ')}. Together they come to almost 0.`,
+      result: ({ power, water: [from, to] }) => `Thermal power stayed ${power.length > 1 ? 'between' : 'at'} ${power.join(' and ')}, and the primary water ${from === to ? `hardly moved from ${to}` : `went from ${from} to ${to}`}.`,
+    },
+    rodsOut: {
+      crossed: {
+        enough: (time) => `At ${time}, the reactivity with all rods out came up to 0. Pulling out all the rods can now make the reactor critical.`,
+        short: (time) => `At ${time}, the reactivity with all rods out fell below 0. Even with all the rods out, the reactor can no longer become critical.`,
+      },
+      now: (value) => `It is ${value} pcm now.`,
+      enough: (value) => `With all rods out, reactivity would be ${value} pcm. It is not below 0, so pulling out all the rods can make the reactor critical.`,
+      short: (value) => `With all rods out, reactivity would be ${value} pcm. It is negative, so the reactor cannot become critical even then.`,
+      edge: (value) => `With all rods out, reactivity would be ${value} pcm, right on the edge of becoming critical.`,
+    },
+    back: {
+      lasting: (fission, before, after) => `The rods are still in, yet fission goes on. It gives ${fission} MW, and reactivity ${before === null || before === after ? `is ${after}` : `went from ${before} to ${after}`} pcm.`,
+      crossed: (before, after) => `The rods are still in, yet reactivity has risen above 0 (${before} → ${after} pcm).`,
+      positive: (value) => `The rods are still in, yet reactivity is positive (${value} pcm).`,
+      fission: (heat) => `Fission gives ${heat} MW.`,
+      faint: 'Fission still gives hardly any heat (under 0.1 MW).',
+      raised: (list) => `What has raised reactivity since the start is mainly ${list.map(([part, value]) => `${inner(part)} (${value})`).join(' and ')}.`,
     },
     unsettled: {
       filling: (place, rate) => `It is not steady yet. Heat is building up in ${place} at ${rate} MJ per second.`,

@@ -1,10 +1,11 @@
 import { type HistoryRecord, inspect, type Plant, type PlantEvent, type Readings, type State } from '../engine';
 import { type Digest, isCalm, NOTABLE_STORE, storesOf, written } from './digest';
 import { type Happened, happenedIn } from './happenings';
-import { courseOf } from './leg';
+import { type Course, courseOf } from './leg';
+import { backTopics, isStill, offsetTopics, rodsOutTopic, xenonTopics } from './slow';
 import type { Destination, Difference, Drive, Headline, Pending, Story, Topic } from './topics';
 
-// 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9）。
+// 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.9）。
 
 /** 解説する、続いた記録 */
 export interface Told {
@@ -26,7 +27,7 @@ const NOTABLE = 0.001;
 const CARRIED = 0.8;
 
 /** 見出しに書く順 */
-const MAJORS = ['range-end', 'scram', 'relief-open'] as const satisfies readonly PlantEvent['kind'][];
+const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out'] as const satisfies readonly PlantEvent['kind'][];
 
 function scramTopics(happened: readonly Happened[], { dropped }: Readings): readonly Topic[] {
   for (const { what, state } of happened) {
@@ -59,11 +60,12 @@ function pendingTopics(happened: readonly Happened[], { controls, scram }: State
   if (keys.has('rod') || keys.has('scram')) what.push('rods');
   if (keys.has('load') && scram === null) what.push('load');
   if (keys.has('pump') || keys.has('pumpSpeed')) what.push('flow');
+  if (keys.has('boron')) what.push('boron');
   return [...(what.length > 0 ? [{ kind: 'pending', what } as const] : []), ...(keys.has('autoScram') ? [{ kind: 'auto-scram', isOn: controls.autoScram } as const] : [])];
 }
 
 /** 止まった後の、熱と冷やし方（1B-05） */
-function shutdownTopics({ rated, kinetics }: Plant, { controls }: State, readings: Readings): readonly Topic[] {
+function shutdownTopics({ rated, kinetics }: Plant, { controls }: State, readings: Readings): readonly [heat: Topic, cooling: Topic] {
   const { power, decayPower, turbine, dump, flow, forces } = readings;
   const notable = NOTABLE * rated.power;
   const fission = power - decayPower;
@@ -93,7 +95,7 @@ function unsettledTopics(readings: Readings): readonly Topic[] {
 
 const calmTopic = ({ rated }: Plant, readings: Readings): Topic => ({ kind: 'calm', readings, share: readings.power / rated.power });
 /** 落ち着いた所の、始めとの違い */
-function sinceTopics({ start, rated }: Plant, { controls }: State, { power, fuel, water, reactivity }: Readings): readonly Topic[] {
+function sinceTopics({ start, rated, slow }: Plant, { controls, slow: now }: State, { power, fuel, water, reactivity }: Readings): readonly Topic[] {
   const share = power / rated.power;
   const all: readonly Difference[] = [
     { key: 'power', from: start.power, to: share },
@@ -105,25 +107,45 @@ function sinceTopics({ start, rated }: Plant, { controls }: State, { power, fuel
   const differences = all.filter((one) => shown(one, one.from) !== shown(one, one.to));
   if (differences.length === 0) return [];
   const [isPowerMoved, isRodMoved, isLoadMoved] = [differences.some(({ key }) => key === 'power'), controls.rod !== start.rod, controls.load !== start.power];
+  // ホウ素も動かしていれば、見どころを分けられない。ホウ素だけなら、制御棒と同じ見どころを書く（6.9）
+  const isBoronMoved = slow !== null && now !== null && now.boron !== slow.start.boron;
   const isPumpSame = controls.pump && controls.pumpSpeed === 1;
   // 2 次系の弁が熱を逃がしていれば、出力は負荷に付いていっていない（1D-01）
   const isMatched = written(share * 100) === written(controls.load * 100);
-  const lesson = !isPumpSame ? null : isRodMoved && !isLoadMoved && !isPowerMoved ? 'rods' : isLoadMoved && !isRodMoved && isPowerMoved && isMatched ? 'load' : null;
-  return [{ kind: 'since', differences, power: share, reactivity, lesson }];
+  const lessonFor = (): Extract<Topic, { kind: 'since' }>['lesson'] => {
+    if (!isPumpSame) return null;
+    if (isBoronMoved) return !isRodMoved && !isLoadMoved && !isPowerMoved ? 'boron' : null;
+    if (isRodMoved && !isLoadMoved && !isPowerMoved) return 'rods';
+    return isLoadMoved && !isRodMoved && isPowerMoved && isMatched ? 'load' : null;
+  };
+  return [{ kind: 'since', differences, power: share, reactivity, lesson: lessonFor() }];
 }
 
-/** 熱出力と反応度の動きと、熱のたまる所 */
-function sectionTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null): readonly Topic[] {
-  if (state.scram !== null) return shutdownTopics(plant, state, readings);
+/** 熱出力と反応度の動き。途中に山か谷があれば、2 つに分ける */
+function powerTopics({ extreme, legs }: Course): readonly Topic[] {
+  if (extreme === null) return [{ kind: 'power', leg: legs[0], extreme, half: null }];
+  return [{ kind: 'power', leg: legs[0], extreme, half: 'before' }, { kind: 'power', leg: legs[1], extreme, half: 'after' }];
+}
+/** 運転中の、熱出力と反応度の動きと、熱のたまる所。落ち着いていれば、始めとの違い */
+function runningTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null): readonly Topic[] {
   if (digest === null) return standingTopics(plant, readings);
-  const { extreme, legs } = courseOf(plant, digest);
-  if (extreme !== null) {
-    const [before, after] = legs;
-    return [{ kind: 'power', leg: before, extreme, half: 'before' }, { kind: 'power', leg: after, extreme, half: 'after' }, ...unsettledTopics(readings)];
+  const course = courseOf(plant, digest);
+  if (course.extreme === null && course.legs[0].reason === 'same' && isCalm(plant, digest) && isStill(plant, state, readings)) return [calmTopic(plant, readings), ...sinceTopics(plant, state, readings)];
+  return [...powerTopics(course), ...unsettledTopics(readings)];
+}
+/** 区間か、いまの状態の話題。スクラムの後か、キセノンとホウ素を計算しているかで、順が違う（6.9 の表） */
+function sectionTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null, happened: readonly Happened[]): readonly Topic[] {
+  const xenon = xenonTopics(plant, readings, digest);
+  if (state.scram === null) {
+    const offset = digest === null ? [] : offsetTopics(plant, digest);
+    return offset.length > 0 ? [...offset, ...xenon, ...sinceTopics(plant, state, readings)] : [...runningTopics(plant, state, readings, digest), ...xenon];
   }
-  const [leg] = legs;
-  if (leg.reason === 'same' && isCalm(plant, digest)) return [calmTopic(plant, readings), ...sinceTopics(plant, state, readings)];
-  return [{ kind: 'power', leg, extreme, half: null }, ...unsettledTopics(readings)];
+  const back = backTopics(plant, readings, digest, NOTABLE * plant.rated.power);
+  if (back.length > 0) return [...back, ...(digest === null ? [] : powerTopics(courseOf(plant, digest, true))), ...xenon];
+  const [heat, cooling] = shutdownTopics(plant, state, readings);
+  const [crossing = null] = happened.flatMap(({ what }) => (what.kind === 'rods-out' ? [what] : [])).slice(-1);
+  if (crossing !== null) return [rodsOutTopic(readings, crossing), ...xenon, heat];
+  return xenon[0]?.kind === 'xenon' ? [...xenon, rodsOutTopic(readings, null), heat] : [heat, cooling, ...xenon];
 }
 const standingTopics = ({ rated }: Plant, readings: Readings): readonly Topic[] => [{ kind: 'standing', power: readings.power / rated.power, reactivity: readings.reactivity.total }, ...unsettledTopics(readings)];
 
@@ -141,16 +163,17 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
     case 'control':
     case 'scheduled':
       return topics.some((topic) => topic.kind === 'changed' && topic.changes.some((change) => change.what === what)) || (has('scram') && !isChange({ what } as Happened));
+    case 'rods-out':
+      return topics.some((topic) => topic.kind === 'rods-out' && topic.crossing === what);
     case 'rod-arrived':
     case 'boron-arrived':
-    case 'rods-out':
       return false;
   }
 }
 
 /** 前の記録が無いときの話題。始まりは釣り合っている（DEF-04） */
 function firstTopics(plant: Plant, { cause, state }: HistoryRecord, readings: Readings): readonly Topic[] {
-  if (cause.kind !== 'initial') return sectionTopics(plant, state, readings, null);
+  if (cause.kind !== 'initial') return sectionTopics(plant, state, readings, null, []);
   const [next] = plant.schedule;
   const planned: readonly Topic[] =
     next === undefined ? [] : [{ kind: 'planned', next: { what: { kind: 'scheduled', tick: next.tick, change: next.change, skipped: [] }, before: state.controls, state } }];
@@ -177,7 +200,7 @@ export function explain({ plant, before, records, digest }: Told): Story {
     ...reliefTopics(happened, state),
     ...changeTopics(happened),
   ];
-  const usual = before === null ? firstTopics(plant, last, readings) : hasPassed ? sectionTopics(plant, state, readings, digest) : pendingTopics(happened, state);
+  const usual = before === null ? firstTopics(plant, last, readings) : hasPassed ? sectionTopics(plant, state, readings, digest, happened) : pendingTopics(happened, state);
   const topics = [...urgent, ...usual].slice(0, TOPICS);
   const others = happened.filter((one) => !isTold(one, topics));
   return { plant, headline: headlineFor(), topics, others: others.slice(-EVENTS), omitted: Math.max(others.length - EVENTS, 0) };

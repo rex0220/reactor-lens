@@ -1,110 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, type HistoryRecord, inspect, type Plant, type PlantEvent, SECTION_LENGTHS, type SectionLength, type State, stateAt } from '../src/engine';
+import { type Change, type HistoryRecord, inspect, type Plant, type PlantEvent, SECTION_LENGTHS, type State } from '../src/engine';
 import { explain, type Happened, type Story, type Topic } from '../src/explain';
 import { type SampleId, SAMPLES } from '../src/samples';
 import { celsius } from '../src/text/format';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';
 import { changed, type Json, plantOf, put, randomNumbers } from './helpers';
-import { counts, type Counts, judge, readable, storesIn } from './judge';
+import { counts, readable } from './judge';
+import { checker, kindsOf, settle, stage, topicOf } from './story-tools';
 
 // 解説に書く話題と数値の選び方（UI-05・GEN-04。設計書 5.9、AD-28、付録 B.5・B.6・D.1）
 
-const FAST = (): boolean => true;
-function settle(player: Player): void {
-  for (let count = 0; player.isBusy; count += 1) {
-    if (count > 10_000) throw new Error('終わりません');
-    player.advance(1, FAST);
-  }
-}
-/** 止まっている画面と同じ組み合わせ */
-function stage(plant: Plant) {
-  const player = createPlayer(plant);
-  player.setAnimated(false);
-  const teller = createTeller(player);
-  const tell = (): Story => {
-    settle(player);
-    teller.advance(0);
-    return teller.story;
-  };
-  return {
-    player,
-    tell,
-    step(length: SectionLength): Story {
-      player.setLength(length);
-      player.step();
-      return tell();
-    },
-    control(change: Change): Story {
-      player.control(change);
-      return tell();
-    },
-    next(): Story {
-      player.nextEvent();
-      return tell();
-    },
-    /** `seconds` 秒まで、1 分・1 秒・0.1 秒ずつ進める */
-    goTo(seconds: number): Story {
-      const now = (): number => player.record.state.tick / plant.ticksPerSecond;
-      while (now() < seconds - 1e-9) {
-        const rest = seconds - now();
-        this.step(([60, 1, 0.1] as const).find((length) => Math.abs(now() / length - Math.round(now() / length)) < 1e-9 && length <= rest + 1e-9) ?? 0.1);
-      }
-      return tell();
-    },
-  };
-}
 const sampleOf = (id: SampleId, change?: (json: Json) => void): Plant => {
   const json = structuredClone(SAMPLES[id]) as Json;
   change?.(json);
   return plantOf(json);
 };
-const topicOf = <K extends Topic['kind']>(story: Story, kind: K): Extract<Topic, { kind: K }> => {
-  const found = story.topics.find((topic): topic is Extract<Topic, { kind: K }> => topic.kind === kind);
-  if (found === undefined) throw new Error(`${kind} がありません（${story.topics.map((topic) => topic.kind).join()}）`);
-  return found;
-};
-const kindsOf = (story: Story): string[] => story.topics.map(({ kind }) => kind);
-
-/** 記録を足しながら、解説を、すべての刻みの値と比べる */
-function checker(sum: Counts): (at: ReturnType<typeof stage>) => void {
-  /** 操作をしないで進んだ間の、0.1 秒ごとの状態。新しい 10 秒ぶんだけを残す */
-  let recent: readonly State[] = [];
-  let isStart = true;
-  let wasCalm = false;
-  return ({ player, tell }) => {
-    const { plant, record } = player;
-    const { state } = record;
-    const story = tell();
-    readable(story);
-    const { isCalm, states } = judge(plant, player.recordAt(record.position - 1), [record], story, sum);
-    const since = state.tick - 10 * plant.ticksPerSecond;
-    const isOperated = player.recordAt(record.position - 1).cause.kind === 'control' || record.events.some(({ kind }) => kind === 'scheduled');
-    if (isOperated) [recent, isStart] = [[], false];
-    recent = [...recent, ...states].filter(({ tick }) => tick >= since);
-    if (isCalm) {
-      // 10 秒前から、反応度も熱の出入りも、ほとんど無い（1B-04・1RB-03）。始まりは、ずっと前から釣り合っている
-      if (!isStart && (recent[0] as State).tick > since) throw new Error(`操作してから 10 秒たたないのに、落ち着いていると書いた（${state.tick}）`);
-      for (const each of recent) {
-        const largest = Math.max(...Object.values(storesIn(plant, each)).map(Math.abs));
-        if (Math.abs(inspect(plant, each).reactivity.total) >= 0.1e-5 || largest >= 0.5e6) throw new Error(`${each.tick} で、まだ落ち着いていない（${state.tick}）`);
-      }
-      // 操作をしなければ、その後の 60 秒で、熱出力が 0.05% 以上動かない。重いので、落ち着いたばかりの所と、ときどきだけ見る
-      if (!wasCalm || sum.calm % 25 === 0) stays(plant, state);
-    }
-    wasCalm = isCalm;
-  };
-}
-function stays(plant: Plant, from: State): void {
-  const end = from.tick + 60 * plant.ticksPerSecond;
-  if ((plant.schedule[from.applied]?.tick ?? Infinity) < end) return;
-  for (let state = from; state.tick < end; ) {
-    state = stateAt(plant, state, state.tick + 12 * plant.ticksPerSecond);
-    const moved = Math.abs(inspect(plant, state).power - inspect(plant, from).power) / plant.rated.power;
-    if (moved >= 0.0005) throw new Error(`落ち着いていると書いた後に、熱出力が ${moved} 動いた（${from.tick} → ${state.tick}）`);
-  }
-}
-
 describe('解説と、すべての刻みの値（UI-05・GEN-04、AD-28）', () => {
   const zero = (json: Json): void => void Object.assign(json.core, { doppler: 0, moderator: 0 });
   const same = (): void => undefined;

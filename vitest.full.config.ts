@@ -19,6 +19,8 @@ const CHECKS: Record<CheckName, readonly [parts: number, total: number]> = {
   'TST-08 負荷を下げて 1 日おく': [10, 10],
   'TST-09 でたらめな操作': [20, 200],
   'TST-09 大きなホウ素の操作と、長くおく場合': [12, 12],
+  'UI-15 キセノンとホウ素の解説': [32, 128],
+  'UI-15 止めたまま 60 時間の解説': [1, 1],
 };
 
 export default defineConfig({

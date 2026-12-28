@@ -3,4 +3,4 @@ export { createDigester, type Digest, type Digester, joinDigests } from './diges
 export { explain, type Told } from './explain';
 export { type Happened, happenedIn, type Happening, happeningsOf } from './happenings';
 export type { Extreme, Leg, Mover, Part, Reason } from './leg';
-export type { Compared, Destination, Difference, Drive, Headline, Pending, Place, Story, Topic } from './topics';
+export type { Compared, Destination, Difference, Drive, Headline, Pending, Place, Story, Topic, XenonPart } from './topics';
