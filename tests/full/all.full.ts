@@ -1,6 +1,8 @@
 // 長いテスト（設計書 3.9）。`vitest.full.config.ts` が、試験ごとに組に分けて、このファイルを何度も並列に動かす
 import { expect, inject, it } from 'vitest';
 import { COMBINATIONS, SLOW_SAMPLE_IDS } from '../helpers';
+import { type BwrCaseName, bwrIndexes, checkBwrOutcomes } from '../checks/bwr-outcomes';
+import { checkBwrRandom } from '../checks/bwr-random';
 import { checkCorners, CORNERS } from '../checks/corners';
 import { checkOutcomes } from '../checks/outcomes';
 import { checkPrompt, PROMPT_TRIALS } from '../checks/prompt';
@@ -12,6 +14,9 @@ import { checkStart } from '../checks/start';
 import { checkSteps } from '../checks/steps';
 import { checkLongStay, checkStories } from '../checks/stories';
 import { together } from '../checks/unused';
+
+/** 沸騰水型の実験の、1 つの組（TST-12） */
+const outcomesOf = (name: BwrCaseName) => (part: number, parts: number): Report => checkBwrOutcomes(name, bwrIndexes(name, part, parts));
 
 const CHECKS = {
   'TST-03 定格運転': (part: number, parts: number) => checkOutcomes('steady-1', together(part, parts)),
@@ -34,6 +39,13 @@ const CHECKS = {
   'TST-09 大きなホウ素の操作と、長くおく場合': (part, parts) => checkReturns(every(parts, RETURNS.length, part), 200),
   'UI-15 キセノンとホウ素の解説': (part) => checkStories(part + 1, 4),
   'UI-15 止めたまま 60 時間の解説': () => checkLongStay(),
+  'TST-12 沸騰水型の定格運転': outcomesOf('沸騰水型の定格運転'),
+  'TST-12 再循環の流量を下げる': outcomesOf('再循環の流量を下げる'),
+  'TST-12 圧力の調整を止める': outcomesOf('圧力の調整を止める'),
+  'TST-12 正のボイド係数': outcomesOf('正のボイド係数'),
+  'TST-12 係数 −100': outcomesOf('係数 −100'),
+  'TST-12 係数 +10': outcomesOf('係数 +10'),
+  'TST-13 沸騰水型のでたらめな操作': (part) => checkBwrRandom(part + 1, 50),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

@@ -1,7 +1,7 @@
 import { initialState, parsePlant } from '../../src/engine';
 import { advanceTick, type PlantEvent } from '../../src/engine/bwr/tick';
 import type { State } from '../../src/engine/bwr/state';
-import type { BwrPlant } from '../../src/engine/definition/bwr-compile';
+import { type BwrPlant, compileBwr } from '../../src/engine/definition/bwr-compile';
 import { applySchedule } from '../../src/engine/section';
 import { type Json, put, randomNumbers } from '../helpers';
 
@@ -44,6 +44,9 @@ export function bwrOf(json: Json): BwrPlant {
 /** 項目を書き換えた、沸騰水型の原子炉 */
 export const bwr = (...changes: readonly Put[]): BwrPlant => bwrOf(bwrJson(...changes));
 
+/** 刻みの長さだけを替えた、同じ原子炉 */
+export const retimed = (plant: BwrPlant, ticksPerSecond: number): BwrPlant => compileBwr(plant.definition, ticksPerSecond);
+
 /** 1 刻み。計算できなければ例外 */
 export function tick(plant: BwrPlant, state: State) {
   const result = advanceTick(plant, state);
@@ -51,17 +54,17 @@ export function tick(plant: BwrPlant, state: State) {
   return result;
 }
 
-/** 予定の操作を入れながら、`seconds` 秒か範囲の端まで、1 刻みずつ進める。すべての刻みの状態を `watch` に渡す */
-export function runTicks(plant: BwrPlant, seconds: number, watch: (state: State, before: State) => void = () => {}, from: State = initialState(plant)): { state: State; events: PlantEvent[] } {
+/** 予定の操作を入れながら、`seconds` 秒か範囲の端まで、1 刻みずつ進める。すべての刻みの状態を `watch` に渡し、`false` が返れば、そこで止める */
+export function runTicks(plant: BwrPlant, seconds: number, watch: (state: State, before: State) => unknown = () => {}, from: State = initialState(plant)): { state: State; events: PlantEvent[] } {
   const events: PlantEvent[] = [];
   let state = from;
   while (state.tick < seconds * plant.ticksPerSecond) {
     const due = applySchedule(plant, state);
     const next = tick(plant, due.state);
     events.push(...due.events, ...next.events);
-    watch(next.state, due.state);
+    const isStopped = watch(next.state, due.state) === false;
     ({ state } = next);
-    if (next.events.at(-1)?.kind === 'range-end') break;
+    if (isStopped || next.events.at(-1)?.kind === 'range-end') break;
   }
   return { state, events };
 }

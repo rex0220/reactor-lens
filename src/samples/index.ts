@@ -1,4 +1,8 @@
 import boronDilute1 from './boron-dilute-1.json';
+import bwrFlow1 from './bwr-flow-1.json';
+import bwrSteady1 from './bwr-steady-1.json';
+import bwrValve1 from './bwr-valve-1.json';
+import bwrVoid1 from './bwr-void-1.json';
 import loadDrop1 from './load-drop-1.json';
 import pumpStop1 from './pump-stop-1.json';
 import rodOut1 from './rod-out-1.json';
@@ -22,3 +26,13 @@ export const SAMPLES = Object.freeze({
 export type SampleId = keyof typeof SAMPLES;
 export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
 export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
+
+/** 沸騰水型の 4 つの実験（設計書 7.7）。画面と共有 URL が沸騰水型を扱うまで（7.13 の 3）、選べる実験の一覧とは分けておく */
+export const BWR_SAMPLES = Object.freeze({
+  'bwr-steady-1': bwrSteady1,
+  'bwr-flow-1': bwrFlow1,
+  'bwr-valve-1': bwrValve1,
+  'bwr-void-1': bwrVoid1,
+});
+export type BwrSampleId = keyof typeof BWR_SAMPLES;
+export const BWR_SAMPLE_IDS = Object.freeze(Object.keys(BWR_SAMPLES) as BwrSampleId[]);
