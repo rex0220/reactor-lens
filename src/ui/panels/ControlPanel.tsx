@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SECTION_LENGTHS } from '../../engine';
+import { SECTION_LENGTHS } from '../../engine/pwr-only';
 import type { Text } from '../../text';
 import { clock, fixed, shortClock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';

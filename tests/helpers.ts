@@ -1,4 +1,5 @@
-import { parsePlant, type Plant } from '../src/engine';
+import { parsePlant as parseAny } from '../src/engine';
+import { parsePlant, type Plant } from '../src/engine/pwr-only';
 import type { SampleId } from '../src/samples';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
@@ -65,9 +66,9 @@ export function plantOf(json: Json): Plant {
   return result.plant;
 }
 
-/** 検査で見つかったことを「種類 場所」にして返す。通れば空。 */
+/** 検査で見つかったことを「種類 場所」にして返す。通れば空。どちらの炉型の定義も渡せる。 */
 export function problems(json: unknown): string[] {
-  const result = parsePlant(json);
+  const result = parseAny(json);
   if (result.ok) return [];
   for (const { message } of result.diagnostics) if (message === '') throw new Error('理由がありません（DEF-03）');
   return result.diagnostics.map(({ kind, where }) => `${kind} ${where}`);

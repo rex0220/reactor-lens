@@ -1,4 +1,4 @@
-// 状態から読み出す値（設計書 3.7）。画面に出す数値は、ここで求める
+// 加圧水型の状態から読み出す値（設計書 3.7）。画面に出す数値は、ここで求める
 import { boilingPoint, scramShare } from './constants';
 import type { Plant } from './definition/compile';
 import { decayHeat, type ReactivityParts, thermalPower, totalReactivity } from './kinetics';
@@ -9,6 +9,7 @@ import { coreRise, type HeatFlows, heatFlows, liftForce, pumpHead } from './ther
 
 /** その瞬間の値。熱は W、温度は K、圧力は Pa、反応度は比 */
 export interface Readings extends HeatFlows {
+  readonly type: 'pwr';
   /** 反応度の内訳と、その合計（PHY-01） */
   readonly reactivity: ReactivityParts & { readonly total: number };
   /** 棒を全部抜いたときの反応度（PHY-16） */
@@ -52,6 +53,7 @@ export function inspect(plant: Plant, state: State): Readings {
   const parts = currentReactivity(plant, state);
   const half = coreRise(plant, flows.fuelToWater, flow) / 2;
   return Object.freeze({
+    type: 'pwr',
     ...flows,
     reactivity: Object.freeze({ ...parts, total: totalReactivity(parts) }),
     rodsOut: rodsOut(plant, parts),

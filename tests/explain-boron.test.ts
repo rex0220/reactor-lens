@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SectionLength } from '../src/engine';
+import type { SectionLength } from '../src/engine/pwr-only';
 import { type Json, plantOf, slowJson } from './helpers';
 import { quickly } from './jump';
 import { walk } from './story-tools';

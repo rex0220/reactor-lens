@@ -1,4 +1,4 @@
-import { inspect } from '../../engine';
+import { inspect } from '../../engine/pwr-only';
 import type { Text } from '../../text';
 import { celsius, difference, fixed, megawatts, percent, pressure, reactivity, signed } from '../../text/format';
 import type { Player } from '../model/player';

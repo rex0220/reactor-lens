@@ -1,6 +1,6 @@
 // キセノンとホウ素を計算する実験の、区間・履歴・外から来た状態（STP-11・STP-13・SHR-02・SHR-04。設計書 6.6、AD-34・AD-37）
 import { describe, expect, it } from 'vitest';
-import { advance, createSession, initialState, inspect, isMajor, type Plant, type PlantEvent, restoreState, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
+import { advance, createSession, initialState, inspect, isMajor, type Plant, type PlantEvent, restoreState, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import type { SlowState } from '../src/engine/slow';
 import { changed, isDeepFrozen, type Json, plantOf, put, slowJson } from './helpers';
 import { jump, quickly } from './jump';

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { createSession, inspect, type Plant, type SectionLength, type SessionOptions, type State } from '../../src/engine';
+import { createSession, inspect, type Plant, type SectionLength, type SessionOptions, type State } from '../../src/engine/pwr-only';
 import type { SampleId } from '../../src/samples';
 import { plantOf, type Settings, STANDARD } from '../../src/share/experiment';
 import { TEXTS } from '../../src/text';

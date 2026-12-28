@@ -1,5 +1,5 @@
 // でたらめな原子炉と操作で、キセノンとホウ素の解説を、すべての刻みの値と別に比べる（UI-15。設計書 6.9、付録 E.6）
-import { type Change, inspect } from '../../src/engine';
+import { type Change, inspect } from '../../src/engine/pwr-only';
 import { plantOf, randomNumbers, slowJson } from '../helpers';
 import { quickly } from '../jump';
 import { counts } from '../judge';

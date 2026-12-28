@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, createSession, initialState, type Plant, type SectionLength, type SessionOptions, type State } from '../src/engine';
+import { type Change, createSession, initialState, type Plant, type SectionLength, type SessionOptions, type State } from '../src/engine/pwr-only';
 import { plantOf } from '../src/share/experiment';
 import type { Before } from '../src/ui/model/before';
 import { createPlayer, KEY_SECONDS, type Player } from '../src/ui/model/player';

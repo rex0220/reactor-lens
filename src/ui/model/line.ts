@@ -1,4 +1,4 @@
-import { type HistoryRecord, inspect, type Plant, type State } from '../../engine';
+import { type HistoryRecord, inspect, type Plant, type State } from '../../engine/pwr-only';
 
 // 波形に残す点（docs/architecture.md 5.8、AD-25）。
 //

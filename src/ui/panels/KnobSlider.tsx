@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { CONTROL_RANGES } from '../../engine';
+import { CONTROL_RANGES } from '../../engine/pwr-only';
 import { knobPercent } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { KnobKey } from '../model/player';

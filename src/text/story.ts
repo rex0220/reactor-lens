@@ -1,4 +1,4 @@
-import type { ControlChange, RangeEnd, Readings, ScramReason } from '../engine';
+import type { ControlChange, RangeEnd, Readings, ScramReason } from '../engine/pwr-only';
 import type { Destination, Drive, Extreme, Happened, Headline, Leg, Mover, Pending, Story, Topic, XenonPart } from '../explain';
 import { changeText, eventText } from './events';
 import * as f from './format';

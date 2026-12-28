@@ -1,4 +1,4 @@
-import { type Glance, type HistoryRecord, inspect, type Plant, type PlantEvent, type State } from '../src/engine';
+import { type Glance, type HistoryRecord, inspect, type Plant, type PlantEvent, type State } from '../src/engine/pwr-only';
 import type { Story, Topic } from '../src/explain';
 
 // キセノンとホウ素の話題と、書く順を、すべての刻みの値と別に比べる（UI-15。設計書 6.9）。

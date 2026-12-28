@@ -1,16 +1,17 @@
 // @ts-check
-// 公開した版と、いまのコードを、同じ操作で並べて動かし、違いが無いことを確かめる（DEF-09、docs/architecture.md 6.12 の 2RA-01）。
+// 公開した版と、いまのコードを、同じ操作で並べて動かし、違いが無いことを確かめる（DEF-09・DEF-12、docs/architecture.md 6.12 の 2RA-01、7.12）。
 //
-// 使い方: node scripts/compare-release.mjs [タグ。省けば v1.0.0]
+// 使い方: node scripts/compare-release.mjs [タグ。省けば v1.1.0]
+// その版に無い実験の動かし方は、飛ばす。状態に足した `type` は、比べない（AD-39）。
 // 比べるもの: すべての記録の、状態・わけ・できごと・収支（数はビットまで）と、2 つの言語の解説（文字まで）。
 // タグの無い所（GitHub の浅い写し）では動かない。GitHub では、共有 URL の一覧で確かめる（tests/urls.test.ts）。
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loaderOf, RUNS } from './runs.mjs';
+import { loaderOf, RUNS, SLOW_RUNS } from './runs.mjs';
 
-const tag = process.argv[2] ?? 'v1.0.0';
+const tag = process.argv[2] ?? 'v1.1.0';
 const folder = mkdtempSync(join(tmpdir(), 'reactor-lens-'));
 
 /** 違う所を `found` に足す。後の版で足した項目は、`null` か 0 なら、無いのと同じとみなす @param {unknown} old @param {unknown} now @param {string} where @param {string[]} found */
@@ -21,13 +22,13 @@ function compare(old, now, where, found) {
   }
   const [before, after] = /** @type {[Record<string, unknown>, Record<string, unknown>]} */ ([old, now]);
   for (const key of Object.keys(before)) compare(before[key], after[key], `${where}.${key}`, found);
-  for (const key of Object.keys(after)) if (!Object.hasOwn(before, key) && after[key] !== null && after[key] !== 0) found.push(`${where}.${key}: 無い → ${JSON.stringify(after[key])}`);
+  for (const key of Object.keys(after)) if (!Object.hasOwn(before, key) && after[key] !== null && after[key] !== 0 && !(key === 'type' && where.endsWith('.state'))) found.push(`${where}.${key}: 無い → ${JSON.stringify(after[key])}`);
 }
 
 /** @param {string} root */
 async function sideOf(root) {
   const { load, close } = await loaderOf(root);
-  const [{ plantOf, usualOf }, { createPlayer }, { createTeller }, { TEXTS, tellStory }] = await Promise.all(['share/experiment', 'ui/model/player', 'ui/model/teller', 'text/index'].map(load));
+  const [{ plantOf, usualOf }, { createPlayer }, { createTeller }, { TEXTS, tellStory }, { isSampleId }] = await Promise.all(['share/experiment', 'ui/model/player', 'ui/model/teller', 'text/index', 'samples/index'].map(load));
   /** @param {string} sample @param {object} changes */
   const start = (sample, changes) => {
     const player = createPlayer(plantOf(sample, { ...usualOf(sample), ...changes }));
@@ -45,16 +46,18 @@ async function sideOf(root) {
       read: () => ({ record: player.record, story: Object.values(TEXTS).map((words) => tellStory(createTeller(player).story, words)) }),
     };
   };
-  return { start, close };
+  return { start, close, has: (/** @type {string} */ sample) => isSampleId(sample) };
 }
 
 /** @type {string[]} */
 const found = [];
-let [records, sentences] = [0, 0];
+let [count, records, sentences] = [0, 0, 0];
 try {
   execFileSync('tar', ['-x', '-C', folder], { input: execFileSync('git', ['archive', tag, 'src'], { maxBuffer: 2 ** 28 }) });
   const [old, now] = [await sideOf(folder), await sideOf(process.cwd())];
-  RUNS.forEach(([sample, changes, moves], run) => {
+  const runs = [...RUNS, ...SLOW_RUNS].filter(([sample]) => old.has(sample));
+  count = runs.length;
+  runs.forEach(([sample, changes, moves], run) => {
     const [a, b] = [old.start(sample, changes), now.start(sample, changes)];
     const check = () => {
       const [left, right] = [a.read(), b.read()];
@@ -85,5 +88,5 @@ try {
   rmSync(folder, { recursive: true });
 }
 for (const line of found.slice(0, 20)) console.error(line);
-console.log(`${tag} と比べました（${process.arch}）。${RUNS.length} 通り、記録 ${records} 件、解説 ${sentences} 個。違い ${found.length} 件`);
-process.exitCode = found.length === 0 && records > RUNS.length ? 0 : 1;
+console.log(`${tag} と比べました（${process.arch}）。${count} 通り、記録 ${records} 件、解説 ${sentences} 個。違い ${found.length} 件`);
+process.exitCode = found.length === 0 && count > 0 && records > count ? 0 : 1;

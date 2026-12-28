@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Controls, initialState, parsePlant } from '../src/engine';
+import { type Controls, initialState, parsePlant } from '../src/engine/pwr-only';
 import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { changesFrom, differing, plantOf, type Settings, settingsOf, STANDARD, standardControls } from '../src/share/experiment';
 import { isDeepFrozen } from './helpers';

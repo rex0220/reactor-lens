@@ -1,5 +1,5 @@
 // 何時間も先から始めるテストで使う道具
-import { createSession, type Plant, restoreState, type State } from '../src/engine';
+import { createSession, type Plant, restoreState, type State } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 
 /** 0.1 秒の刻みにした、同じ原子炉 */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Change } from '../src/engine';
+import type { Change } from '../src/engine/pwr-only';
 import { plantOf, slowJson } from './helpers';
 import { counts } from './judge';
 import { checker, stage } from './story-tools';

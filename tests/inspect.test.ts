@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, initialState, inspect, type State } from '../src/engine';
+import { advance, initialState, inspect, type State } from '../src/engine/pwr-only';
 import { toCelsius } from '../src/engine/units';
 import { changed, isDeepFrozen, plantOf, put, standard } from './helpers';
 

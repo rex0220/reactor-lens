@@ -1,4 +1,4 @@
-import type { Glance, Plant, Readings, State, XenonRates } from '../engine';
+import type { Glance, Plant, Readings, State, XenonRates } from '../engine/pwr-only';
 
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
 // 記録の値だけを比べると、途中の山や、反応度の符号の変わり目を見落とす（1B-02・1RB-01・1RB-05）。

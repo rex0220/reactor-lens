@@ -1,5 +1,5 @@
 // 解説のテストで使う道具（UI-05・UI-15）
-import { type Change, type HistoryRecord, inspect, type Plant, type SectionLength, type State, stateAt } from '../src/engine';
+import { type Change, type HistoryRecord, inspect, type Plant, type SectionLength, type State, stateAt } from '../src/engine/pwr-only';
 import { type Digest, explain, joinDigests, type Story, type Topic } from '../src/explain';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';

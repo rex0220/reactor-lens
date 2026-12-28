@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { inspect, type Plant, type Readings } from '../../engine';
+import { inspect, type Plant, type Readings } from '../../engine/pwr-only';
 import type { Span } from '../../share/look';
 import type { Text } from '../../text';
 import { barPcm, fixed, signed } from '../../text/format';

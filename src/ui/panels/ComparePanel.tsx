@@ -1,4 +1,4 @@
-import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type Readings, type State } from '../../engine';
+import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type Readings, type State } from '../../engine/pwr-only';
 import { differing, type SettingKey, type Settings, settingsOf } from '../../share/experiment';
 import { COEFFICIENT_UNIT, settingText, type Text, writeNumber } from '../../text';
 import { clock, fixed, inCelsius, signed, subtract } from '../../text/format';

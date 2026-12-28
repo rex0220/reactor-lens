@@ -1,6 +1,6 @@
 // ヨウ素・キセノン・ホウ素の計算（PHY-12〜PHY-16・STP-12・STP-13。設計書 6.2〜6.5、AD-31〜AD-33）
 import { describe, expect, it } from 'vitest';
-import { advance, type Change, initialState, inspect, isMajor, type Plant, type PlantEvent, startSection, type State, stateAt, withControls } from '../src/engine';
+import { advance, type Change, initialState, inspect, isMajor, type Plant, type PlantEvent, startSection, type State, stateAt, withControls } from '../src/engine/pwr-only';
 import { rodShare } from '../src/engine/constants';
 import { compilePlant, type Slow } from '../src/engine/definition/compile';
 import { applyChange, currentReactivity, rangeEnd, rodsOut } from '../src/engine/state';

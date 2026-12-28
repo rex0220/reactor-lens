@@ -1,4 +1,4 @@
-import type { Plant, PlantEvent, Readings, State, XenonRates } from '../engine';
+import type { Plant, PlantEvent, Readings, State, XenonRates } from '../engine/pwr-only';
 import { type Digest, written } from './digest';
 import { type Part, PARTS } from './leg';
 import type { Topic, XenonPart } from './topics';

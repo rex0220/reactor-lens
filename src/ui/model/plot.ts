@@ -1,4 +1,4 @@
-import type { HistoryRecord, State } from '../../engine';
+import type { HistoryRecord, State } from '../../engine/pwr-only';
 import type { Line, Point } from './line';
 
 // 反応度の内訳と波形の、範囲・目盛り・線・印の名前（docs/architecture.md 5.8）。

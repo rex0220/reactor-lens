@@ -1,6 +1,6 @@
 // 使われなかった仮の値だけが違う組を省いても、結果が変わらないこと（設計書 6.12）
 import { describe, expect, it } from 'vitest';
-import { initialState, type State } from '../src/engine';
+import { initialState, type State } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import { checkOutcomes } from './checks/outcomes';
 import { every, type Report, Tally } from './checks/report';

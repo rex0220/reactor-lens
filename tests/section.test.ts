@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Advance, Plant, PlantEvent, SectionLength, State } from '../src/engine';
-import { advance, initialState, inspect, isMajor, SECTION_LENGTHS } from '../src/engine';
+import type { Advance, Plant, PlantEvent, SectionLength, State } from '../src/engine/pwr-only';
+import { advance, initialState, inspect, isMajor, SECTION_LENGTHS } from '../src/engine/pwr-only';
 import { currentReactivity } from '../src/engine/state';
 import { changed, isDeepFrozen, type Json, plantOf, put } from './helpers';
 

@@ -1,4 +1,4 @@
-import { BORON_RANGE, initialState, type Plant, type PlantEvent, type State } from '../src/engine';
+import { BORON_RANGE, initialState, type Plant, type PlantEvent, type State } from '../src/engine/pwr-only';
 import { applySchedule } from '../src/engine/section';
 import { advanceTick } from '../src/engine/tick';
 

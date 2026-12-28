@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, createSession, type PlantEvent, type Session } from '../src/engine';
+import { type Change, createSession, type PlantEvent, type Session } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import type { Happening } from '../src/explain';
 import { createNotes, LANDMARKS, type Notes } from '../src/ui/model/landmarks';

@@ -1,4 +1,4 @@
-import { type HistoryRecord, inspect, type Plant, type PlantEvent, type Readings, type State } from '../engine';
+import { type HistoryRecord, inspect, type Plant, type PlantEvent, type Readings, type State } from '../engine/pwr-only';
 import { type Digest, isCalm, NOTABLE_STORE, storesOf, written } from './digest';
 import { type Happened, happenedIn } from './happenings';
 import { type Course, courseOf } from './leg';

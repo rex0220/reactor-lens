@@ -1,4 +1,4 @@
-import { inspect } from '../../engine';
+import { inspect } from '../../engine/pwr-only';
 import { type Tab, TABS } from '../../share/look';
 import type { Text } from '../../text';
 import { celsius, clock, concentration, cubicMetres, fixed, megajoules, megawatts, percent, pressure, reactivity, signed } from '../../text/format';

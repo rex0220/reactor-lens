@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plant, SectionLength } from '../src/engine';
+import type { Plant, SectionLength } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import { SPANS } from '../src/share/look';
 import { type Point, QUANTITIES, SLOW_QUANTITIES, valueAt } from '../src/ui/model/line';

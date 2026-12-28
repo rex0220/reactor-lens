@@ -1,5 +1,5 @@
 // 始めの釣り合い（DEF-04）。12 個の値の 4,096 通りで、何もせずに 10 秒進めても、動かないか
-import { initialState } from '../../src/engine';
+import { initialState } from '../../src/engine/pwr-only';
 import { boilingMargin } from '../../src/engine/state';
 import { steamVolume, waterVolume } from '../../src/engine/pressurizer';
 import { plantOf, put, standard, variant } from '../helpers';

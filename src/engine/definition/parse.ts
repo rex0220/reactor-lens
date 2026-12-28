@@ -1,6 +1,10 @@
+// 定義の JSON の検査（DEF-02・DEF-03・DEF-08。設計書 3.2・7.3）。項目の表は炉型で分け、調べ方と知らせ方は、同じものを使う
+import type { Plant, PlantOf, ReactorType } from '../kinds';
 import { TENTHS } from '../units';
-import { compilePlant, type Plant } from './compile';
-import type { ControlChange, Diagnostic, PlantDefinition, ScheduledDefinition } from './types';
+import { BWR_SHAPE } from './bwr-ranges';
+import { PWR_SHAPE } from './ranges';
+import { between, type Range, type Shape } from './shape';
+import type { Diagnostic } from './types';
 
 export const FORMAT = 'reactor-lens-plant';
 export const VERSION = 1;
@@ -11,71 +15,11 @@ export type ParseResult =
 
 type Fields = Readonly<Record<string, unknown>>;
 
-/** 数の範囲。端の値を含む。JSON の単位のまま比べる（設計書 3.2） */
-export interface Range {
-  readonly min: number;
-  readonly max: number;
-}
-const between = (min: number, max: number): Range => ({ min, max });
-/** 標準の値に固定する項目（P9）。後の版で標準の値を変えても、公開した定義の意味が変わらないように、定義には書く */
-const only = (value: number): Range => ({ min: value, max: value });
+const SHAPES: { readonly [T in ReactorType]: Shape<T> } = { pwr: PWR_SHAPE, bwr: BWR_SHAPE };
+const isReactorType = (value: unknown): value is ReactorType => typeof value === 'string' && Object.hasOwn(SHAPES, value);
+
 const contains = ({ min, max }: Range, value: number): boolean => value >= min && value <= max;
 const describe = ({ min, max }: Range): string => (min === max ? `標準の値 ${min} だけを使えます。` : `${min} 以上 ${max} 以下にしてください。`);
-
-type NumberKeys<T> = { [K in keyof T]-?: T[K] extends number ? K : never }[keyof T];
-type Ranges<T> = Readonly<Record<NumberKeys<T>, Range>>;
-
-// 範囲の端は、十進の数で書く。`36 × 1.2` のように計算すると、丸め誤差で、端の値そのものが外れる
-/** 炉心の値の範囲。画面で組み替えられるのは、`doppler` と `moderator`（pcm/K） */
-export const CORE_RANGES: Ranges<PlantDefinition['core']> = {
-  power: only(3000),
-  fuelTemperature: between(581.6, 718.4),
-  fuelHeatCapacity: between(28.8, 43.2),
-  filmShare: only(0.05),
-  delayedFraction: only(650),
-  generationTime: only(20),
-  doppler: between(-5, 0),
-  moderator: between(-40, 0),
-  fuelLimit: only(1500),
-};
-const RODS: Ranges<PlantDefinition['rods']> = { worth: only(4000), strokeTime: only(190), scramWorth: only(4526) };
-const PRIMARY: Ranges<PlantDefinition['primary']> = {
-  inlet: only(290),
-  outlet: only(326),
-  heatCapacity: between(1000, 1500),
-  expansion: between(0.7488, 1.1232),
-  coastdown: between(8, 12),
-  buoyancy: only(0.011),
-};
-const PRESSURIZER: Ranges<PlantDefinition['pressurizer']> = {
-  pressure: only(15.5),
-  water: only(24.6),
-  steam: only(21.4),
-  spray: between(0.16, 0.24),
-  heater: only(0.0152),
-  reliefFlow: between(0.392, 0.588),
-  reliefOpen: only(16.2),
-  reliefClose: only(16.06),
-};
-const SECONDARY: Ranges<PlantDefinition['secondary']> = {
-  temperature: between(268.4, 281.6),
-  heatCapacity: between(720, 1080),
-  tubeShare: only(0.25),
-  loadRate: only(20),
-  dumpFrom: only(292),
-  dumpSlope: between(300, 450),
-  dumpMax: only(3600),
-  electric: only(1000),
-};
-const XENON: Ranges<NonNullable<PlantDefinition['xenon']>> = { worth: only(2850), iodineHalfLife: only(6.6), xenonHalfLife: only(9.1), iodineYield: only(5.9), xenonYield: only(0.3), burnup: only(3.3) };
-/** 選べるホウ素の濃度（ppm）。真水で薄めても 0 にはならないので、下の端は 1（AD-32） */
-export const BORON_RANGE = between(1, 2000);
-const BORON: Ranges<NonNullable<PlantDefinition['boron']>> = { worth: only(-8), start: BORON_RANGE, dilution: only(12), boration: only(3), supply: only(7000) };
-const TRIPS: Ranges<PlantDefinition['trips']> = { power: only(118), highPressure: only(16.55), lowPressure: only(12.96), flow: only(90) };
-const START: Ranges<PlantDefinition['start']> = { power: between(10, 100), rod: only(20) };
-/** 操作の数の範囲（%） */
-export const CONTROL_RANGES = { rod: between(0, 100), pumpSpeed: between(50, 110), load: between(0, 110) } as const;
-const SWITCHES = ['pump', 'autoScram'] as const;
 
 /** 予定の操作の時刻（秒）と、件数 */
 const SCHEDULE_TIME = between(0.1, 86_400);
@@ -90,7 +34,6 @@ const isSwitch = (value: unknown): value is boolean => typeof value === 'boolean
 const isTrue = (value: unknown): value is true => value === true;
 const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
 const isName = (value: unknown): value is string => typeof value === 'string' && value !== '' && [...value].length <= MAX_NAME;
-const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
 
 /** `JSON.parse` した値を検査し、動かせる原子炉にする。見つかる誤りは、まとめて返す（DEF-02・DEF-03・DEF-08）。 */
 export function parsePlant(input: unknown): ParseResult {
@@ -111,14 +54,17 @@ export function parsePlant(input: unknown): ParseResult {
     report('version', `読める版は ${VERSION} だけです。`);
     return failed();
   }
-  if (input.type === 'bwr') {
-    report('type', '沸騰水型（"bwr"）は、まだ動かせません。', 'unsupported');
+  if (!isReactorType(input.type)) {
+    report('type', '炉型は "pwr" か "bwr" にしてください。');
     return failed();
   }
-  if (input.type !== 'pwr') {
-    report('type', '炉型は "pwr" にしてください。');
-    return failed();
-  }
+  return parseFields(input, SHAPES[input.type] as Shape, found);
+}
+
+/** 1 つの炉型の項目を、表に合わせて調べる。`Shape` は、その炉型のもの */
+function parseFields<T extends ReactorType>(top: Fields, shape: Shape<T>, found: Diagnostic[]): ParseResult {
+  const failed = (): ParseResult => ({ ok: false, diagnostics: found });
+  const report = (where: string, message: string, kind: Diagnostic['kind'] = 'error'): void => void found.push({ kind, where, message });
 
   const pathOf = (where: string, key: string): string => {
     if (!/^\w+$/.test(key)) return `${where}[${JSON.stringify(key)}]`; // `core.power` という名前と、core の中の power を区別する
@@ -134,8 +80,8 @@ export function parsePlant(input: unknown): ParseResult {
     report(pathOf(where, key), Object.hasOwn(fields, key) ? `${expected}にしてください。` : '項目がありません。');
     return undefined;
   };
-  const readNumber = (fields: Fields, where: string, key: string, range: Range): number | undefined => {
-    const value = read(fields, where, key, isNumber, '数');
+  const readNumber = (fields: Fields, where: string, key: string, range: Range, expected = '数'): number | undefined => {
+    const value = read(fields, where, key, isNumber, expected);
     if (value === undefined) return undefined;
     if (contains(range, value)) return value + 0; // -0 を 0 にそろえる
     report(pathOf(where, key), describe(range));
@@ -145,32 +91,25 @@ export function parsePlant(input: unknown): ParseResult {
   const readGroup = (key: string, ranges: Readonly<Record<string, Range>>, switches: readonly string[] = []): Record<string, unknown> => {
     const fields = read(top, '', key, isFields, 'オブジェクト');
     if (fields === undefined) return {};
-    checkUnknown(fields, key, [...keysOf(ranges), ...switches]);
+    checkUnknown(fields, key, [...Object.keys(ranges), ...switches]);
     return {
-      ...Object.fromEntries(keysOf(ranges).map((name) => [name, readNumber(fields, key, name, ranges[name] as Range)])),
+      ...Object.fromEntries(Object.entries(ranges).map(([name, range]) => [name, readNumber(fields, key, name, range)])),
       ...Object.fromEntries(switches.map((name) => [name, read(fields, key, name, isSwitch, 'true か false ')])),
     };
   };
 
-  const top: Fields = input;
-  checkUnknown(top, '', ['format', 'version', 'type', 'name', 'core', 'rods', 'primary', 'pressurizer', 'secondary', 'trips', 'start', 'schedule', ...SLOW]);
+  checkUnknown(top, '', ['format', 'version', 'type', 'name', ...shape.groups.map(([key]) => key), 'schedule', ...SLOW]);
   const name = read(top, '', 'name', isName, `1〜${MAX_NAME} 文字の文字列`);
-  const groups = {
-    core: readGroup('core', CORE_RANGES, ['decayHeat']),
-    rods: readGroup('rods', RODS),
-    primary: readGroup('primary', PRIMARY),
-    pressurizer: readGroup('pressurizer', PRESSURIZER),
-    secondary: readGroup('secondary', SECONDARY),
-    trips: readGroup('trips', TRIPS),
-    start: readGroup('start', START, ['autoScram']),
-  };
-  const isSlow = SLOW.some((key) => Object.hasOwn(top, key));
-  for (const key of SLOW) if (isSlow && !Object.hasOwn(top, key)) report(key, '"xenon" と "boron" は、両方書くか、どちらも書かないでください。');
-  const slow = Object.fromEntries(SLOW.filter((key) => Object.hasOwn(top, key)).map((key) => [key, readGroup(key, key === 'xenon' ? XENON : BORON)]));
+  const groups = Object.fromEntries(shape.groups.map(([key, ranges, switches]) => [key, readGroup(key, ranges, switches)]));
+  const written = SLOW.filter((key) => Object.hasOwn(top, key));
+  const slowShape = written.length > 0 ? shape.slow : null;
+  if (!shape.slow) for (const key of written) report(key, '沸騰水型では、キセノンとホウ素を計算できません。', 'unsupported');
+  if (slowShape) for (const key of SLOW) if (!written.includes(key)) report(key, '"xenon" と "boron" は、両方書くか、どちらも書かないでください。');
+  const slow = slowShape && Object.fromEntries(written.map((key) => [key, readGroup(key, slowShape[key])]));
 
   const list = read(top, '', 'schedule', isList, '配列') ?? [];
   if (list.length > MAX_SCHEDULE) report('schedule', `予定の操作は ${MAX_SCHEDULE} 件までにしてください。`);
-  const schedule: Partial<ScheduledDefinition>[] = [];
+  const schedule: { readonly at: number | undefined; readonly set: Fields | undefined }[] = [];
   let before = 0; // 1 つ前の、正しく書かれた時刻
   for (const [index, value] of list.slice(0, MAX_SCHEDULE).entries()) {
     const where = `schedule[${index}]`;
@@ -189,24 +128,31 @@ export function parsePlant(input: unknown): ParseResult {
       }
     }
     const fields = read(value, where, 'set', isFields, 'オブジェクト');
-    schedule.push({ at, set: fields && readChange(fields, `${where}.set`) } as Partial<ScheduledDefinition>);
+    schedule.push({ at, set: fields && readChange(fields, `${where}.set`) });
   }
-  function readChange(fields: Fields, where: string): ControlChange {
-    const keys = [...keysOf(CONTROL_RANGES), ...(isSlow ? ['boron'] : []), ...SWITCHES, 'scram'];
-    if (!isSlow && Object.hasOwn(fields, 'boron')) report(pathOf(where, 'boron'), 'ホウ素を計算しない定義では、使えません。');
-    checkUnknown(fields, where, [...keys, 'boron']);
+  function readChange(fields: Fields, where: string): Fields {
+    const numbers = slowShape ? { ...shape.controls, boron: slowShape.goal } : shape.controls;
+    const keys = [...Object.keys(numbers), ...shape.switches, 'scram'];
+    if (shape.slow && !slowShape && Object.hasOwn(fields, 'boron')) report(pathOf(where, 'boron'), 'ホウ素を計算しない定義では、使えません。');
+    checkUnknown(fields, where, shape.slow ? [...keys, 'boron'] : keys);
     if (Object.keys(fields).length === 0) report(where, '操作を 1 つ以上書いてください。');
     const given = keys.filter((key) => Object.hasOwn(fields, key));
     if (given.includes('scram') && given.length > 1) report(where, '"scram" は、ほかの操作と一緒には書けません。');
     const entries: [string, unknown][] = [];
-    for (const key of keysOf(CONTROL_RANGES)) if (given.includes(key)) entries.push([key, readNumber(fields, where, key, CONTROL_RANGES[key])]);
-    if (given.includes('boron')) entries.push(['boron', readNumber(fields, where, 'boron', BORON_RANGE)]);
-    for (const key of SWITCHES) if (given.includes(key)) entries.push([key, read(fields, where, key, isSwitch, 'true か false ')]);
+    for (const [key, range] of Object.entries(numbers)) {
+      if (!given.includes(key)) continue;
+      const isNullable = shape.nullable?.includes(key);
+      entries.push([key, isNullable && fields[key] === null ? null : readNumber(fields, where, key, range, isNullable ? '数か null ' : '数')]);
+    }
+    for (const key of shape.switches) if (given.includes(key)) entries.push([key, read(fields, where, key, isSwitch, 'true か false ')]);
     if (given.includes('scram')) entries.push(['scram', read(fields, where, 'scram', isTrue, 'true ')]);
     return Object.fromEntries(entries);
   }
 
   if (found.length > 0) return failed();
   // 誤りが無ければ、すべての項目がそろっている
-  return { ok: true, plant: compilePlant({ name, ...groups, ...slow, schedule } as unknown as PlantDefinition) };
+  const plant: PlantOf<T> = shape.compile({ name, ...groups, ...slow, schedule });
+  const problem = shape.review?.(plant);
+  if (problem) found.push(problem);
+  return problem ? failed() : { ok: true, plant };
 }

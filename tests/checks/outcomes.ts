@@ -1,5 +1,5 @@
 // 4 つの実験の結末が、12 個の仮の値を 20% ずつ増減した 4,096 通りで変わらないか（TST-03）。合否の表は設計書 3.8
-import { initialState, type Plant, type PlantEvent, type State } from '../../src/engine';
+import { initialState, type Plant, type PlantEvent, type State } from '../../src/engine/pwr-only';
 import { thermalPower } from '../../src/engine/kinetics';
 import { boilingMargin, currentReactivity } from '../../src/engine/state';
 import { SAMPLES } from '../../src/samples';

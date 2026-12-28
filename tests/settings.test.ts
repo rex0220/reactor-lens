@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Controls } from '../src/engine';
+import type { Controls } from '../src/engine/pwr-only';
 import type { SampleId } from '../src/samples';
 import { BUILD_RANGES, NUMBER_KEYS, plantOf, type Settings, STANDARD, standardControls } from '../src/share/experiment';
 import { differenceText, longestOf, rangeOf, readNumber, settingText, TEXTS, writeNumber } from '../src/text';

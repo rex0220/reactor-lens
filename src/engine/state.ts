@@ -1,4 +1,4 @@
-// 状態と操作、範囲の端とスクラムの条件の判断（PHY-10・PHY-11・STP-07。設計書 3.4、AD-06・AD-17）
+// 加圧水型の、状態と操作、範囲の端とスクラムの条件の判断（PHY-10・PHY-11・STP-07。設計書 3.4、AD-06・AD-17）
 import { boilingPoint, PRESSURE_LIMIT, rodShare, VOLUME_LIMIT } from './constants';
 import type { Change, Plant } from './definition/compile';
 import { type ReactivityParts, reactivityParts, totalReactivity } from './kinetics';
@@ -30,6 +30,7 @@ export interface Scram {
 
 /** ある時刻の原子炉。書き換えない値で、中まで凍結して返す（ENG-03） */
 export interface State extends Thermal, PressureState {
+  readonly type: 'pwr';
   /** 始めからの刻みの数 */
   readonly tick: number;
   /** 核分裂の出力。定格を 1 とする */
@@ -52,6 +53,7 @@ export interface State extends Thermal, PressureState {
 export function initialState({ start, kinetics, rated, slow }: Plant): State {
   const { power, rod, autoScram, fuel, water, steamSide, flow } = start;
   return Object.freeze({
+    type: 'pwr',
     tick: 0,
     neutron: power,
     precursors: Object.freeze(kinetics.whole.groups.map(() => power)),
@@ -111,8 +113,13 @@ export function rangeEnd(plant: Plant, state: State): RangeEnd | null {
 }
 
 type Watched = Pick<State, 'neutron' | 'pressure' | 'flow'>;
-/** 自動スクラムの条件（PHY-10）。値が 0 を超えたら働く。同じ時刻に越えたら、上のものを理由にする */
-const TRIPS: readonly { readonly reason: TripReason; readonly excess: (plant: Plant, state: Watched) => number }[] = [
+/** 自動スクラムの条件 1 つ。`excess` が 0 を超えたら働く */
+export interface Trip<Reason, Reactor, Values> {
+  readonly reason: Reason;
+  readonly excess: (plant: Reactor, state: Values) => number;
+}
+/** 自動スクラムの条件（PHY-10）。同じ時刻に越えたら、上のものを理由にする */
+const TRIPS: readonly Trip<TripReason, Plant, Watched>[] = [
   { reason: 'power', excess: ({ trips }, { neutron }) => neutron - trips.power },
   { reason: 'high-pressure', excess: ({ trips }, { pressure }) => pressure - trips.highPressure },
   { reason: 'low-pressure', excess: ({ trips }, { pressure }) => trips.lowPressure - pressure },
@@ -120,9 +127,9 @@ const TRIPS: readonly { readonly reason: TripReason; readonly excess: (plant: Pl
 ];
 
 /** `before` から `after` までの間で、いちばん早く越えた条件と、その時刻（初めを 0、終わりを 1 とする）。越えていなければ `null` */
-export function firstTrip(plant: Plant, before: Watched, after: Watched): { reason: TripReason; at: number } | null {
-  let first: { reason: TripReason; at: number } | null = null;
-  for (const { reason, excess } of TRIPS) {
+export function earliest<Reason, Reactor, Values>(trips: readonly Trip<Reason, Reactor, Values>[], plant: Reactor, before: Values, after: Values): { reason: Reason; at: number } | null {
+  let first: { reason: Reason; at: number } | null = null;
+  for (const { reason, excess } of trips) {
     const [from, to] = [excess(plant, before), excess(plant, after)];
     // 初めから越えていれば、終わりに外れていても働く。自動スクラムを入れ直したときに起きる
     if (from <= 0 && to <= 0) continue;
@@ -131,3 +138,4 @@ export function firstTrip(plant: Plant, before: Watched, after: Watched): { reas
   }
   return first;
 }
+export const firstTrip = (plant: Plant, before: Watched, after: Watched): { reason: TripReason; at: number } | null => earliest(TRIPS, plant, before, after);

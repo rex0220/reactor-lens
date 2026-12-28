@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { inspect } from '../../src/engine';
+import { inspect } from '../../src/engine/pwr-only';
 import type { PlayerHandle } from '../../src/ui/hooks/use-player';
 import { createPlayer, type Player } from '../../src/ui/model/player';
 import { ReactivityFigure } from '../../src/ui/panels/ReactivityFigure';

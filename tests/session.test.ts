@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, type Change, createSession, DEFAULT_HISTORY_LIMIT, type Energy, type HistoryRecord, initialState, type Plant, type PlantEvent, type SectionLength, type Session, type State, type Stop, withControls } from '../src/engine';
+import { advance, type Change, createSession, DEFAULT_HISTORY_LIMIT, type Energy, type HistoryRecord, initialState, type Plant, type PlantEvent, type SectionLength, type Session, type State, type Stop, withControls } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { changed, isDeepFrozen, plantOf, put, randomNumbers } from './helpers';
 

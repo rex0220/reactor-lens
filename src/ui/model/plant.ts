@@ -1,4 +1,4 @@
-import { inspect, type Plant, rodShare, type State } from '../../engine';
+import { inspect, type Plant, rodShare, type State } from '../../engine/pwr-only';
 
 // 系統図の形（docs/architecture.md 5.7）。部品の形と大きさ、印の速さは模式で、位置と色と長さだけを、計算の値で決める。
 

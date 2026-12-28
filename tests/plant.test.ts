@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, inspect, initialState, parsePlant, type Plant, type State, withControls } from '../src/engine';
+import { advance, inspect, initialState, parsePlant, type Plant, type State, withControls } from '../src/engine/pwr-only';
 import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { createDrift, dashFor, drawingOf, flowsOf, frameFor, fuelColor, insertionFor, PITCH, SHAPES, waterColor } from '../src/ui/model/plant';
 import { runTicks } from './run';

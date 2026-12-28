@@ -1,4 +1,4 @@
-import { type HistoryRecord, isMajor } from '../../engine';
+import { type HistoryRecord, isMajor } from '../../engine/pwr-only';
 import { type Digest, explain, joinDigests, type Story } from '../../explain';
 import type { Player } from './player';
 

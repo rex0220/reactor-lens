@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BORON_RANGE, createSession, DEFAULT_HISTORY_LIMIT, inspect, type PlantDefinition, type Readings, SECTION_LENGTHS, type State } from '../src/engine';
+import { BORON_RANGE, createSession, DEFAULT_HISTORY_LIMIT, inspect, type PlantDefinition, type Readings, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { moveThermal, thermalRates } from '../src/engine/thermal';
 import { DECAY_GROUPS, DELAYED_GROUPS, PRESSURE_LIMIT, scramShare, TICKS_PER_SECOND, VOLUME_LIMIT } from '../src/engine/constants';

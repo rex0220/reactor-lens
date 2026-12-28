@@ -1,4 +1,4 @@
-import { type Change, type Computation, createSession, type Done, type HistoryRecord, isMajor, type Opening, type Plant, type PlantEvent, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine';
+import { type Change, type Computation, createSession, type Done, type HistoryRecord, isMajor, type Opening, type Plant, type PlantEvent, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine/pwr-only';
 import type { Digest } from '../../explain';
 import { FIRST_LENGTH } from '../../share/look';
 import { type Before, createMemory } from './before';

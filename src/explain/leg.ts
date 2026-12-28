@@ -1,4 +1,4 @@
-import type { Glance, Plant } from '../engine';
+import type { Glance, Plant } from '../engine/pwr-only';
 import { type Band, type Digest, written } from './digest';
 
 // 熱出力がどう動き、それを反応度で説明できるか（docs/architecture.md 5.9、AD-28）。

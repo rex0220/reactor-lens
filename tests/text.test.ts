@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, type PlantEvent, type RangeEnd, type ScramReason, type Stop } from '../src/engine';
+import { initialState, type PlantEvent, type RangeEnd, type ScramReason, type Stop } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import { type Around, changeText, eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
 import { barPcm, celsius, clock, concentration, difference, fixed, knobPercent, megajoules, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';

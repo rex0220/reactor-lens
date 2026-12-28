@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
+import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import type { SampleId } from '../src/samples';
 import { createLines, pointOf, type Point, QUANTITIES, type Quantity, SLOW_QUANTITIES, TOLERANCE, valueAt } from '../src/ui/model/line';
 import { createPlayer, type Player } from '../src/ui/model/player';

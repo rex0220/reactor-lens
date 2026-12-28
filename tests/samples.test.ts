@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, initialState, inspect, type PlantEvent, type State } from '../src/engine';
+import { advance, initialState, inspect, type PlantEvent, type Readings, type State } from '../src/engine/pwr-only';
 import { thermalPower } from '../src/engine/kinetics';
 import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { observeSlow } from './checks/slow-outcomes';
@@ -12,18 +12,18 @@ function observe(id: SampleId, seconds: number, marks: readonly number[] = [], .
   for (const [path, value] of changes) put(path, value)(json);
   const plant = plantOf(json);
   const highest = { neutron: 0, power: 0, at: 0 };
-  const states = new Map<number, ReturnType<typeof inspect>>();
+  const states = new Map<number, Readings>();
   const { state, events } = runTicks(plant, seconds, (now) => {
     const time = now.tick / plant.ticksPerSecond;
     if (now.neutron > highest.neutron) [highest.neutron, highest.at] = [now.neutron, time];
     highest.power = Math.max(highest.power, thermalPower(plant.kinetics, now.neutron, now.decay));
     if (marks.includes(time)) states.set(time, inspect(plant, now));
   });
-  const at = (mark: number) => states.get(mark) as ReturnType<typeof inspect>;
+  const at = (mark: number) => states.get(mark) as Readings;
   return { plant, state, at, highest, end: inspect(plant, state), events: named(plant, events) };
 }
 const celsius = (kelvin: number): number => kelvin - 273.15;
-const pcm = ({ reactivity }: ReturnType<typeof inspect>): number[] => [reactivity.rods, reactivity.doppler, reactivity.moderator].map((part) => Number((part * 1e5).toFixed(1)));
+const pcm = ({ reactivity }: Readings): number[] => [reactivity.rods, reactivity.doppler, reactivity.moderator].map((part) => Number((part * 1e5).toFixed(1)));
 
 it('選べる実験は 7 つで、キセノンとホウ素を計算する 3 つを、後に並べる（6.7）', () => {
   expect(SAMPLE_IDS).toEqual([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]);
@@ -112,7 +112,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
 describe('キセノンとホウ素の 3 つの実験（要件 11.5、設計書 6.7。標準の値）', () => {
   /** 実験を最後まで動かし、`hours` の時刻の値を集める。40 時間の 2 つは、0.1 秒の刻み（TST-08） */
   function seen(id: SlowSampleId, ...hours: number[]) {
-    const marks = new Map<number, ReturnType<typeof inspect>>();
+    const marks = new Map<number, Readings>();
     const outs: number[] = [];
     const result = observeSlow(id, SAMPLES[id], undefined, undefined, (plant, now) => {
       const time = now.tick / plant.ticksPerSecond / 3600;

@@ -1,4 +1,4 @@
-import type { Change, Controls, Plant, PlantEvent, State, Stop } from '../engine';
+import type { Change, Controls, Plant, PlantEvent, State, Stop } from '../engine/pwr-only';
 import { concentration, knobPercent, percent, pressure } from './format';
 import type { Text } from './index';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ControlChange, initialState, inspect, type PlantEvent, type RangeEnd, type Readings, type ScramReason, type State, type XenonRates } from '../src/engine';
+import { type ControlChange, initialState, inspect, type PlantEvent, type RangeEnd, type Readings, type ScramReason, type State, type XenonRates } from '../src/engine/pwr-only';
 import type { Destination, Drive, Happened, Headline, Leg, Mover, Pending, Reason, Story, Topic, XenonPart } from '../src/explain';
 import { SAMPLES } from '../src/samples';
 import { tellStory, type Text, TEXTS } from '../src/text';

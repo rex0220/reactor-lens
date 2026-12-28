@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LAST_TICK } from '../../src/engine';
+import { LAST_TICK } from '../../src/engine/pwr-only';
 import type { SampleId } from '../../src/samples';
 import { plantOf, type Settings, usualOf } from '../../src/share/experiment';
 import { FIRST_LOOK, type Look } from '../../src/share/look';

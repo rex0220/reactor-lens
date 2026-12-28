@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plant } from '../src/engine';
+import type { Plant } from '../src/engine/pwr-only';
 import { coreRise, heatFlows, moveThermal, pumpHead, type Thermal, thermalRates } from '../src/engine/thermal';
 import { toKelvin } from '../src/engine/units';
 import { changed, plantOf, put, standard } from './helpers';

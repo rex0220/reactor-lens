@@ -1,4 +1,4 @@
-import type { Controls, Plant } from '../engine';
+import type { Controls, Plant } from '../engine/pwr-only';
 import { BORON_GOALS, BUILD_RANGES, type Difference, type NumberKey, type SettingKey, type Settings, settingsOf, STANDARD, standardControls } from '../share/experiment';
 import { concentration, knobPercent } from './format';
 import type { Text } from './index';

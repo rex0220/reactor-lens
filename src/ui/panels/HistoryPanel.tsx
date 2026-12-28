@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Controls } from '../../engine';
+import type { Controls } from '../../engine/pwr-only';
 import { changeText, eventText, type Text } from '../../text';
 import { clock, fixed } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';

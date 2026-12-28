@@ -1,4 +1,4 @@
-import type { PlantEvent, Session } from '../../engine';
+import type { PlantEvent, Session } from '../../engine/pwr-only';
 import { type Happening, happeningsOf } from '../../explain';
 
 // 残っている記録の、できごとと手の操作の控え（docs/architecture.md 5.8・5.10）。履歴の欄、「直前へ」、波形の印で使う。

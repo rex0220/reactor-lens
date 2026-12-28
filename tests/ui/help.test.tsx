@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_HISTORY_LIMIT } from '../../src/engine';
+import { DEFAULT_HISTORY_LIMIT } from '../../src/engine/pwr-only';
 import type { SampleId } from '../../src/samples';
 import { LANGUAGES, type Language, TEXTS } from '../../src/text';
 import * as help from '../../src/text/help';

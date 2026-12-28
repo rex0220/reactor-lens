@@ -1,6 +1,6 @@
 // 釣り合いが、長い時間でもずれないこと（DEF-10）。製品の刻みで 10 時間ぶんを計算するので、ほかと分けて動かす
 import { expect, it } from 'vitest';
-import { advance, initialState, type State } from '../src/engine';
+import { advance, initialState, type State } from '../src/engine/pwr-only';
 import { plantOf, put, slowJson } from './helpers';
 
 it.each([100, 75, 50, 25, 10])('キセノンを計算する実験の、出力 %d%の釣り合いは、10 時間後のずれが 10 億分の 1 以下で、できごとも無い', (power) => {

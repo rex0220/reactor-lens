@@ -1,4 +1,4 @@
-import type { RangeEnd, ScramReason, SectionLength } from '../engine';
+import type { RangeEnd, ScramReason, SectionLength } from '../engine/pwr-only';
 import type { Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';

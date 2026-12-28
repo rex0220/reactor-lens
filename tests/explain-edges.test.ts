@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Glance, initialState, inspect, type Readings } from '../src/engine';
+import { type Glance, initialState, inspect, type Readings } from '../src/engine/pwr-only';
 import type { Digest } from '../src/explain';
 import { createDigester } from '../src/explain/digest';
 import { courseOf } from '../src/explain/leg';

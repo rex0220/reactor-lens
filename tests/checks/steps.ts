@@ -1,5 +1,5 @@
 // 刻みの粗さの誤差（ENG-05・TST-06）。製品の刻みのすべてで、8 倍細かい刻みと比べる
-import { initialState, type PlantEvent, type State } from '../../src/engine';
+import { initialState, type PlantEvent, type State } from '../../src/engine/pwr-only';
 import { compilePlant } from '../../src/engine/definition/compile';
 import { thermalPower } from '../../src/engine/kinetics';
 import { SAMPLES } from '../../src/samples';

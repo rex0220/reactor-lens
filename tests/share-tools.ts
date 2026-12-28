@@ -1,6 +1,6 @@
 // 共有 URL のテストで使う道具
 import { expect } from 'vitest';
-import type { SectionLength } from '../src/engine';
+import type { SectionLength } from '../src/engine/pwr-only';
 import type { SampleId } from '../src/samples';
 import { decodeShare, type Shared, type ShareProblem } from '../src/share';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SectionLength } from '../src/engine';
+import type { SectionLength } from '../src/engine/pwr-only';
 import type { SlowSampleId } from './helpers';
 import { quick, walk } from './story-tools';
 

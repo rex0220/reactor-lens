@@ -1,4 +1,4 @@
-import type { Change, Controls, HistoryRecord, PlantEvent, State } from '../engine';
+import type { Change, Controls, HistoryRecord, PlantEvent, State } from '../engine/pwr-only';
 
 /** できごとか、手の操作。`tick` は、起きた時刻（刻み） */
 export type Happening = PlantEvent | { readonly kind: 'control'; readonly tick: number; readonly change: Change };

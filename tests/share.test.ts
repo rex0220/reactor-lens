@@ -1,6 +1,6 @@
 // 共有 URL の書き方・検査・開いた履歴（SHR-01〜05、STP-10、設計書 5.12）
 import { describe, expect, it } from 'vitest';
-import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type State } from '../src/engine';
+import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
 import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH, type Shared, type ShareProblem } from '../src/share';
 import { plantOf, settingsOf } from '../src/share/experiment';

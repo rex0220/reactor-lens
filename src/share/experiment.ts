@@ -1,4 +1,4 @@
-import { BORON_RANGE, type Controls, CORE_RANGES, initialState, parsePlant, type ParseResult, type Plant, type PlantDefinition, type Range } from '../engine';
+import { BORON_RANGE, type Controls, CORE_RANGES, initialState, parsePlant, type ParseResult, type Plant, type PlantDefinition, type Range } from '../engine/pwr-only';
 import { type SampleId, SAMPLES } from '../samples';
 
 // 画面で組み替えられる値（UI-10。docs/architecture.md 5.11・5.12、AD-26）。単位は、定義の JSON と同じ。

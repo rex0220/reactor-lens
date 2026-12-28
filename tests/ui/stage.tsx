@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
-import type { Plant, SectionLength, SessionOptions } from '../../src/engine';
+import type { Plant, SectionLength, SessionOptions } from '../../src/engine/pwr-only';
 import { SAMPLES } from '../../src/samples';
 import { FIRST_LOOK, type Look } from '../../src/share/look';
 import { TEXTS } from '../../src/text';

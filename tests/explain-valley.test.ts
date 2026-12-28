@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type HistoryRecord, inspect, type Plant, type State } from '../src/engine';
+import { type HistoryRecord, inspect, type Plant, type State } from '../src/engine/pwr-only';
 import { type Digest, explain, joinDigests, type Story } from '../src/explain';
 import { SAMPLES } from '../src/samples';
 import { tellStory, TEXTS } from '../src/text';

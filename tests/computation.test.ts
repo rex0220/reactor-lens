@@ -1,6 +1,6 @@
 // 途中で区切れる計算と、途中を見る関数（ENG-08、設計書 5.3 の 1・2・5、AD-23・AD-29）
 import { describe, expect, it } from 'vitest';
-import { advance, type Change, createSession, type Glance, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, type Session, startSection, type State, stateAt, type Watcher, withControls } from '../src/engine';
+import { advance, type Change, createSession, type Glance, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, type Session, startSection, type State, stateAt, type Watcher, withControls } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { SAMPLES } from '../src/samples';
 import { changed, isDeepFrozen, type Json, plantOf, put, randomNumbers } from './helpers';

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { inspect } from '../../engine';
+import { inspect } from '../../engine/pwr-only';
 import type { Text } from '../../text';
 import { celsius, megawatts, percent, pressure } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';

@@ -1,8 +1,9 @@
-// 1 刻みの計算（設計書 3.4）
+// 加圧水型の、1 刻みの計算（設計書 3.4）
 import { TURBINE_TRIP_RATE } from './constants';
 import type { Change, Plant } from './definition/compile';
 import { advanceDecay, advanceNeutrons, decayHeat, reactivityParts, thermalPower, totalReactivity } from './kinetics';
 import { advancePressure } from './pressurizer';
+import type { Failure, TickResult } from './reactor';
 import { advanceSlow, slowReactivity } from './slow';
 import { currentReactivity, firstTrip, type RangeEnd, rangeEnd, rodsOut, type ScramReason, type State } from './state';
 import { heatFlows, moveThermal, pumpHead, type Thermal, thermalRates } from './thermal';
@@ -21,9 +22,6 @@ export type PlantEvent =
   | { readonly kind: 'rods-out'; readonly tick: number; readonly isEnough: boolean }
   | { readonly kind: 'range-end'; readonly tick: number; readonly reason: RangeEnd };
 
-/** 計算できない理由（ENG-07）。中性子の式が解けないか、温度・流量・圧力が有限でない。流量と圧力は、0 以下も含む（設計書 5.3 の 3） */
-export type Failure = 'neutron' | 'not-finite';
-
 /** 刻みの間に出入りした熱（J） */
 export interface Heats {
   readonly fission: number;
@@ -32,16 +30,10 @@ export interface Heats {
   readonly dump: number;
 }
 
-export interface TickResult {
-  readonly state: State;
-  readonly events: readonly PlantEvent[];
-  readonly heats: Heats;
-}
-
 /** 残りが、動ける量よりこの割合だけ大きくても、丸め誤差とみなして、着いたとする */
 const ROUNDING = 1e-6;
 /** `value` を `target` へ、`reach` まで近づける。丸め誤差で、着く刻みが 1 つ遅れないようにする（付録 B.3 の 0C-01） */
-function toward(value: number, target: number, reach: number): number {
+export function toward(value: number, target: number, reach: number): number {
   if (Math.abs(target - value) <= reach * (1 + ROUNDING)) return target;
   return value < target ? value + reach : value - reach;
 }
@@ -54,7 +46,7 @@ function crossing(from: number, to: number): { at: number; isEnough: boolean } |
 const NO_EVENTS: readonly PlantEvent[] = [];
 
 /** 1 刻み進める。計算できなければ、理由を返す。渡した状態は書き換えない。 */
-export function advanceTick(plant: Plant, state: State): TickResult | Failure {
+export function advanceTick(plant: Plant, state: State): TickResult<'pwr'> | Failure {
   const { kinetics, rated, tickSeconds } = plant;
   const { controls, scram } = state;
 
@@ -90,6 +82,7 @@ export function advanceTick(plant: Plant, state: State): TickResult | Failure {
   // スクラムの条件。越えた時刻に、動いていた棒を止め、そこから全部の棒が落ち始める
   const trip = controls.autoScram && !scram ? firstTrip(plant, state, { neutron: neutrons.neutron, pressure, flow }) : null;
   const next: State = {
+    type: 'pwr',
     tick: state.tick + 1,
     neutron: neutrons.neutron,
     precursors: neutrons.precursors,

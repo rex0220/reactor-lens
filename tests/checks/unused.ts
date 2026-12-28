@@ -1,6 +1,6 @@
 // 仮の値の 4,096 通りのうち、一度も使われなかった値だけが違う組を、計算し直さずに済ませる（設計書 6.12、付録 C.16）。
 // 使われたかどうかは、値と実験の組から決めつけずに、動かすたびに、すべての刻みで見る
-import type { Plant, State } from '../../src/engine';
+import type { Plant, State } from '../../src/engine/pwr-only';
 import { PRESSURE_CONTROL } from '../../src/engine/constants';
 import { COMBINATIONS, TWELVE } from '../helpers';
 import { every } from './report';

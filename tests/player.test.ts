@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, createSession, type HistoryRecord, parsePlant, type Plant, type SectionLength, type Session, type State } from '../src/engine';
+import { type Change, createSession, type HistoryRecord, parsePlant, type Plant, type SectionLength, type Session, type State } from '../src/engine/pwr-only';
 import { type SampleId, SAMPLES } from '../src/samples';
 import { createPlayer, KEY_SECONDS, type KnobKey, LONG_SECONDS, type Player, RUN_LENGTHS, SPEEDS } from '../src/ui/model/player';
 import { changed, type Json, plantOf, randomNumbers } from './helpers';

@@ -1,4 +1,4 @@
-import type { Plant, SectionLength } from '../engine';
+import type { Plant, SectionLength } from '../engine/pwr-only';
 
 // 見え方（docs/architecture.md 5.6・5.8、SHR-03）。左の端が、初めの見え方。
 

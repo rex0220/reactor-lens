@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMajor, type Plant } from '../src/engine';
+import { isMajor, type Plant } from '../src/engine/pwr-only';
 import type { Story } from '../src/explain';
 import { type SampleId, SAMPLES } from '../src/samples';
 import { createPlayer, type Player, type Speed } from '../src/ui/model/player';

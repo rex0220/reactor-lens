@@ -1,4 +1,4 @@
-import type { Plant, PlantEvent, RangeEnd, Readings, ScramReason, XenonRates } from '../engine';
+import type { Plant, PlantEvent, RangeEnd, Readings, ScramReason, XenonRates } from '../engine/pwr-only';
 import type { Happened } from './happenings';
 import type { Extreme, Leg, Part } from './leg';
 

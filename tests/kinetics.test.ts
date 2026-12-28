@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plant } from '../src/engine';
+import type { Plant } from '../src/engine/pwr-only';
 import { DELAYED_GROUPS } from '../src/engine/constants';
 import { compilePlant } from '../src/engine/definition/compile';
 import { advanceDecay, advanceNeutrons, decayHeat, reactivityParts, thermalPower, totalReactivity } from '../src/engine/kinetics';

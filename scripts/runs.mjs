@@ -30,7 +30,7 @@ export const RUNS = /** @type {const} */ ([
 ]);
 
 /**
- * v1.1.0 で足した 3 つの実験の動かし方。v1.0.0 には無いので、`compare-release.mjs` では使わない。
+ * v1.1.0 で足した 3 つの実験の動かし方。v1.0.0 には無いので、`compare-release.mjs` は、v1.1.0 からの版と比べるときだけ使う。
  * 谷に入る・出る、ホウ素が着く（薄める・濃くする・途中で目標を変える）、ホウ素だけで谷に出入りする、ホウ素で範囲の端に着く、が入るようにする。
  */
 export const SLOW_RUNS = /** @type {const} */ ([
@@ -48,5 +48,5 @@ export const SLOW_RUNS = /** @type {const} */ ([
 /** `root` の下の `src/` を、画面と同じように読む。TypeScript を、Vite に読ませる @param {string} root */
 export async function loaderOf(root) {
   const server = await createServer({ root, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false, ws: false } });
-  return { load: (/** @type {string} */ name) => server.ssrLoadModule(`/src/${name}.ts`), close: () => server.close() };
+  return { load: (/** @type {string} */ name) => server.ssrLoadModule(`/src/${name}${name.endsWith('.tsx') ? '' : '.ts'}`), close: () => server.close() };
 }

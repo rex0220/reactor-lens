@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, type HistoryRecord, inspect, type Plant, type PlantEvent, SECTION_LENGTHS, type State } from '../src/engine';
+import { type Change, type HistoryRecord, inspect, type Plant, type PlantEvent, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
 import { type Digest, explain, type Happened, joinDigests, type Story, type Topic } from '../src/explain';
 import { type SampleId, SAMPLES } from '../src/samples';
 import { celsius } from '../src/text/format';

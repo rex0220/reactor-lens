@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { advance, type Change, inspect, type Plant, type SectionLength, type SessionOptions, type State, stateAt } from '../src/engine';
+import { advance, type Change, inspect, type Plant, type SectionLength, type SessionOptions, type State, stateAt } from '../src/engine/pwr-only';
 import type { SampleId } from '../src/samples';
 import { plantOf, type Settings, STANDARD } from '../src/share/experiment';
 import { type Comparer, createComparer, hasMoved, type Rebuild, type Side, TABLE_SECONDS } from '../src/ui/model/compare';

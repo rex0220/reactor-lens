@@ -1,4 +1,4 @@
-import { initialState, type Opening, type Plant, restoreState, SECTION_LENGTHS, type SectionLength, type State } from '../engine';
+import { initialState, type Opening, type Plant, restoreState, SECTION_LENGTHS, type SectionLength, type State } from '../engine/pwr-only';
 import { isSampleId, type SampleId } from '../samples';
 import { buildPlant, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf, usualOf } from './experiment';
 import { FIGURES, FIRST_LENGTH, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from './look';

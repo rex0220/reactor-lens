@@ -1,5 +1,5 @@
 // キセノンとホウ素の 3 つの実験の結末が、12 個の仮の値を 20% ずつ増減した 4,096 通りで変わらないか（TST-07・TST-08）。合否の表は設計書 6.7
-import { initialState, type Plant, type State } from '../../src/engine';
+import { initialState, type Plant, type State } from '../../src/engine/pwr-only';
 import { compilePlant } from '../../src/engine/definition/compile';
 import { currentReactivity, rodsOut } from '../../src/engine/state';
 import { SAMPLES } from '../../src/samples';

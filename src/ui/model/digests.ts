@@ -1,4 +1,4 @@
-import { type Glance, type HistoryRecord, inspect, type Plant, type State } from '../../engine';
+import { type Glance, type HistoryRecord, inspect, type Plant, type State } from '../../engine/pwr-only';
 import { createDigester, type Digest, type Digester } from '../../explain';
 
 // 記録ごとの、区間の要約（docs/architecture.md 5.9）。解説（teller.ts）で使う。

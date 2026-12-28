@@ -1,4 +1,4 @@
-import type { HistoryRecord, Session } from '../../engine';
+import type { HistoryRecord, Session } from '../../engine/pwr-only';
 
 // 「前と後」のために、記録とは別に覚えておくこと（docs/architecture.md 5.11、1RA-06）。
 // 記録は書き換わらない値なので、上限で捨てられた後も、持っているだけで値も時刻も変わらない。

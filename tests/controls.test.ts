@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, initialState, type State, withControls } from '../src/engine';
+import { type Change, initialState, type State, withControls } from '../src/engine/pwr-only';
 import { isDeepFrozen, plantOf, standard } from './helpers';
 
 const plant = plantOf(standard());

@@ -1,4 +1,4 @@
-import { type Change, createSession, type HistoryRecord, type Plant, type State } from '../src/engine';
+import { type Change, createSession, type HistoryRecord, type Plant, type State } from '../src/engine/pwr-only';
 import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { type Json, plantOf, randomNumbers } from './helpers';
 

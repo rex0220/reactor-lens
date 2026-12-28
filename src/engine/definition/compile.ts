@@ -3,7 +3,7 @@ import { balancedXenon, type SlowState } from '../slow';
 import { firstTrip, initialState, rangeEnd } from '../state';
 import { resistanceFactor, type Thermal } from '../thermal';
 import { fromHours, fromMicroseconds, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
-import type { BoronDefinition, ControlChange, PlantDefinition, XenonDefinition } from './types';
+import type { BoronDefinition, ControlChange, CoreDefinition, PlantDefinition, XenonDefinition } from './types';
 
 /** 定格で釣り合っているときの値 */
 export interface Rated {
@@ -147,8 +147,9 @@ export interface Scheduled {
   readonly change: Change;
 }
 
-/** 検査を通った原子炉。中まで凍結してあり、動かしている間は変わらない（DEF-05）。値は SI 単位（ENG-06）。 */
+/** 検査を通った、加圧水型の原子炉。中まで凍結してあり、動かしている間は変わらない（DEF-05）。値は SI 単位（ENG-06）。 */
 export interface Plant {
+  readonly type: 'pwr';
   readonly definition: PlantDefinition;
   /** 1 秒の刻みの数と、1 刻みの長さ（s） */
   readonly ticksPerSecond: number;
@@ -204,6 +205,32 @@ function implicitStep(seconds: number, delayedFraction: number, generationTime: 
   return { gain: seconds / generationTime, supply: seconds * NEUTRON_SOURCE, returned: groups.reduce((sum, { gain, emission }) => sum + gain * emission, 0), groups };
 }
 
+/** 1 刻みの長さ（s）。1 秒の刻みの数は、予定の操作の時刻（0.1 秒の倍数）が、刻みに合う数だけ */
+export function tickLength(ticksPerSecond: number): number {
+  if (!Number.isInteger(ticksPerSecond / TENTHS) || ticksPerSecond <= 0) throw new RangeError('1 秒の刻みの数は、10 の倍数にしてください');
+  return 1 / ticksPerSecond;
+}
+
+/** 予定の操作の時刻を、始めからの刻みの数に直す */
+export const tickAt = (seconds: number, ticksPerSecond: number): number => Math.round(seconds * TENTHS) * (ticksPerSecond / TENTHS);
+
+/** 中性子と崩壊熱の係数。どちらの炉型も、同じものを使う（AD-38） */
+export function compileKinetics(core: Pick<CoreDefinition, 'delayedFraction' | 'generationTime' | 'decayHeat'>, startPower: number, tickSeconds: number): Kinetics {
+  const generationTime = fromMicroseconds(core.generationTime);
+  const delayedFraction = fromPcm(core.delayedFraction);
+  const decayGroups = core.decayHeat ? DECAY_GROUPS : [];
+  return {
+    delayedFraction,
+    generationTime,
+    source: NEUTRON_SOURCE,
+    sourceBalance: (-NEUTRON_SOURCE * generationTime) / startPower,
+    whole: implicitStep(tickSeconds, delayedFraction, generationTime),
+    half: implicitStep(tickSeconds / 2, delayedFraction, generationTime),
+    decayGroups: decayGroups.map((group) => ({ ...group, keep: Math.exp(-tickSeconds / group.timeConstant) })),
+    promptShare: 1 - decayGroups.reduce((sum, { share }) => sum + share, 0),
+  };
+}
+
 /** 出力 `power`（定格を 1 とする）で釣り合う、流量と 3 つの温度（設計書 3.3 の「始め方」） */
 function balance(power: number, rated: Rated, heat: Heat, { buoyancy }: Flow): Thermal {
   // 浮く力は出力と流量で決まるので、流量は繰り返して求める。1 回ごとに、ずれは 100 分の 1 より小さくなる
@@ -243,17 +270,13 @@ function compileSlow(xenon: XenonDefinition, boron: BoronDefinition, startPower:
  * `ticksPerSecond` は 10 の倍数。変えるのは、刻みの誤差を確かめるテストだけ（ENG-05）。
  */
 export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS_PER_SECOND): Plant {
-  if (!Number.isInteger(ticksPerSecond / TENTHS) || ticksPerSecond <= 0) throw new RangeError('1 秒の刻みの数は、10 の倍数にしてください');
+  const tickSeconds = tickLength(ticksPerSecond);
   const { core, rods, primary, pressurizer, secondary, trips, xenon, boron, start } = definition;
   const power = core.power * MEGA;
   const fuel = toKelvin(core.fuelTemperature);
   const water = toKelvin((primary.inlet + primary.outlet) / 2);
   const steamSide = toKelvin(secondary.temperature);
   const startPower = fromPercent(start.power);
-  const generationTime = fromMicroseconds(core.generationTime);
-  const delayedFraction = fromPcm(core.delayedFraction);
-  const decayGroups = core.decayHeat ? DECAY_GROUPS : [];
-  const tickSeconds = 1 / ticksPerSecond;
   const rated: Rated = { power, electric: secondary.electric * MEGA, fuel, water, steamSide, rise: primary.outlet - primary.inlet, pressure: pressurizer.pressure * MPA };
   const heat: Heat = {
     fuelCapacity: core.fuelHeatCapacity * MEGA,
@@ -266,20 +289,12 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
   };
   const flow: Flow = { coastdown: primary.coastdown, buoyancy: primary.buoyancy };
   const plant = deepFreeze({
+    type: 'pwr',
     definition,
     ticksPerSecond,
     tickSeconds,
     rated,
-    kinetics: {
-      delayedFraction,
-      generationTime,
-      source: NEUTRON_SOURCE,
-      sourceBalance: (-NEUTRON_SOURCE * generationTime) / startPower,
-      whole: implicitStep(tickSeconds, delayedFraction, generationTime),
-      half: implicitStep(tickSeconds / 2, delayedFraction, generationTime),
-      decayGroups: decayGroups.map((group) => ({ ...group, keep: Math.exp(-tickSeconds / group.timeConstant) })),
-      promptShare: 1 - decayGroups.reduce((sum, { share }) => sum + share, 0),
-    },
+    kinetics: compileKinetics(core, startPower, tickSeconds),
     reactivity: {
       doppler: fromPcm(core.doppler),
       moderator: fromPcm(core.moderator),
@@ -309,7 +324,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     slow: xenon && boron ? compileSlow(xenon, boron, startPower, tickSeconds) : null,
     fuelLimit: toKelvin(core.fuelLimit),
     start: { ...balance(startPower, rated, heat, flow), power: startPower, rod: fromPercent(start.rod), autoScram: start.autoScram },
-    schedule: definition.schedule.map(({ at, set }) => ({ tick: Math.round(at * TENTHS) * (ticksPerSecond / TENTHS), change: compileChange(set) })),
+    schedule: definition.schedule.map(({ at, set }) => ({ tick: tickAt(at, ticksPerSecond), change: compileChange(set) })),
   } satisfies Plant);
   // 検査した範囲の定義では、起きない（設計書 3.2）。起きたら、範囲か式の誤り
   const initial = initialState(plant);

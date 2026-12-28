@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine';
+import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import type { Leg, Story, Topic } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
 import { isLedByFission, judgeSlow, type SlowCounts, slowCounts } from './judge-slow';

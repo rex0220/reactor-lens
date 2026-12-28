@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plant } from '../src/engine';
+import type { Plant } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { advancePressure, type PressureState, steamVolume, waterVolume } from '../src/engine/pressurizer';
 import { MPA } from '../src/engine/units';

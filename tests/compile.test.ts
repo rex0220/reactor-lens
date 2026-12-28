@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plant } from '../src/engine';
+import type { Plant } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { fromMicroseconds, fromPcm, fromPercent, toCelsius, toKelvin } from '../src/engine/units';
 import { changed, isDeepFrozen, plantOf, put, standard } from './helpers';
@@ -25,6 +25,7 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
     const { definition, ...values } = plant;
     expect(definition.name).toBe('制御棒を少し抜く');
     expect(values).toEqual({
+      type: 'pwr',
       ticksPerSecond: 200,
       tickSeconds: 0.005,
       rated: { power: 3e9, electric: 1e9, fuel: 923.15, water: 581.15, steamSide: 548.15, rise: 36, pressure: 15.5e6 },

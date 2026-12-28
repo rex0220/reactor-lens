@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Change, Plant, PlantEvent, State } from '../src/engine';
-import { advance, initialState } from '../src/engine';
+import type { Change, Plant, PlantEvent, State } from '../src/engine/pwr-only';
+import { advance, initialState } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { boilingMargin, currentReactivity, firstTrip, rangeEnd } from '../src/engine/state';
 import { advanceTick } from '../src/engine/tick';

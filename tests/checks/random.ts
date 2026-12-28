@@ -1,5 +1,5 @@
 // でたらめな定義と操作（ENG-07・TST-02・PHY-07）。区間ごとに `advance()` で進め、同じ区間を 1 刻みずつもう一度進めて、途中も調べる
-import { advance, initialState, SECTION_LENGTHS, type State, withControls } from '../../src/engine';
+import { advance, initialState, SECTION_LENGTHS, type State, withControls } from '../../src/engine/pwr-only';
 import { PRESSURE_LIMIT, VOLUME_LIMIT } from '../../src/engine/constants';
 import { type Change, compilePlant, type Plant } from '../../src/engine/definition/compile';
 import { totalReactivity } from '../../src/engine/kinetics';

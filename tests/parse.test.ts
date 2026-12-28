@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CONTROL_RANGES, CORE_RANGES, parsePlant } from '../src/engine';
+import { CONTROL_RANGES, CORE_RANGES, parsePlant } from '../src/engine/pwr-only';
 import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, slowItems, slowJson, standard, TWELVE } from './helpers';
 
 const broken = (...changes: ((json: Json) => void)[]): string[] => problems(changed((json) => changes.forEach((change) => change(json))));
@@ -26,12 +26,13 @@ describe('形式と版と炉型（DEF-01・DEF-02・DEF-08）', () => {
     expect(broken(put('format', undefined), wrong)).toEqual(['error format']);
     expect(broken(put('version', 2), put('type', 'bwr'), wrong)).toEqual(['error version']);
     expect(broken(put('version', '1'))).toEqual(['error version']);
-    expect(broken(put('type', 'bwr'), wrong)).toEqual(['unsupported type']);
-    for (const type of ['PWR', 'rbmk', undefined, 1]) expect(broken(put('type', type), wrong), String(type)).toEqual(['error type']);
+    for (const type of ['PWR', 'BWR', 'candu', 'toString', undefined, 1]) expect(broken(put('type', type), wrong), String(type)).toEqual(['error type']);
   });
 
-  it('未対応の炉型は、書き誤りと区別する', () => {
-    expect(broken(put('type', 'bwr'))).toEqual(['unsupported type']);
+  it('炉型を沸騰水型に変えただけの、加圧水型の定義は、別の炉型の項目を挙げて断る（DEF-11）', () => {
+    const found = broken(put('type', 'bwr'));
+    for (const where of ['primary', 'pressurizer', 'secondary', 'core.moderator', 'core.filmShare', 'rods.scramWorth', 'trips.lowPressure', 'trips.flow']) expect(found, where).toContain(`error ${where}`);
+    for (const where of ['vessel', 'recirculation', 'turbine', 'core.void']) expect(found, where).toContain(`error ${where}`);
   });
 });
 

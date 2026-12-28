@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { inspect, type Readings } from '../../src/engine';
+import { inspect, type Readings } from '../../src/engine/pwr-only';
 import { TEXTS } from '../../src/text';
 import type { Player } from '../../src/ui/model/player';
 import { widthOf } from '../../src/ui/panels/chart';
