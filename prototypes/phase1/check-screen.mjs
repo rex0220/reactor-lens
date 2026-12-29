@@ -10,7 +10,7 @@ const only = process.env.ONLY?.split(',');
 const sizes = SIZES.filter(([w, h]) => only?.includes(`${w}x${h}`) ?? true);
 const picked = process.env.SCENES?.split(',');
 // 前の場面の続きになる場面は、同じ組に入れる
-const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉']];
+const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉'], ['泡でスクラム'], ['開き始めの逃がし弁']];
 const scenes = CHAINS.map((chain) => chain.filter((scene) => picked?.includes(scene) ?? true)).filter((chain) => chain.length > 0).filter((_, i) => i % parts === part).flat();
 const shots = process.argv[5];
 // 公開した版と比べるときは、その版のビルドを別のポートで出し、ADDRESS=http://localhost:4418/ のように選ぶ
@@ -93,7 +93,19 @@ const tools = `(() => {
       one('.values button[type=submit]').click(); await drawn(); await press(NEXT); await press(NEXT); await tick('圧力の調整'); await slide(60, 102, 1, 90); await slide(0, 110, 1, 95);
       if (document.querySelectorAll('[data-change]').length < 7 || !one('[data-change=void] .text-changed ~ .text-changed')) add('標準と違う値か、断りが足りない', String(document.querySelectorAll('[data-change]').length));
     },
+    // 手動でスクラムして 6 秒。反応度が −5,000 pcm を下回り、波形の目盛りに「−10,000」と書く（3E-04）
+    '泡でスクラム': async () => {
+      await choose('bwr-steady-1'); controls().findLast((e) => e.textContent === 'スクラム').click(); await drawn();
+      for (let i = 0; i < 6; i += 1) await step();
+    },
+    // 自動スクラムを切って弁を 80% で止めると、逃がし弁が開き始めた所で止まる。図には「<1%」と書く（3E-02）
+    '開き始めの逃がし弁': async () => {
+      await choose('bwr-steady-1'); await tick('自動スクラム'); await tick('圧力の調整'); await slide(0, 110, 1, 80); await press(NEXT);
+      segments(['大きく見る図', 'Large figure']).children[0].click(); await drawn();
+      if (one('[data-part=relief]').dataset.open !== 'true' || !/1% 未満/.test(one('.figure svg').getAttribute('aria-label'))) add('逃がし弁が開き始めでない', one('.figure svg').getAttribute('aria-label'));
+    },
   };
+  const step = () => press(controls().findIndex((e) => e.textContent === 'Step ▶'));
   /** 操作のつまみと入り切りを、日本語の名前で選ぶ。見える字の始まりで比べる */
   const labels = () => [...document.querySelectorAll('.controls label')].filter((e) => !e.querySelector('label'));
   const knob = (name) => labels().find((e) => e.textContent.startsWith(name) && e.querySelector('input[type=range]')).querySelector('input');
@@ -121,7 +133,7 @@ const tools = `(() => {
     [lang, fig] = [language, figure];
     one('button[lang=' + lang + ']').click(); await drawn();
     segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-    if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2][turn]].click(); await drawn(); }
+    if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2, 0, 1][turn]].click(); await drawn(); }
     segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
   };
   /** いまの場面を、窓の大きさを替えて調べる。狭い窓では、畳んだ欄を開いた所も */

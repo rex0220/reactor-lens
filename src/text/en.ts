@@ -518,6 +518,7 @@ export const en: Text = {
       pump: 'Recirc. pump',
       valve: 'Turbine valve',
       opening: (value) => `${value} open`,
+      underOne: 'under 1%',
       fixed: 'fixed',
       bypass: 'Bypass valve',
     },
@@ -548,7 +549,11 @@ export const en: Text = {
         depressurized: (value) => `The reactor pressure fell to ${value}. The formulas for water and steam were not checked this low, so the calculation ends here.`,
       },
       highPressure: (limit, value) => `The reactor pressure${among(value)} went over ${limit}, and the automatic scram acted.`,
-      rods: { entering: (rod) => `All the control rods have started to go in from below. They are ${rod} in now.`, entered: 'All the control rods have gone all the way in from below.' },
+      rods: {
+        waiting: (rod) => `All the control rods are about to go in from below. They are ${rod} in now.`,
+        entering: (rod) => `All the control rods are on their way in from below. They are ${rod} in now.`,
+        entered: 'All the control rods have gone all the way in from below.',
+      },
       relief: ({ opened, closed, isOpen, open }) => {
         if (opened + closed > 2) return `The relief valve opened ${opened} ${opened === 1 ? 'time' : 'times'}. It starts to open when the reactor pressure goes over ${open}, and opens wider as the pressure rises. It is ${isOpen ? 'open' : 'closed'} now.`;
         if (closed === 0) return `The reactor pressure went over ${open} and the relief valve started to open. It opens wider as the pressure rises, and closes when it falls to ${open}.`;
@@ -567,7 +572,7 @@ export const en: Text = {
         against: (words) => `${subjectOf(words)} ${raised(words.isRaising)} it instead (${words.change} points).`,
       },
       effect: (isUp, isRaising, change) => `${isUp ? 'More' : 'Fewer'} voids ${raised(isRaising)} reactivity by ${change} pcm.`,
-      noEffect: 'The void coefficient is 0, so a change in voids does not move reactivity.',
+      noEffect: 'The void coefficient is 0, so changes in the void fraction do not affect reactivity.',
       routes: {
         turbine: (valve) => `The turbine valve is ${valve} open, and steam still goes to the turbine.`,
         bypass: (valve) => `The valve is ${valve} open, and steam goes to the condenser without passing through the turbine.`,
@@ -577,6 +582,7 @@ export const en: Text = {
       coming: (list) => `Stored heat is coming out of ${series(list.map(({ place, heat }) => `${BWR_PLACES[place]} (${heat})`))}.`,
       places: { fuel: BWR_PLACES.fuel, steam: BWR_PLACES.steam, water: BWR_PLACES.water },
       balanceWithRelief: (power, turbine, relief) => `The heat made, ${power} MW, balances the heat going out (turbine ${turbine} MW, relief valve ${relief} MW).`,
+      split: (electric, waste) => `Of the heat going to the turbine, ${electric} MW becomes electricity and ${waste} MW is waste heat.`,
       lessons: {
         flow: (isRaising) => `The rods are where they were at the start, yet the recirculation flow has changed thermal power. The voids ${raised(isRaising)} reactivity, and ${isRaising ? 'warmer' : 'cooler'} fuel cancels that out.`,
         rods: 'Only the rod position differs from the start. Unlike in a pressurized water reactor, the turbine valve follows the pressure, so thermal power does not come all the way back to where it started.',

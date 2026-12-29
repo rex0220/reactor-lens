@@ -95,6 +95,7 @@ export function observeBwr(name: BwrCaseName, json: Json): Seen {
   const isCalmAsked = Object.hasOwn(rules, '操作から落ち着くまで 秒');
   let [highest, lowest, widest, moved] = [0, Infinity, 0, 0];
   let [quietSince, calmAt]: (number | null)[] = [null, null];
+  let offset = Infinity;
   const { state, events } = runTicks(plant, AT + seconds, (now) => {
     if (name === '沸騰水型の定格運転') for (const key of ['neutron', 'fuel', 'void', 'flow', 'pressure', 'boilingPressure', 'valve', 'rod'] as const) moved = Math.max(moved, Math.abs(now[key] / start[key] - 1));
     if (now.scram) return !untilScram;
@@ -103,7 +104,11 @@ export function observeBwr(name: BwrCaseName, json: Json): Seen {
     widest = Math.max(widest, now.valve);
     // 0.1 秒ごとに見る。操作の前は数えない
     if (!isCalmAsked || calmAt !== null || now.tick <= AT * ticksPerSecond || now.tick % (ticksPerSecond / 10) !== 0) return true;
-    quietSince = isQuiet(plant, now) ? (quietSince ?? now.tick) : null;
+    // 係数が正なので、反応度のずれが増えている間は、数え直す（3D-01）
+    const past = offset;
+    offset = Math.abs(inspect(plant, now).reactivity.total);
+    const isGrowing = plant.reactivity.void > 0 && offset > 0.003e-5 && offset > past;
+    quietSince = isQuiet(plant, now) && !isGrowing ? (quietSince ?? now.tick) : null;
     if (quietSince !== null && now.tick - quietSince >= CALM_SECONDS * ticksPerSecond) calmAt = now.tick;
     return true;
   });

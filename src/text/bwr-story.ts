@@ -43,14 +43,13 @@ function endText({ plant }: Story, { reason, pressure: value }: TopicOf<'end'>, 
   if (reason === 'fuel') return ends.fuel(f.celsius(plant.fuelLimit, 0));
   return t.ends[reason](pressure(value));
 }
-function scramText({ plant: { trips } }: Story, { reason, isScheduled, value, rod }: TopicOf<'scram'>, { story: { scram }, bwr: { story: t }, gap }: Text): string {
+function scramText({ plant: { trips } }: Story, { reason, isScheduled, value, rod, stage }: TopicOf<'scram'>, { story: { scram }, bwr: { story: t }, gap }: Text): string {
   const cause = (): string => {
     if (reason === 'manual') return isScheduled ? scram.scheduled : scram.manual;
     const [limit, write, tell] = reason === 'power' ? [trips.power, share, scram.trips.power] : [trips.highPressure, pressure, t.highPressure];
     return tell(write(limit), value === null ? null : unless(write(value), write(limit)));
   };
-  const written = share(rod);
-  return `${cause()}${gap}${written === share(1) ? t.rods.entered : t.rods.entering(written)}`;
+  return `${cause()}${gap}${stage === 'entered' ? t.rods.entered : t.rods[stage](share(rod))}`;
 }
 
 function voidsText({ pressure: moved, bubbles }: TopicOf<'voids'>, { bwr: { story: t }, gap }: Text): string {
@@ -90,7 +89,7 @@ function calmText({ readings: { power, turbine, relief, electric, reactivity }, 
   return [
     calm.main(share(ofRated), f.pcm(reactivity.total)),
     written === '0' ? calm.balance(megawatts(power), megawatts(turbine)) : t.balanceWithRelief(megawatts(power), megawatts(turbine), written),
-    calm.split(megawatts(electric), megawatts(turbine - electric)),
+    (written === '0' ? calm : t).split(megawatts(electric), megawatts(turbine - electric)),
   ].join(gap);
 }
 function sinceText({ differences, reactivity, lesson }: TopicOf<'since'>, text: Text): string {

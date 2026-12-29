@@ -105,8 +105,8 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const lanes = lanesOf(type, wave);
   const own = namesOf(type, text);
   const names = lanes.map(({ quantities, unit }) => unit === null ? t.balanced : t.lane(quantities.length > 1 ? t.rated : own.quantities[quantities[0] as Quantity], unit));
-  // 縦の目盛りの字の欄。計算する実験では、反応度が −5,000 pcm を下回り、「−10,000」と書く
-  const [margin, end] = [slow === null ? font * 4.1 : widthOf('−10,000', font) + 7, width - 12];
+  // 縦の目盛りの字の欄。キセノンを計算する実験と、沸騰水型のスクラムでは、反応度が −5,000 pcm を下回り、「−10,000」と書く（3E-04）
+  const [margin, end] = [type === 'pwr' && slow === null ? font * 4.1 : widthOf('−10,000', font) + 7, width - 12];
   // 目盛りの字が入る高さか、段の名前が入る幅が無ければ、小さい図と同じにする。線の名前は、図の下で分かる。4 段では、1 段を少し低くする（付録 C.23）
   const isPlain = isSmall || height < font * (3 + (lanes.length > 3 ? 3.5 : 4) * lanes.length) || names.some((name) => widthOf(name, font) > end - margin);
   const [left, right, top, below, gap] = isPlain ? [4, width - 4, 2, 2, 5] : [margin, end, font * 1.25, font * 2, font * 1.45];

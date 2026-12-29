@@ -25,19 +25,28 @@ interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
  * 圧力の調整が動かしている弁は、決めた値が無いので、図と同じ瞬間の、いまの開きを見せる（7.8）。
  */
 export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled, reason }: KnobSliderProps) {
-  const isHeld = useRef(false);
+  /** つまみをつかんでいる指（`pointerId`） */
+  const held = useRef<number | null>(null);
   const { draft, record, shown } = player;
   const chosen = draft?.key === name ? draft.value : (controlOf(record.state.controls, name) as number | null);
   const value = chosen ?? (shown.state.type === 'bwr' ? shown.state.valve : 0);
   const written = chosen === null ? percent(value, 1) : knobPercent(value);
-  const release = (): void => {
-    if (!isHeld.current) return;
-    isHeld.current = false;
-    act((p) => p.release());
-  };
+  // 離したことは、つまみの外でも受け取る。つかんでいる間にキーを押しても、離すまで待つ（3E-01）
+  useEffect(() => {
+    const release = ({ pointerId }: PointerEvent): void => {
+      if (held.current !== pointerId) return;
+      held.current = null;
+      act((p) => p.release());
+    };
+    const types = ['pointerup', 'pointercancel'] as const;
+    for (const type of types) window.addEventListener(type, release);
+    return () => {
+      for (const type of types) window.removeEventListener(type, release);
+    };
+  }, [act]);
   // つかんでいる間に動かせなくなると（スクラム）、離したことが届かない
   useEffect(() => {
-    if (disabled) isHeld.current = false;
+    if (disabled) held.current = null;
   }, [disabled]);
   return (
     <label title={reason} className="flex max-w-full flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted">
@@ -52,11 +61,8 @@ export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled
         aria-label={ariaLabel}
         aria-description={reason}
         aria-valuetext={written}
-        onPointerDown={() => void (isHeld.current = true)}
-        onPointerUp={release}
-        onPointerCancel={release}
-        onKeyDown={() => void (isHeld.current = false)}
-        onChange={({ target }) => act((p) => p.adjust(name, Number(target.value) / 100, isHeld.current))}
+        onPointerDown={({ pointerId }) => void (held.current = pointerId)}
+        onChange={({ target }) => act((p) => p.adjust(name, Number(target.value) / 100, held.current !== null))}
         className="w-16 accent-accent disabled:cursor-not-allowed disabled:opacity-50"
       />
       {/* 桁が変わっても、隣がずれない幅。弁は、「68.32%」のように、6 文字になる */}

@@ -1,7 +1,8 @@
 // 沸騰水型の区間・履歴・操作・収支（ENG-03・ENG-04・PHY-07・PHY-25・STP-02・STP-05・STP-08・STP-15・STP-16。設計書 7.5・7.6）
 import { describe, expect, it } from 'vitest';
-import { advance, createSession, initialState, inspect, isMajor, type State as AnyState, withControls } from '../../src/engine';
+import { advance, createSession, initialState, inspect, isMajor, type State as AnyState, stateAt, withControls } from '../../src/engine';
 import type { Energy, Glance } from '../../src/engine/bwr';
+import { rangeEnd } from '../../src/engine/reactors';
 import type { PlantEvent } from '../../src/engine/bwr/tick';
 import { balancedVoid } from '../../src/engine/bwr/void';
 import type { BwrChange, BwrPlant } from '../../src/engine/definition/bwr-compile';
@@ -78,6 +79,19 @@ describe('操作（STP-07・STP-15・STP-16）', () => {
     expect(() => advance(pwr as never, start as never, 1)).toThrow(TypeError);
     expect(() => inspect(plant as never, initialState(pwr) as never)).toThrow(TypeError);
     expect(() => withControls(initialState(pwr), { flow: 0.8 } as never)).toThrow(RangeError);
+  });
+});
+
+describe('炉型の違う状態（3C-04）', () => {
+  it('履歴の始まりにも、直前の記録にも、同じ時刻の状態としても、受け取らない', () => {
+    const pwr = plantOf(pwrJson());
+    const pairs = [[plant, start, initialState(pwr)], [pwr, initialState(pwr), start]] as unknown as readonly (readonly [BwrPlant, typeof start, typeof start])[];
+    for (const [on, own, other] of pairs) {
+      const calls = [() => createSession(on, { opening: { state: other } }), () => createSession(on, { opening: { state: own, before: other } }), () => stateAt(on, other, 0), () => stateAt(on, other, 20), () => rangeEnd(on, other), () => inspect(on, other), () => advance(on, other, 1)];
+      for (const call of calls) expect(call).toThrow(TypeError);
+      expect(createSession(on, { opening: { state: own } }).current.state).toBe(own);
+      expect(stateAt(on, own, 0)).toBe(own);
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { advanceDecay, advanceNeutrons, decayHeat, thermalPower } from '../kinet
 import type { Failure, TickResult } from '../reactor';
 import { toward } from '../tick';
 import { rodAfter } from './rods';
-import { firstTrip, isRelieving, type RangeEnd, rangeEnd, reactivityParts, scrammed, type ScramReason, type State, totalReactivity } from './state';
+import { firstTrip, isRelieving, type RangeEnd, rangeEnd, reactivityParts, scrammed, type ScramReason, type State, totalReactivity, trippedAt } from './state';
 import { isBypassed, moveBy, type Moving, ratesOf, steamFlows, valveRate } from './vessel';
 
 /** できごと（STP-09・STP-16）。`tick` は、起きた時刻。始めからの刻みの数で、端数がある */
@@ -35,6 +35,15 @@ const NO_EVENTS: readonly PlantEvent[] = [];
 
 /** 1 刻み進める。計算できなければ、理由を返す。渡した状態は書き換えない */
 export function advanceTick(plant: BwrPlant, state: State): TickResult<'bwr'> | Failure {
+  // 越えたまま自動スクラムを入れ直すと、刻みの初めにスクラムする。手でスクラムしたのと、同じ計算にする（3C-01）
+  const reason = state.controls.autoScram && !state.scram ? trippedAt(plant, state) : null;
+  if (!reason) return moveOn(plant, state);
+  const { tick } = state;
+  const result = moveOn(plant, { ...state, scram: { reason, tick }, controls: scrammed(state.controls) });
+  return typeof result === 'string' ? result : { ...result, events: [{ kind: 'scram', tick, reason }, ...result.events] };
+}
+
+function moveOn(plant: BwrPlant, state: State): TickResult<'bwr'> | Failure {
   const { kinetics, rated, tickSeconds } = plant;
   const { controls, scram } = state;
   const goal = controls.valve; // スクラムの後は、いつも `null`

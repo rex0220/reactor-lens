@@ -124,8 +124,8 @@ export interface VoidReason {
 export type BwrTopic =
   | SharedTopic<'bwr'>
   | { readonly kind: 'end'; readonly reason: RangeEndOf<'bwr'>; readonly pressure: number }
-  /** `rod` は、いまの棒の位置 */
-  | { readonly kind: 'scram'; readonly reason: BwrScramReason; readonly isScheduled: boolean; readonly value: number | null; readonly rod: number }
+  /** `rod` は、いまの棒の位置。`stage` は、まだ動き始めていない、入っている途中、入り切った（3D-02） */
+  | { readonly kind: 'scram'; readonly reason: BwrScramReason; readonly isScheduled: boolean; readonly value: number | null; readonly rod: number; readonly stage: 'waiting' | 'entering' | 'entered' }
   /** 操作だけの記録で、まだ変わっていないもの */
   | { readonly kind: 'pending'; readonly what: readonly BwrPending[] }
   /** 圧力の調整を切って、弁を、いまの開きで止めた */

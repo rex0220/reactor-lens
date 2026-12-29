@@ -1,7 +1,7 @@
 // 履歴（STP-01〜STP-10・ENG-08・SHR-04。設計書 3.6・5.3、AD-16・AD-18・AD-21・AD-23）
 import { type ControlResult, withControls } from './controls';
 import type { ChangeOf, EventOf, PlantOf, ReactorType, StateOf } from './kinds';
-import { initialState } from './reactors';
+import { checkPair, initialState } from './reactors';
 import { type Added, controlRecord, type HistoryRecord, NO_EVENTS, sectionRecord } from './record';
 import { connect, isStart } from './restore';
 import { type Advance, isMajor, type SectionLength, type SectionRun, startSection, type Watcher } from './section';
@@ -94,6 +94,7 @@ const ABANDONED = Symbol('abandoned');
 /** 履歴を作る。`opening` を渡せば、その状態から始める */
 export function createSession<T extends ReactorType>(plant: PlantOf<T>, { limit = DEFAULT_HISTORY_LIMIT, opening }: SessionOptions<T> = {}): Session<T> {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
+  for (const given of [opening?.state, opening?.before]) if (given) checkPair(plant, given);
 
   const start = (cause: HistoryRecord<T>['cause'], state: StateOf<T>): HistoryRecord<T> => Object.freeze({ position: 0, cause, state, events: NO_EVENTS, energy: null });
   // slots の head 番目からが、残っている記録。1 件捨てるたびに配列を詰めると遅いので、まとめて詰める

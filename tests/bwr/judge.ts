@@ -75,6 +75,8 @@ export function replay(plant: BwrPlant, before: Rec, { state: goal }: Rec, every
   const behind = past.void - balanced(plant, past.heat, past.flow, past.pressure);
   const moments: Moment[] = [{ glance: past, moves: NONE, pushed: 0, isFreed: false, isRelieving: false }];
   const marks: Mark[] = [{ tick: state.tick, isQuiet: isQuiet(plant, state) }];
+  // 係数が正なら、反応度のずれ（0.003 pcm より大きいもの）が、前の目盛りより増えている間は、数え直す（3D-01）
+  let last = past.reactivity.total;
   while (state.tick < goal.tick) {
     const isFreed = state.controls.valve !== null;
     const { state: next, heats } = tick(plant, state);
@@ -84,7 +86,11 @@ export function replay(plant: BwrPlant, before: Rec, { state: goal }: Rec, every
     const moves = { heat: goals[1] - goals[0], flow: goals[2] - goals[1], pressure: goals[3] - goals[2] };
     moments.push({ glance: now, moves, pushed: -plant.bubbles.collapse * ((past.void + now.void) / 2) * (now.pressure - past.pressure), isFreed, isRelieving: heats.relief > 0 });
     [state, past] = [next, now];
-    if (state.tick === goal.tick || state.tick % every === 0) marks.push({ tick: state.tick, isQuiet: isQuiet(plant, state) });
+    if (state.tick !== goal.tick && state.tick % every !== 0) continue;
+    const { total } = now.reactivity;
+    const isAway = plant.reactivity.void > 0 && total * total > last * last && Math.abs(total * 1e5) > 0.003;
+    marks.push({ tick: state.tick, isQuiet: !isAway && isQuiet(plant, state) });
+    last = total;
   }
   expect(state).toEqual(goal);
   return { moments, marks, behind };
@@ -229,7 +235,9 @@ export function judgeBwr(plant: BwrPlant, before: Rec, records: readonly Rec[], 
       case 'scram': {
         const event = events.find(({ kind }) => kind === 'scram') as Extract<(typeof events)[number], { kind: 'scram' }>;
         const by = records.find((record) => record.events.includes(event)) as Rec;
-        return same([topic.reason, topic.value, topic.rod, topic.isScheduled], [event.reason, event.reason === 'power' ? by.state.neutron : event.reason === 'high-pressure' ? by.state.pressure : null, state.rod, event.reason === 'manual'], 'スクラム');
+        // 棒は、0.12 秒の間は動かない（7.4 の表）
+        const stage = state.rod === 1 ? 'entered' : (state.tick - event.tick) * plant.tickSeconds > 0.12 ? 'entering' : 'waiting';
+        return same([topic.reason, topic.value, topic.rod, topic.stage, topic.isScheduled], [event.reason, event.reason === 'power' ? by.state.neutron : event.reason === 'high-pressure' ? by.state.pressure : null, state.rod, stage, event.reason === 'manual'], 'スクラム');
       }
       case 'relief':
         return same([topic.opened, topic.closed, topic.isOpen], [events.filter(({ kind }) => kind === 'relief-open').length, events.filter(({ kind }) => kind === 'relief-close').length, state.pressure > plant.vessel.reliefOpen], '逃がし弁');

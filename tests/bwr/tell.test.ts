@@ -155,8 +155,8 @@ describe('圧力と泡（UI-22）', () => {
           "The void fraction fell from 35.00% to 34.00%. Fewer voids lowered reactivity by 100.0 pcm.",
         ],
         [
-          "泡の割合は 35.00% から 36.00% に増えました。ボイド係数が 0 なので、泡が変わっても、反応度は変わりません。",
-          "The void fraction rose from 35.00% to 36.00%. The void coefficient is 0, so a change in voids does not move reactivity.",
+          "泡の割合は 35.00% から 36.00% に増えました。ボイド係数が 0 なので、泡の割合の変化は、反応度に影響しません。",
+          "The void fraction rose from 35.00% to 36.00%. The void coefficient is 0, so changes in the void fraction do not affect reactivity.",
         ],
         [
           "泡の割合は 35.00% から 36.00% に増えました。",
@@ -243,32 +243,32 @@ describe('ほかの話題', () => {
     `);
   });
   it('スクラム。条件と同じ数字になるなら、値を書かない', () => {
-    const scram = (reason: 'power' | 'high-pressure' | 'manual', value: number | null, rod = 0.15, isScheduled = false) => written({ kind: 'scram', reason, isScheduled, value, rod });
-    expect([scram('power', 1.183), scram('power', 1.18, 1), scram('high-pressure', 7.2914e6), scram('high-pressure', 7.29e6), scram('manual', null), scram('manual', null, 0.9999, true)]).toMatchInlineSnapshot(`
+    const scram = (reason: 'power' | 'high-pressure' | 'manual', value: number | null, rod = 0.15, isScheduled = false) => written({ kind: 'scram', reason, isScheduled, value, rod, stage: rod === 1 ? 'entered' : rod === 0.15 ? 'waiting' : 'entering' });
+    expect([scram('power', 1.183), scram('power', 1.18, 1), scram('high-pressure', 7.2914e6), scram('high-pressure', 7.29e6, 0.4), scram('manual', null), scram('manual', null, 0.9999, true)]).toMatchInlineSnapshot(`
       [
         [
-          "核分裂の出力（118.3%）が 118.0% を超えたので、自動スクラムが働きました。全部の制御棒が、下から入り始めました。いまの位置は、挿入 15.0% です。",
-          "Fission power (118.3%) went over 118.0%, and the automatic scram acted. All the control rods have started to go in from below. They are 15.0% in now.",
+          "核分裂の出力（118.3%）が 118.0% を超えたので、自動スクラムが働きました。これから、全部の制御棒が、下から入ります。いまの位置は、挿入 15.0% です。",
+          "Fission power (118.3%) went over 118.0%, and the automatic scram acted. All the control rods are about to go in from below. They are 15.0% in now.",
         ],
         [
           "核分裂の出力が 118.0% を超えたので、自動スクラムが働きました。全部の制御棒が、下から入り切りました。",
           "Fission power went over 118.0%, and the automatic scram acted. All the control rods have gone all the way in from below.",
         ],
         [
-          "原子炉の圧力（7.291 MPa）が 7.290 MPa を超えたので、自動スクラムが働きました。全部の制御棒が、下から入り始めました。いまの位置は、挿入 15.0% です。",
-          "The reactor pressure (7.291 MPa) went over 7.290 MPa, and the automatic scram acted. All the control rods have started to go in from below. They are 15.0% in now.",
+          "原子炉の圧力（7.291 MPa）が 7.290 MPa を超えたので、自動スクラムが働きました。これから、全部の制御棒が、下から入ります。いまの位置は、挿入 15.0% です。",
+          "The reactor pressure (7.291 MPa) went over 7.290 MPa, and the automatic scram acted. All the control rods are about to go in from below. They are 15.0% in now.",
         ],
         [
-          "原子炉の圧力が 7.290 MPa を超えたので、自動スクラムが働きました。全部の制御棒が、下から入り始めました。いまの位置は、挿入 15.0% です。",
-          "The reactor pressure went over 7.290 MPa, and the automatic scram acted. All the control rods have started to go in from below. They are 15.0% in now.",
+          "原子炉の圧力が 7.290 MPa を超えたので、自動スクラムが働きました。全部の制御棒が、下から入っている途中です。いまの位置は、挿入 40.0% です。",
+          "The reactor pressure went over 7.290 MPa, and the automatic scram acted. All the control rods are on their way in from below. They are 40.0% in now.",
         ],
         [
-          "手動でスクラムしました。全部の制御棒が、下から入り始めました。いまの位置は、挿入 15.0% です。",
-          "You scrammed the reactor by hand. All the control rods have started to go in from below. They are 15.0% in now.",
+          "手動でスクラムしました。これから、全部の制御棒が、下から入ります。いまの位置は、挿入 15.0% です。",
+          "You scrammed the reactor by hand. All the control rods are about to go in from below. They are 15.0% in now.",
         ],
         [
-          "予定の操作で、スクラムしました。全部の制御棒が、下から入り切りました。",
-          "A scheduled operation scrammed the reactor. All the control rods have gone all the way in from below.",
+          "予定の操作で、スクラムしました。全部の制御棒が、下から入っている途中です。いまの位置は、挿入 100.0% です。",
+          "A scheduled operation scrammed the reactor. All the control rods are on their way in from below. They are 100.0% in now.",
         ],
       ]
     `);

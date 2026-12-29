@@ -551,6 +551,7 @@ export const ja = {
       pump: '再循環ポンプ',
       valve: 'タービンの弁',
       opening: (value: string) => `開き ${value}`,
+      underOne: '1% 未満',
       /** 圧力の調整が切れている */
       fixed: '固定',
       bypass: '復水器への弁',
@@ -584,7 +585,8 @@ export const ja = {
       } satisfies Record<Exclude<RangeEndOf<'bwr'>, 'prompt' | 'fuel'>, (value: string) => string>,
       highPressure: (limit: string, value: string | null) => `原子炉の圧力${among(value)}が ${limit} を超えたので、自動スクラムが働きました。`,
       rods: {
-        entering: (rod: string) => `全部の制御棒が、下から入り始めました。いまの位置は、挿入 ${rod} です。`,
+        waiting: (rod: string) => `これから、全部の制御棒が、下から入ります。いまの位置は、挿入 ${rod} です。`,
+        entering: (rod: string) => `全部の制御棒が、下から入っている途中です。いまの位置は、挿入 ${rod} です。`,
         entered: '全部の制御棒が、下から入り切りました。',
       },
       relief: ({ opened, closed, isOpen, open }: BwrReliefWords) => {
@@ -606,7 +608,7 @@ export const ja = {
         against: (words: ReasonWords) => `${reasonIn(words)}分は、逆に、泡を${raised(words.isRaising)}ました（${words.change} ポイント）。`,
       },
       effect: (isUp: boolean, isRaising: boolean, change: string) => `泡が${isUp ? '増えた' : '減った'}分は、反応度を ${change} pcm ${raised(isRaising)}ました。`,
-      noEffect: 'ボイド係数が 0 なので、泡が変わっても、反応度は変わりません。',
+      noEffect: 'ボイド係数が 0 なので、泡の割合の変化は、反応度に影響しません。',
       /** スクラムの後の、蒸気の行き先 */
       routes: {
         turbine: (valve: string) => `弁の開きは ${valve} で、蒸気は、まだタービンへ流れています。`,
@@ -617,6 +619,8 @@ export const ja = {
       coming: (list: readonly BwrDestinationWords[]) => `${list.map(({ place, heat }) => `${BWR_PLACES[place]}にたまっていた熱が ${heat}`).join('、')} 出ています。`,
       places: { fuel: BWR_PLACES.fuel, steam: BWR_PLACES.steam, water: BWR_PLACES.water },
       balanceWithRelief: (power: string, turbine: string, relief: string) => `出る熱の ${power} MW と、出ていく熱（タービン ${turbine} MW、逃がし弁 ${relief} MW）が、釣り合っています。`,
+      /** 逃がし弁からも出ているときの、タービンの分の内訳（3D-04） */
+      split: (electric: string, waste: string) => `タービンに入った熱のうち、${electric} MW が電気に、${waste} MW が捨てる熱になります。`,
       lessons: {
         /** `isRaising` は、泡が反応度を増やしたか。燃料は、その逆 */
         flow: (isRaising: boolean) => `制御棒は始めと同じ位置のまま、再循環の流量で、熱出力が変わりました。泡が${raised(isRaising)}た反応度を、燃料が${isRaising ? '温まって' : '冷えて'}打ち消しています。`,

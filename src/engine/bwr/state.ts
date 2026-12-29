@@ -121,3 +121,5 @@ const TRIPS: readonly Trip<TripReason, BwrPlant, Watched>[] = [
   { reason: 'high-pressure', excess: ({ trips }, { pressure }) => pressure - trips.highPressure },
 ];
 export const firstTrip = (plant: BwrPlant, before: Watched, after: Watched): { reason: TripReason; at: number } | null => earliest(TRIPS, plant, before, after);
+/** もう越えている条件。無ければ `null` */
+export const trippedAt = (plant: BwrPlant, state: Watched): TripReason | null => TRIPS.find(({ excess }) => excess(plant, state) > 0)?.reason ?? null;

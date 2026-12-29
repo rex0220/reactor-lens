@@ -1,8 +1,9 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { inspect, type ReadingsOf } from '../../src/engine';
 import { SAMPLE_IDS } from '../../src/samples';
 import { TEXTS } from '../../src/text';
+import { widthOf } from '../../src/ui/panels/chart';
 import type { Player } from '../../src/ui/model/player';
 import { button, checkbox, choose, figure, history, isOff, meter, parts, pass, press, region, settle, show, slide, slider } from './page';
 import { setCalm } from './setup';
@@ -120,6 +121,19 @@ describe('系統図（UI-18）', () => {
     stage.step(1); // もう少し開く
     check();
     expect([bypassed, relieved]).toEqual([true, true]);
+  });
+
+  it('開き始めの逃がし弁を、「0%」と書かない。字を省く小さい図でも、読み上げでも（3E-02）', () => {
+    const stage = mount(plantFor('bwr-steady-1'));
+    const label = (): string => figure().getAttribute('aria-label')!.split('逃がし弁 ')[1]!;
+    const shown = (): string => figure().querySelector('[data-part=label-relief], [data-label=relief]')?.textContent ?? textsIn(figure()).join(' ');
+    expect(label()).toBe('閉');
+    stage.run((p) => p.control({ autoScram: false, valve: 0.8 }));
+    stage.next();
+    expect([now(stage.player).relief > 0, isOpen('relief'), label()]).toEqual([true, 'true', '開き 1% 未満']);
+    expect(shown()).toMatch(/<1%|1% 未満/);
+    stage.step(1, 1);
+    expect(label()).toMatch(/^開き [1-9]\d?%$/);
   });
 
   it('圧力の調整を切った弁には、「固定」と書く', () => {
@@ -281,6 +295,21 @@ describe('反応度と波形（UI-19）', () => {
     expect(new Set([...wave().querySelectorAll('[data-line]')].map((line) => line.getAttribute('stroke'))).size).toBe(4);
     expect(document.querySelector('.figure-note')!.textContent).toContain(`沸騰水型${ja.wave.quantities.fuel}原子炉の圧力泡の割合再循環の流量`);
     expect(wave().getAttribute('aria-label')).toBe('波形: 温度・圧力・泡（1 分）');
+  });
+
+  it('スクラムの後の「出力と反応度」でも、縦の目盛りの字が、左にはみ出さない。加圧水型の欄の幅は、いままでのまま（3E-04）', () => {
+    const edge = (): number => Number(/^M([\d.]+) /.exec(attribute(wave().querySelector('[data-part=lane] g > path'), 'd')!)![1]);
+    const labels = (): Element[] => [...wave().querySelectorAll('[data-part=lane] g > text')];
+    const stage = mount(plantFor('bwr-steady-1'), {}, { figure: 'wave', span: 60 });
+    const font = number(wave(), 'font-size');
+    expect(edge()).toBeCloseTo(widthOf('−10,000', font) + 7, 6);
+    stage.run((p) => p.control({ scram: true }));
+    stage.step(1, 1, 1, 1, 1, 1);
+    expect(labels().map(({ textContent }) => textContent)).toContain('−10,000');
+    for (const label of labels()) expect(number(label, 'x') - widthOf(label.textContent, font), label.textContent).toBeGreaterThan(0);
+    cleanup();
+    mount(plantFor('steady-1'), {}, { figure: 'wave', span: 60 });
+    expect(edge()).toBeCloseTo(font * 4.1, 6);
   });
 
   it('炉型を替えても、同じ組がある間は波形の組を保つ。キセノンの組からは、「出力と反応度」に戻る', () => {

@@ -69,6 +69,9 @@ export const bwrStoresOf = ({ power, fuelToWater, turbine, bypass, relief, steam
 
 /** 「落ち着いている」の条件（1B-04・1RB-03、付録 D.1）。反応度の大きさ、熱の出入りの差（W）、続く長さ（秒） */
 const CALM = { reactivity: 0.1e-5, heat: 0.5e6, seconds: 10 } as const;
+/** ボイド係数が正なら、これより大きい反応度のずれが増えている間は、落ち着いているとしない（3D-01） */
+const GROWING = 0.003e-5;
+const isUnstable = (plant: Plant): boolean => plant.type === 'bwr' && plant.reactivity.void > 0;
 /** まだ熱がたまるか減っていると書く大きさ（W）。落ち着いている条件の、裏返し */
 export const NOTABLE_STORE = CALM.heat;
 const isQuiet = (readings: Readings): boolean =>
@@ -107,6 +110,9 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
   const { schedule, tickSeconds, slow } = plant;
   const due = schedule[from.applied];
   let since = due !== undefined && due.tick <= from.tick ? null : calm;
+  const isWatched = isUnstable(plant);
+  /** 前の目盛りの、反応度の大きさ */
+  let offset = Infinity;
   let first: GlanceOf<T> | null = null;
   let last: GlanceOf<T> | null = null;
   let all: Band | null = null;
@@ -129,7 +135,10 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
     },
     mark(state, readings) {
       const { tick } = state;
-      since = isQuiet(readings) && isArrived(state) ? (since ?? tick) : null;
+      const now = Math.abs(readings.reactivity.total);
+      const isGrowing = isWatched && now > GROWING && now > offset;
+      offset = now;
+      since = isQuiet(readings) && isArrived(state) && !isGrowing ? (since ?? tick) : null;
       if (flows === null || readings.type !== 'pwr' || readings.slow === null) return;
       const { rates } = readings.slow;
       // 前に見たときからの和。その間の速さは、まっすぐ変わったとみなす（台形）

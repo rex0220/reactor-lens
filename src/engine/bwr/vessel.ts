@@ -70,7 +70,7 @@ export const valveGoal = ({ turbine }: BwrPlant, pressure: number): number => Ma
 /** 圧力の調整が、弁を動かす速さ（1/s） */
 export const valveRate = (plant: BwrPlant, pressure: number, valve: number): number => (valveGoal(plant, pressure) - valve) / plant.turbine.valveDelay;
 
-/** スクラムの後、弁を通る蒸気が減って、タービンを切り離したか。切り離したら、蒸気は復水器への弁を通る（AD-47） */
+/** スクラムの後で、弁を通る蒸気が、タービンを通すには少ないか。少ない間は、復水器への弁を通る（AD-47）。`valve` は、弁を通る蒸気の熱（W） */
 export const isBypassed = ({ turbine }: BwrPlant, isScrammed: boolean, valve: number): boolean => isScrammed && valve < turbine.bypass;
 
 /** 1 秒あたりの変化。`heat` は、燃料で出る熱（W）、`flow` は再循環の流量 */

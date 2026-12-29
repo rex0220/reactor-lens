@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, inspect } from '../../src/engine';
 import { travelIn } from '../../src/engine/bwr/rods';
-import { currentReactivity, rangeEnd, type State } from '../../src/engine/bwr/state';
+import { applyChange, currentReactivity, rangeEnd, type State } from '../../src/engine/bwr/state';
 import { advanceTick, type PlantEvent } from '../../src/engine/bwr/tick';
 import { balancedVoid } from '../../src/engine/bwr/void';
 import { type BwrPlant, compileBwr } from '../../src/engine/definition/bwr-compile';
@@ -116,6 +116,31 @@ describe('自動スクラム（PHY-22・PHY-23・P49）', () => {
     expect(again.state.scram).toEqual({ reason: 'power', tick: 1 });
   });
 
+  it('越えたまま自動スクラムを入れ直すと、わけのほかは、手でスクラムしたのと、ビットまで同じ（3C-01）', () => {
+    // 弁を手で絞り、棒も動いている途中で、出力高・圧力高のそれぞれを越えている
+    const moving = { rod: 0.1, flow: 0.7, valve: 0.6, autoScram: false } as const;
+    const cases = [['power', { neutron: 1.3, precursors: start.precursors.map(() => 1.3), valve: 0.8 }], ['high-pressure', { pressure: 7.5 * MPA, boilingPressure: 7.4 * MPA, valve: 0.8 }]] as const;
+    for (const [reason, change] of cases) {
+      const high = tick(plant, near(change, moving)).state;
+      expect(reason === 'power' ? high.neutron > 1.18 : high.pressure > 7.29 * MPA).toBe(true);
+      const run = (from: State): { state: State; heats: unknown; events: PlantEvent[] } => {
+        const first = tick(plant, from);
+        const { state, events } = runTicks(plant, 5, () => {}, first.state);
+        return { state, heats: first.heats, events: [...first.events, ...events] };
+      };
+      const auto = run(control(high, { autoScram: true }));
+      const manual = run({ ...applyChange(high, { scram: true }), controls: { ...applyChange(high, { scram: true }).controls, autoScram: true } });
+      expect(auto.events[0]).toEqual({ kind: 'scram', tick: high.tick, reason });
+      expect(auto.events.slice(1)).toEqual(manual.events);
+      expect(auto.heats).toStrictEqual(manual.heats);
+      expect({ ...auto.state, scram: null }).toStrictEqual({ ...manual.state, scram: null });
+      expect([auto.state.scram, manual.state.scram]).toEqual([{ reason, tick: high.tick }, { reason: 'manual', tick: high.tick }]);
+    }
+    // 弁を通る蒸気が 25% より少なければ、その刻みの熱も、復水器への弁へ数える
+    const low = tick(plant, control(near({ neutron: 1.3, valve: 0.1 }, moving), { autoScram: true }));
+    expect([low.heats.turbine, low.heats.bypass > 0]).toEqual([0, true]);
+  });
+
   it('スクラムした刻みで、棒は止まり、弁は残りの時間だけ自動で動き、操作の値が書き換わる', () => {
     const state = near({ pressure: 7.2875 * MPA, boilingPressure: 7.2875 * MPA, valve: 0.2 }, { valve: 0.1, rod: 0.1, flow: 0.7 });
     const { state: next, events } = tick(plant, state);
@@ -165,6 +190,24 @@ describe('自動スクラム（PHY-22・PHY-23・P49）', () => {
     expect([changes, wasOn]).toEqual([1, false]);
     // 止まる前なら、同じ蒸気の量でも、タービンへ行く
     expect(inspect(plant, { ...start, valve: 0.1 }).turbine).toBeCloseTo(3e8, 0);
+  });
+
+  it('いったん 0 になった発電も、圧力の調整で弁が開いて、蒸気が 25% を超えれば戻る（P68）', () => {
+    const low = runTicks(plant, 600, () => {}, control(start, { flow: 0.6, rod: 0.4 })).state;
+    const turns: string[] = [];
+    let wasOn = true;
+    runTicks(plant, 660, (state) => {
+      const { electric } = inspect(plant, state);
+      if (electric > 0 !== wasOn) turns.push(`${electric > 0 ? '戻る' : '0'} ${(state.tick / 200).toFixed(2)}`);
+      wasOn = electric > 0;
+    }, control(low, { valve: 0 }));
+    expect(turns).toMatchInlineSnapshot(`
+      [
+        "0 635.49",
+        "戻る 635.55",
+        "0 639.13",
+      ]
+    `);
   });
 });
 

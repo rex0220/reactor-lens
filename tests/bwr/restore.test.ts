@@ -225,6 +225,25 @@ describe('つながりの境目（AD-37）', () => {
     expect([over, 1e-3, 0, -1e-3].map((above) => joins(on, closing(high), opened, { pressure: 7.72 * MPA + above }))).toEqual([true, true, false, false]);
   });
 
+  it('スクラムの後の蒸気が、25% の境の反対側へずれた記録は、つながらない（3C-02）', () => {
+    // 0.1 秒の区間の終わりで、弁を通る蒸気が 25% ちょうどになる、始めの弁の開きを、二分して探す
+    const dropping = runTicks(plant, 14.9, () => {}, { ...start, scram: { reason: 'manual', tick: 0 }, controls: { ...start.controls, rod: 1 } }).state;
+    const from = (valve: number): State => ({ ...dropping, valve });
+    const end = (valve: number): State => runTicks(plant, 15, () => {}, from(valve)).state;
+    const isOn = (state: State): boolean => inspect(plant, state).electric > 0;
+    let [low, high] = [0.1, 0.8];
+    for (let i = 0; i < 70; i += 1) {
+      const middle = (low + high) / 2;
+      if (isOn(end(middle))) high = middle;
+      else low = middle;
+    }
+    for (const [valve, away] of [[high, -1e-10], [low, 1e-10]] as const) {
+      const state = end(valve);
+      expect(isOn({ ...state, valve: state.valve + away })).toBe(!isOn(state));
+      expect([0, away, -away].map((shift) => joins(plant, from(valve), state, { valve: state.valve + shift }))).toEqual([true, false, true]);
+    }
+  });
+
   it('範囲の端の、手前へずらした記録は、つながらない', () => {
     const states: State[] = [];
     const from = control(start, { valve: 1.1 });

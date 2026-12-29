@@ -299,6 +299,41 @@ describe('原子炉の操作（STP-07・08）', () => {
     expect(slider(/^負荷/).value).toBe('100');
   });
 
+  it.each(['Shift', 'ArrowRight'])('つかんでいる間に %s を押しても、離せば記録になる。離したことは、つまみの外でも分かる（3E-01）', (key) => {
+    show();
+    const ends = [[slider(/^負荷/), fireEvent.pointerUp], [document.body, fireEvent.pointerUp], [document.body, fireEvent.pointerCancel]] as const;
+    for (const [i, [where, free]] of ends.entries()) {
+      fireEvent.pointerDown(slider(/^負荷/), { pointerId: 1 });
+      slide(/^負荷/, 98 - i);
+      fireEvent.keyDown(slider(/^負荷/), { key });
+      fireEvent.keyUp(slider(/^負荷/), { key });
+      pass(60);
+      expect(history()).toBe(`0 秒、${i} / ${i}`);
+      free(where, { pointerId: 2 }); // ほかの指
+      expect(history()).toBe(`0 秒、${i} / ${i}`);
+      free(where, { pointerId: 1 });
+      expect(history()).toBe(`0 秒、${i + 1} / ${i + 1}`);
+    }
+    // 離した後は、また 0.3 秒待つ
+    slide(/^負荷/, 90);
+    expect(history()).toBe('0 秒、3 / 3');
+    pass(30);
+    expect(history()).toBe('0 秒、4 / 4');
+  });
+
+  it('つかんでいる間に実験が替わっても、離せば、新しい実験の記録になる（3E-01）', () => {
+    show();
+    fireEvent.pointerDown(slider(/^負荷/), { pointerId: 1 });
+    slide(/^負荷/, 98);
+    choose('rod-out-1');
+    expect(history()).toBe('0 秒、0 / 0');
+    slide(/^負荷/, 97);
+    pass(60);
+    expect(history()).toBe('0 秒、0 / 0');
+    fireEvent.pointerUp(document.body, { pointerId: 1 });
+    expect(history()).toBe('0 秒、1 / 1');
+  });
+
   it('キーで動かせば、0.3 秒後に記録になる', () => {
     show();
     slide(/^制御棒/, 20.5);

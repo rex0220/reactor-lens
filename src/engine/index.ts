@@ -9,6 +9,8 @@ export { FORMAT, parsePlant, type ParseResult, VERSION } from './definition/pars
 export type { Range } from './definition/shape';
 /** 釣り合ったときの泡の割合。解説が、泡の割合の動きを、熱・流量・圧力に分けるのに使う（AD-46） */
 export { balancedVoid } from './bwr/void';
+/** 沸騰水型のスクラムで、棒が動ける長さ。解説が、もう動き始めたかを見分けるのに使う */
+export { travelIn } from './bwr/rods';
 export { rodShare } from './constants';
 export type { Change, ChangeOf, Controls, ControlsOf, Energy, EnergyOf, EventOf, Glance, GlanceOf, Plant, PlantDefinition, PlantEvent, PlantOf, RangeEnd, RangeEndOf, ReactorType, Readings, ReadingsOf, State, StateOf } from './kinds';
 export type { Failure } from './reactor';

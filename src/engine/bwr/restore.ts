@@ -7,6 +7,7 @@ import { fromPcm, fromPercent, MPA } from '../units';
 import { DEPRESSURIZED, SAFETY_PRESSURE } from './constants';
 import { SCRAM_TIME, travelIn } from './rods';
 import { type Controls, currentReactivity, isRelieving, type RangeEnd, rangeEnd, type Scram, type ScramReason, type State } from './state';
+import { isBypassed, steamFlows } from './vessel';
 
 /** 操作の範囲の中の比か */
 const isShare = (name: keyof typeof BWR_CONTROL_RANGES) => {
@@ -54,7 +55,14 @@ export const restorer: Restorer<'bwr'> = {
   isNear: (a, b, { share }) => near(a.void, b.void, share) && near(a.valve, b.valve, share),
   sidesOf(plant, state) {
     const { controls } = state;
-    // 棒・流量・手で動かす弁が着いたかと、逃がし弁が開いているか
-    return [rangeEnd(plant, state), Math.sign(state.rod - controls.rod), Math.sign(state.flow - controls.flow), controls.valve === null ? null : Math.sign(state.valve - controls.valve), isRelieving(plant, state)];
+    // 棒・流量・手で動かす弁が着いたか、逃がし弁が開いているか、スクラムの後の蒸気が、タービンを通らないか
+    return [
+      rangeEnd(plant, state),
+      Math.sign(state.rod - controls.rod),
+      Math.sign(state.flow - controls.flow),
+      controls.valve === null ? null : Math.sign(state.valve - controls.valve),
+      isRelieving(plant, state),
+      isBypassed(plant, state.scram !== null, steamFlows(plant, state).valve),
+    ];
   },
 };

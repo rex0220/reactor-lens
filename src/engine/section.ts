@@ -122,6 +122,7 @@ export const advance = <T extends ReactorType>(plant: PlantOf<T>, from: StateOf<
  * 大きなできごとか、次の予定の操作を越える時刻は、呼ぶ側の誤りなので例外にする。
  */
 export function stateAt<T extends ReactorType>(plant: PlantOf<T>, from: StateOf<T>, tick: number, watcher: Watcher<T> = {}): StateOf<T> {
+  checkPair(plant, from);
   if (tick === from.tick) return from;
   if (!Number.isSafeInteger(tick) || tick < from.tick) throw new RangeError(`時刻 ${tick} 刻みには、進められません`);
   const result = begin<T>(plant, from, tick, plant.ticksPerSecond / TENTHS, watcher).next();

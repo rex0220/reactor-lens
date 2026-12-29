@@ -1,8 +1,8 @@
 // @ts-check
 // 公開した版と、いまのコードを、同じ操作で並べて動かし、違いが無いことを確かめる（DEF-09・DEF-12、docs/architecture.md 6.12 の 2RA-01、7.12）。
 //
-// 使い方: node scripts/compare-release.mjs [タグ。省けば v1.1.0]
-// その版に無い実験の動かし方は、飛ばす。状態に足した `type` は、比べない（AD-39）。
+// 使い方: node scripts/compare-release.mjs [タグ。省けば v1.1.0] [何組目/組の数。0/4 なら、4 組に分けた初めの組]
+// その版に無い実験の動かし方は、飛ばす。後の版で足した項目は、`ADDED` に書いたもの（状態の `type` など。AD-39）だけ、比べない。
 // 比べるもの: すべての記録の、状態・わけ・できごと・収支（数はビットまで）と、2 つの言語の解説（文字まで）。
 // タグの無い所（GitHub の浅い写し）では動かない。GitHub では、共有 URL の一覧で確かめる（tests/urls.test.ts）。
 import { execFileSync } from 'node:child_process';
@@ -12,9 +12,17 @@ import { join } from 'node:path';
 import { loaderOf, RUNS, SLOW_RUNS } from './runs.mjs';
 
 const tag = process.argv[2] ?? 'v1.1.0';
+const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
 const folder = mkdtempSync(join(tmpdir(), 'reactor-lens-'));
 
-/** 違う所を `found` に足す。後の版で足した項目は、`null` か 0 なら、無いのと同じとみなす @param {unknown} old @param {unknown} now @param {string} where @param {string[]} found */
+/** その版より後に、わざと足した項目と、加圧水型での値。ほかの項目が増えていれば、値が `null` や 0 でも、違いとする（3C-05） @type {Readonly<Record<string, Readonly<Record<string, unknown>>>>} */
+const ADDED = {
+  'v1.0.0': { '.state.type': 'pwr', '.state.slow': null, '.state.controls.boron': null },
+  'v1.1.0': { '.state.type': 'pwr' },
+};
+const added = Object.entries(ADDED[tag] ?? {});
+
+/** 違う所を `found` に足す @param {unknown} old @param {unknown} now @param {string} where @param {string[]} found */
 function compare(old, now, where, found) {
   if (typeof old !== 'object' || old === null || typeof now !== 'object' || now === null) {
     if (!Object.is(old, now)) found.push(`${where}: ${String(old)} → ${String(now)}`);
@@ -22,7 +30,7 @@ function compare(old, now, where, found) {
   }
   const [before, after] = /** @type {[Record<string, unknown>, Record<string, unknown>]} */ ([old, now]);
   for (const key of Object.keys(before)) compare(before[key], after[key], `${where}.${key}`, found);
-  for (const key of Object.keys(after)) if (!Object.hasOwn(before, key) && after[key] !== null && after[key] !== 0 && !(key === 'type' && where.endsWith('.state'))) found.push(`${where}.${key}: 無い → ${JSON.stringify(after[key])}`);
+  for (const key of Object.keys(after)) if (!Object.hasOwn(before, key) && !added.some(([path, value]) => `${where}.${key}`.endsWith(path) && after[key] === value)) found.push(`${where}.${key}: 無い → ${JSON.stringify(after[key])}`);
 }
 
 /** @param {string} root */
@@ -56,8 +64,9 @@ try {
   execFileSync('tar', ['-x', '-C', folder], { input: execFileSync('git', ['archive', tag, 'src'], { maxBuffer: 2 ** 28 }) });
   const [old, now] = [await sideOf(folder), await sideOf(process.cwd())];
   const runs = [...RUNS, ...SLOW_RUNS].filter(([sample]) => old.has(sample));
-  count = runs.length;
   runs.forEach(([sample, changes, moves], run) => {
+    if (run % parts !== part) return;
+    count += 1;
     const [a, b] = [old.start(sample, changes), now.start(sample, changes)];
     const check = () => {
       const [left, right] = [a.read(), b.read()];
@@ -88,5 +97,5 @@ try {
   rmSync(folder, { recursive: true });
 }
 for (const line of found.slice(0, 20)) console.error(line);
-console.log(`${tag} と比べました（${process.arch}）。${count} 通り、記録 ${records} 件、解説 ${sentences} 個。違い ${found.length} 件`);
+console.log(`${tag} と比べました（${process.arch}、${part}/${parts}）。${count} 通り、記録 ${records} 件、解説 ${sentences} 個。違い ${found.length} 件`);
 process.exitCode = found.length === 0 && count > 0 && records > count ? 0 : 1;

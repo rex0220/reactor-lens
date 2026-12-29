@@ -65,7 +65,7 @@ describe('ボイド係数の向き（UI-22・UI-23、3B-02）', () => {
     for (const { from, to } of told) expect(to).toBeLessThan(from);
     expect(told.map(({ reactivity }) => (typeof reactivity === 'number' ? Math.sign(reactivity) : reactivity))).toEqual([1, -1, 'none']);
     const effects = [-100, 100, 0].map((coefficient) => linesOf(squeeze(coefficient)).find((line) => line.includes('泡の割合は'))!);
-    expect(effects.map((line) => /(増やし|減らし)ました。$|変わりません。$/.exec(line)?.[0])).toEqual(['増やしました。', '減らしました。', '変わりません。']);
+    expect(effects.map((line) => /(増やし|減らし)ました。$|影響しません。$/.exec(line)?.[0])).toEqual(['増やしました。', '減らしました。', '影響しません。']);
   });
 
   it('係数 0 で流量を下げても、「流量で、熱出力が変わった」と書かない（3B-03）', () => {
@@ -125,8 +125,73 @@ describe('見どころ（UI-22、3B-03）', () => {
     const story = settled(free, { valve: 0.97 });
     const { readings } = topicOf(story, 'calm');
     expect(readings.relief).toBeGreaterThan(100e6);
-    expect(linesOf(story)[0]).toContain('出る熱の 3,348 MW と、出ていく熱（タービン 3,200 MW、逃がし弁 148 MW）が、釣り合っています。そのうち 1,067 MW が電気に、2,133 MW が捨てる熱になります。');
+    expect(linesOf(story)[0]).toContain('出る熱の 3,348 MW と、出ていく熱（タービン 3,200 MW、逃がし弁 148 MW）が、釣り合っています。タービンに入った熱のうち、1,067 MW が電気に、2,133 MW が捨てる熱になります。');
+    expect(linesOf(story, 'en')[0]).toContain('Of the heat going to the turbine, 1,067 MW becomes electricity and 2,133 MW is waste heat.');
     readable(story);
+  });
+});
+
+describe('ボイド係数が正で、ずれが育っていくとき（3D-01）', () => {
+  /** 流量か棒を、少しの間だけ動かして戻し、1 秒ずつ進めて、「落ち着いている」と書いた時刻と、そのときからの熱出力の動きを集める */
+  const follow = (coefficient: number, nudge: Parameters<ReturnType<typeof stage>['control']>[0], back: typeof nudge, end: number) => {
+    const at = stage(bwr(['core.void', coefficient]));
+    at.control(nudge);
+    at.step(0.1);
+    at.control(back);
+    const power = (): number => inspect(at.player.plant as BwrPlant, at.player.record.state as StateOf<'bwr'>).power / 3e7;
+    const calms: { readonly at: number; readonly power: number }[] = [];
+    let drift = 0;
+    while (at.seconds() < end && at.player.record.state.scram === null) {
+      const story = at.step(1);
+      for (const calm of calms) if (at.seconds() - calm.at <= 60) drift = Math.max(drift, Math.abs(power() - calm.power));
+      if (kindsOf(story).includes('calm')) calms.push({ at: at.seconds(), power: power() });
+    }
+    return { times: calms.map((calm) => calm.at), drift, scram: at.player.record.state.scram };
+  };
+  const FLOW = [{ flow: 0.8 }, { flow: 1 }] as const;
+  it.each([80, 90, 100])('係数 +%d では、スクラムまで、一度も「落ち着いている」と書かない', (coefficient) => {
+    for (const [nudge, back] of [FLOW, [{ rod: 0.145 }, { rod: 0.15 }]] as const) {
+      const { times, scram } = follow(coefficient, nudge, back, 200);
+      expect([times, scram?.reason]).toEqual([[], 'power']);
+    }
+  });
+  it('係数 +60 では、弁が全開になって落ち着いた後だけ。+10 では、すぐに書く', () => {
+    const [late, soon] = [follow(60, ...FLOW, 460), follow(10, ...FLOW, 60)];
+    expect([late.times[0]! > 440, late.drift < 0.05, late.scram]).toEqual([true, true, null]);
+    expect([soon.times[0], soon.times.length, soon.drift < 0.05]).toEqual([11, 50, true]);
+  });
+  it('反応度のずれが 0.003 pcm を超えて増えた所で、数え直す。係数が 0 以下なら、数え直さない', () => {
+    const since = (coefficient: number, offsets: readonly number[]): number | null => {
+      const on = bwr(['core.void', coefficient]);
+      const state = initialState(on);
+      const readings = inspect(on, state);
+      const digester = createDigester<'bwr'>(on, state, null);
+      digester.tick({ ...readings, tick: 0, heat: 1 } as unknown as GlanceOf<'bwr'>);
+      offsets.forEach((pcm, i) => digester.mark({ ...state, tick: i * 20 }, { ...readings, reactivity: { ...readings.reactivity, total: pcm / 1e5 } }));
+      return digester.end()!.calm;
+    };
+    expect([since(10, [0.02, 0.01, 0.005, 0.004]), since(10, [0.02, 0.01, 0.0101, 0.009]), since(10, [0.02, -0.01, -0.0101, -0.009]), since(10, [0.001, 0.0029, 0.0028]), since(10, [0.001, 0.0031, 0.003]), since(10, [0.01, 0.0101])]).toEqual([0, 60, 60, 0, 40, null]);
+    expect([since(0, [0.02, 0.01, 0.0101, 0.009]), since(-100, [0.001, 0.05])]).toEqual([0, 0]);
+  });
+});
+
+describe('スクラムの棒（3D-02）', () => {
+  it('動き始めるまで、入っている途中、入り切った後を、丸める前の値で書き分ける', () => {
+    const at = stage(bwr());
+    const rods = (story: Story): unknown[] => {
+      const { rod, stage: phase } = topicOf(story, 'scram');
+      return [phase, rod === 0.15, linesOf(story)[0]!.split('。')[1]];
+    };
+    expect(rods(at.control({ scram: true }))).toEqual(['waiting', true, 'これから、全部の制御棒が、下から入ります']);
+    // 予定のスクラムを、いろいろな長さの区間で見る
+    const seen = (length: 0.1 | 1 | 60, at = 1): unknown[] => {
+      const one = stage(bwr(['schedule', [{ at, set: { scram: true } }]]));
+      one.goTo(at);
+      return rods(one.step(length));
+    };
+    expect([seen(0.1), seen(1), seen(60)]).toEqual([['waiting', true, 'これから、全部の制御棒が、下から入ります'], ['entering', false, '全部の制御棒が、下から入っている途中です'], ['entered', false, '全部の制御棒が、下から入り切りました']]);
+    // 2.4 秒後は、挿入 96.5%。入り切るまで、途中と書く
+    expect(seen(60, 57.6)).toEqual(['entering', false, '全部の制御棒が、下から入っている途中です']);
   });
 });
 
@@ -154,7 +219,7 @@ describe('操作だけの記録', () => {
           "時間は進んでいないので、タービンの弁の開きは、まだ変わっていません。",
         ],
         [
-          "手動でスクラムしました。全部の制御棒が、下から入り始めました。いまの位置は、挿入 15.0% です。",
+          "手動でスクラムしました。これから、全部の制御棒が、下から入ります。いまの位置は、挿入 15.0% です。",
           "時間は進んでいないので、棒の位置と反応度は、まだ変わっていません。",
         ],
         [

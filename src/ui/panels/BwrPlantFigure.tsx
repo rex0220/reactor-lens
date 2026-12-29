@@ -128,7 +128,9 @@ export function BwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps
   const bubbles = percent(reading.void, 1);
   const flow = percent(state.flow, 0);
   const opening = bwr.plant.opening(percent(valve, 1));
-  const reliefText = relief > 0 ? bwr.plant.opening(percent(relief, 0)) : t.shut;
+  /** 開いているのに「0%」と書かない（3E-02） */
+  const reliefShare = (tiny: string): string => (relief < 0.01 ? tiny : percent(relief, 0));
+  const reliefText = relief > 0 ? bwr.plant.opening(reliefShare(bwr.plant.underOne)) : t.shut;
   const waste = `${megawatts(reading.turbine - reading.electric + reading.bypass)} MWt`;
   const [wasteX, wasteY, wasteAnchor] = labels.condenser;
   // 右の端では、1 行に入らない
@@ -147,7 +149,7 @@ export function BwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps
       {pair('fuel', beside(1), t.fuel, celsius(reading.fuel, 0))}
       {pair('fission', beside(2), t.fission, percent(state.neutron, isShort ? 0 : 1))}
       {pair('rods', [112, 330, 'end'], t.rods, isShort ? rods : t.inserted(rods))}
-      {isShort ? word('relief', [316, 54 + letter, 'middle'], relief > 0 ? percent(relief, 0) : '', true) : pair('relief', [316, 54 + letter, 'middle'], t.relief, reliefText)}
+      {isShort ? word('relief', [316, 54 + letter, 'middle'], relief > 0 ? reliefShare('<1%') : '', true) : pair('relief', [316, 54 + letter, 'middle'], t.relief, reliefText)}
       {isShort ? word('valve', valveAt(0), percent(valve, 0), true) : [word('valve', valveAt(0), bwr.plant.valve), word('valve-value', valveAt(1), opening, true), word('valve-fixed', valveAt(2), isFixed ? bwr.plant.fixed : '', true)]}
       {pair('flow', [344, 262, 'start'], bwr.plant.pump, isShort ? flow : `${t.flow} ${flow}`)}
       {word('turbine', labels.turbine, isShort ? percent(flows.turbine, 0) : `${t.turbine} ${percent(flows.turbine, 0)}`, isShort)}

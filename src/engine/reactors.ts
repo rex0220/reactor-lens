@@ -23,7 +23,10 @@ export function inspect<T extends ReactorType>(plant: PlantOf<T>, state: StateOf
 }
 
 /** 計算の範囲の端に届いているか（PHY-11・PHY-24）。届いていなければ `null` */
-export const rangeEnd = <T extends ReactorType>(plant: PlantOf<T>, state: StateOf<T>): RangeEndOf<T> | null => reactorOf<T>(plant).rangeEnd(plant, state);
+export function rangeEnd<T extends ReactorType>(plant: PlantOf<T>, state: StateOf<T>): RangeEndOf<T> | null {
+  checkPair(plant, state);
+  return reactorOf<T>(plant).rangeEnd(plant, state);
+}
 
 /** この状態で入れると、スクラムの後なので効かない、操作の項目（STP-08・STP-16） */
 export const skippedIn = <T extends ReactorType>(state: StateOf<T>, change: ChangeOf<T>): readonly string[] => (state.scram === null ? [] : reactorOf<T>(state).skippedIn(change));

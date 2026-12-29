@@ -1,4 +1,4 @@
-import { type EnergyOf, type HistoryRecord, inspect, type PlantOf, type ReadingsOf, type StateOf } from '../engine';
+import { type EnergyOf, type HistoryRecord, inspect, type PlantOf, type ReadingsOf, type StateOf, travelIn } from '../engine';
 import { bwrStoresOf, type Digest as AnyDigest, isCalm, NOTABLE_STORE, written } from './digest';
 import { type Happened as AnyHappened, happenedIn } from './happenings';
 import { type Course, courseOf, moverOf } from './leg';
@@ -19,12 +19,12 @@ const signOf = (value: number): -1 | 0 | 1 => (value > 0 ? 1 : value < 0 ? -1 : 
 /** 書いた数字どうしの向き */
 const wayOf = (from: number, to: number, n: 1 | 2 | 3): -1 | 0 | 1 => signOf(written(to, n) - written(from, n));
 
-function scramTopics(happened: readonly Happened[], { rod }: State): readonly BwrTopic[] {
+function scramTopics({ tickSeconds }: Plant, happened: readonly Happened[], { rod, tick: now }: State): readonly BwrTopic[] {
   for (const { what, state } of happened) {
     if (what.kind !== 'scram') continue;
     const { reason, tick } = what;
     const isScheduled = happened.some(({ what: other }) => other.kind === 'scheduled' && other.tick === tick && other.change.scram === true);
-    return [{ kind: 'scram', reason, isScheduled, value: { power: state.neutron, 'high-pressure': state.pressure, manual: null }[reason], rod }];
+    return [{ kind: 'scram', reason, isScheduled, value: { power: state.neutron, 'high-pressure': state.pressure, manual: null }[reason], rod, stage: rod === 1 ? 'entered' : travelIn((now - tick) * tickSeconds) > 0 ? 'entering' : 'waiting' }];
   }
   return [];
 }
@@ -208,7 +208,7 @@ export function explainBwr(told: Told<'bwr'>): Story<'bwr'> {
   const happened = before === null ? [] : happenedIn(before, records);
   const urgent: readonly BwrTopic[] = [
     ...(readings.end === null ? [] : [{ kind: 'end', reason: readings.end, pressure: readings.pressure } as const]),
-    ...scramTopics(happened, state),
+    ...scramTopics(plant, happened, state),
     ...reliefTopics(happened, state.pressure > plant.vessel.reliefOpen),
     ...changeTopics(happened),
   ];
