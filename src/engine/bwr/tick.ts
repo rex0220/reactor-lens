@@ -40,7 +40,10 @@ export function advanceTick(plant: BwrPlant, state: State): TickResult<'bwr'> | 
   if (!reason) return moveOn(plant, state);
   const { tick } = state;
   const result = moveOn(plant, { ...state, scram: { reason, tick }, controls: scrammed(state.controls) });
-  return typeof result === 'string' ? result : { ...result, events: [{ kind: 'scram', tick, reason }, ...result.events] };
+  if (typeof result === 'string') return result;
+  // 同じ時刻に開いた逃がし弁は、スクラムより先に並べる（7.5、3F-02）。`sort` は、同じ時刻なら、いまの順を保つ
+  const events: PlantEvent[] = [...result.events, { kind: 'scram', tick, reason }];
+  return { ...result, events: events.sort((a, b) => a.tick - b.tick) };
 }
 
 function moveOn(plant: BwrPlant, state: State): TickResult<'bwr'> | Failure {

@@ -153,13 +153,13 @@ describe('まだ決まっていない、弁と流量の値（3B-07）', () => {
     trip(valve);
     expect([valve.draft, controls(valve).valve]).toEqual([null, null]);
     const { latest } = valve;
-    valve.release();
+    valve.release('valve');
     expect(valve.latest).toBe(latest); // 離しても、何も入らない
     const flow = holding(plant, 'flow', 0.8, true);
     trip(flow);
     expect(flow.draft).toMatchObject({ key: 'flow', value: 0.8 });
     expect(controls(flow).flow).toBe(1);
-    flow.release();
+    flow.release('flow');
     expect([flow.draft, controls(flow).flow, flow.record.cause.kind]).toEqual([null, 0.8, 'control']);
     const rod = holding(plant, 'rod', 0.1, true);
     trip(rod);
@@ -232,7 +232,7 @@ describe('描画の間隔と、記録（ENG-02、AD-24）', () => {
       player.setStopsAtEvents(false);
       player.run();
       const acts: readonly (readonly [seconds: number, go: () => void])[] = [
-        [1.03, () => player.regulate(false)], [2.51, () => player.adjust('valve', 0.93, true)], [3.07, () => player.release()], [4.02, () => player.regulate(true)], [5.5, () => player.adjust('flow', 0.75, false)], [7.3, () => player.control({ scram: true })],
+        [1.03, () => player.regulate(false)], [2.51, () => player.adjust('valve', 0.93, true)], [3.07, () => player.release('valve')], [4.02, () => player.regulate(true)], [5.5, () => player.adjust('flow', 0.75, false)], [7.3, () => player.control({ scram: true })],
       ];
       let now = 0;
       for (const [at, go] of [...acts, [8, () => player.pause()] as const]) {

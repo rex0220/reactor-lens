@@ -141,6 +141,18 @@ describe('自動スクラム（PHY-22・PHY-23・P49）', () => {
     expect([low.heats.turbine, low.heats.bypass > 0]).toEqual([0, true]);
   });
 
+  it('越えたまま自動スクラムを入れ直した刻みに、ちょうど逃がし弁も開けば、逃がし弁を先に並べる（3F-02）', () => {
+    // 圧力が、開く値とちょうど同じ。弁を絞っているので、この刻みで超える
+    const at = { ...start, tick: 2000, pressure: 7.72 * MPA, boilingPressure: 7.72 * MPA, valve: 0.6 };
+    for (const [reason, neutron] of [['high-pressure', 1], ['power', 1.3]] as const) {
+      const { events } = tick(plant, control({ ...at, neutron }, { valve: 0.6 }));
+      expect(events).toEqual([{ kind: 'relief-open', tick: 2000 }, { kind: 'scram', tick: 2000, reason }]);
+    }
+    // 開くのが少しでも後なら、スクラムが先
+    const { events } = tick(plant, control({ ...at, pressure: 7.7199 * MPA }, { valve: 0.6 }));
+    expect([events.map(({ kind }) => kind), events[0]!.tick, events[1]!.tick > 2000]).toEqual([['scram', 'relief-open'], 2000, true]);
+  });
+
   it('スクラムした刻みで、棒は止まり、弁は残りの時間だけ自動で動き、操作の値が書き換わる', () => {
     const state = near({ pressure: 7.2875 * MPA, boilingPressure: 7.2875 * MPA, valve: 0.2 }, { valve: 0.1, rod: 0.1, flow: 0.7 });
     const { state: next, events } = tick(plant, state);

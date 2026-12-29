@@ -321,6 +321,21 @@ describe('原子炉の操作（STP-07・08）', () => {
     expect(history()).toBe('0 秒、4 / 4');
   });
 
+  it.each([fireEvent.pointerUp, fireEvent.pointerCancel])('2 本の指で 2 つのつまみをつかみ、先に片方を離しても、もう片方は、離すまで記録にならない（3F-03）', (free) => {
+    show();
+    fireEvent.pointerDown(slider(/^制御棒/), { pointerId: 1 });
+    slide(/^制御棒/, 21);
+    fireEvent.pointerDown(slider(/^負荷/), { pointerId: 2 });
+    slide(/^負荷/, 95);
+    expect(history()).toBe('0 秒、1 / 1'); // 制御棒は、ここで決まる
+    free(document.body, { pointerId: 1 });
+    pass(60);
+    expect([history(), slider(/^負荷/).value]).toEqual(['0 秒、1 / 1', '95']);
+    slide(/^負荷/, 90);
+    free(document.body, { pointerId: 2 });
+    expect([history(), slider(/^制御棒/).value, slider(/^負荷/).value]).toEqual(['0 秒、2 / 2', '21', '90']);
+  });
+
   it('つかんでいる間に実験が替わっても、離せば、新しい実験の記録になる（3E-01）', () => {
     show();
     fireEvent.pointerDown(slider(/^負荷/), { pointerId: 1 });

@@ -36,14 +36,14 @@ export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled
     const release = ({ pointerId }: PointerEvent): void => {
       if (held.current !== pointerId) return;
       held.current = null;
-      act((p) => p.release());
+      act((p) => p.release(name));
     };
     const types = ['pointerup', 'pointercancel'] as const;
     for (const type of types) window.addEventListener(type, release);
     return () => {
       for (const type of types) window.removeEventListener(type, release);
     };
-  }, [act]);
+  }, [act, name]);
   // つかんでいる間に動かせなくなると（スクラム）、離したことが届かない
   useEffect(() => {
     if (disabled) held.current = null;

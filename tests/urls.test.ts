@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { inspect } from '../src/engine';
 import { SAMPLE_IDS } from '../src/samples';
-import { decodeShare } from '../src/share';
+import { decodeShare, type Shared } from '../src/share';
 import { SPANS } from '../src/share/look';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
@@ -117,10 +118,22 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
       const lines = list.lines.filter(isBwr);
       expect([lines.length > 100, new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))]).toEqual([true, new Set(BWR_EVENTS)]);
       expect(new Set(lines.map(({ cause }) => cause))).toEqual(new Set(['initial', 'section', 'control']));
-      for (const part of [...SAMPLE_IDS.bwr.map((id) => `e=${id}&`), 'wave=heat', ...SPANS.slice(1).map((span) => `span=${span}`), 'doppler:', 'void:10', 'void:-', 'decay:0', 'auto:0']) expect([part, lines.some(({ text }) => text.includes(part))]).toEqual([part, true]);
+      for (const part of [...SAMPLE_IDS.bwr.map((id) => `e=${id}&`), 'wave=heat', ...SPANS.slice(1).map((span) => `span=${span}`), 'doppler:', 'void:', 'decay:0', 'auto:0']) expect([part, lines.some(({ text }) => text.includes(part))]).toEqual([part, true]);
       // キセノンの波形は選べない
       expect(lines.filter(({ text }) => text.includes('wave=slow'))).toEqual([]);
       const states = lines.map(({ text }) => decodeShare(text)).map((result) => (result.ok && result.shared.opening.state.type === 'bwr' ? result.shared.opening.state : null)!);
+      // 係数は、読み戻した原子炉の値で見る。0 と、標準の負の値、正の値（3F-04）
+      const coefficients = lines.map(({ text }) => decodeShare(text)).map((result) => (result.ok && result.shared.plant.type === 'bwr' ? result.shared.plant.definition.core.void : Number.NaN));
+      expect([...new Set(coefficients)].sort((a, b) => a - b)).toEqual([-150, -100, 0, 10, 40, 100]);
+      // スクラムの後、いったん 0 になった発電が、短い間だけ戻る、その前と後（P68、3F-04）
+      const isBack = ({ text }: Line): boolean => {
+        const result = decodeShare(text);
+        if (!result.ok || result.shared.plant.type !== 'bwr') return false;
+        const { plant, opening } = result.shared as Shared<'bwr'>;
+        const { state, before } = opening;
+        return !!before?.scram && inspect<'bwr'>(plant, before).electric === 0 && inspect<'bwr'>(plant, state).electric > 0;
+      };
+      expect(lines.filter(isBack)).toHaveLength(1);
       // スクラムした棒が入っていく途中、弁を手で決めたところ、圧力の調整にまかせたところ、予定の操作の直前
       expect(states.some(({ scram, rod }) => scram !== null && rod > 0.2 && rod < 0.99)).toBe(true);
       expect(new Set(states.map(({ controls }) => controls.valve === null))).toEqual(new Set([true, false]));

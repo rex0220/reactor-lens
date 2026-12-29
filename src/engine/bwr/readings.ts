@@ -16,7 +16,7 @@ export interface Readings {
   /** 熱出力と、そのうちの崩壊熱 */
   readonly power: number;
   readonly decayPower: number;
-  /** 発電。タービンが使う熱に、決めた効率を掛けた値。タービンを切り離すと 0（P59） */
+  /** 発電。タービンが使う熱に、決めた効率を掛けた値。スクラムの後、蒸気が定格の 25% を下回っている間は 0（P59・P68） */
   readonly electric: number;
   readonly fuel: number;
   /** 沸点。炉心の水の温度は、これとみなす */

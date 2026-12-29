@@ -55,7 +55,7 @@ export function BoronField({ player, act, disabled, reason, text: { controls: t 
     setTyped(null);
     act((p) => {
       if (isTyping && reading !== null) p.adjust('boron', reading, false);
-      if (isNow) p.release();
+      if (isNow) p.release('boron');
     });
   };
   const press = ({ key, nativeEvent }: KeyboardEvent): void => {

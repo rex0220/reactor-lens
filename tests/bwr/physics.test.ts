@@ -112,7 +112,7 @@ describe('熱の流れと弁（PHY-19・PHY-20・PHY-25）', () => {
     close(rates.valve, (1.1 - 0.9) / 0.3);
   });
 
-  it('スクラムの後、蒸気が定格の 25% を下回ったら、タービンを切り離す（P59）', () => {
+  it('スクラムの後、蒸気が定格の 25% を下回っている間は、タービンを通さない（P59・P68）', () => {
     expect([[false, 0.1], [true, 0.2499], [true, 0.25], [true, 1]].map(([isScrammed, share]) => isBypassed(plant, isScrammed as boolean, 3e9 * (share as number)))).toEqual([false, true, false, false]);
   });
 });

@@ -129,8 +129,8 @@ export interface Player<T extends ReactorType = ReactorType> {
   regulate(isOn: boolean): void;
   /** つまみを動かす。`isHeld` は、つかんでいる間と、数の欄に打っている間。キーで動かしたときと、欄を離れたときは、少し待って記録にする */
   adjust(key: Draft['key'], value: number, isHeld: boolean): void;
-  /** つまみを離した。数の欄なら、Enter を押した */
-  release(): void;
+  /** つまみ `key` を離した。数の欄なら、Enter を押した。ほかのつまみの、まだ動かしている値は決めない（3F-03） */
+  release(key: Draft['key']): void;
   /** まだ記録にしていない値を取り消す。数の欄で、Esc を押したか、読めない数を書いた（6.8） */
   forget(key: Draft['key']): void;
   /** いまの記録を「前」にする（5.11） */
@@ -580,7 +580,10 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
         { edit: (last) => (isCut() ? without(last, key) : own) },
       );
     },
-    release: () => whenFree(commit),
+    release: (key) =>
+      whenFree(() => {
+        if (draft?.key === key) commit();
+      }),
     forget: (key) =>
       whenFree(
         () => {

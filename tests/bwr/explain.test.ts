@@ -131,13 +131,15 @@ describe('見どころ（UI-22、3B-03）', () => {
   });
 });
 
-describe('ボイド係数が正で、ずれが育っていくとき（3D-01）', () => {
-  /** 流量か棒を、少しの間だけ動かして戻し、1 秒ずつ進めて、「落ち着いている」と書いた時刻と、そのときからの熱出力の動きを集める */
-  const follow = (coefficient: number, nudge: Parameters<ReturnType<typeof stage>['control']>[0], back: typeof nudge, end: number) => {
+describe('ボイド係数が正で、ずれが育っていくとき（3D-01・3F-01、P69）', () => {
+  type Move = Parameters<ReturnType<typeof stage>['control']>[0];
+  /** `moves` を 0.1 秒おきに行い、1 秒ずつ進めて、「落ち着いている」と書いた時刻と、そのときからの熱出力の動きを集める */
+  const follow = (coefficient: number, moves: readonly Move[], end: number) => {
     const at = stage(bwr(['core.void', coefficient]));
-    at.control(nudge);
-    at.step(0.1);
-    at.control(back);
+    for (const [i, move] of moves.entries()) {
+      if (i > 0) at.step(0.1);
+      at.control(move);
+    }
     const power = (): number => inspect(at.player.plant as BwrPlant, at.player.record.state as StateOf<'bwr'>).power / 3e7;
     const calms: { readonly at: number; readonly power: number }[] = [];
     let drift = 0;
@@ -151,16 +153,27 @@ describe('ボイド係数が正で、ずれが育っていくとき（3D-01）',
   const FLOW = [{ flow: 0.8 }, { flow: 1 }] as const;
   it.each([80, 90, 100])('係数 +%d では、スクラムまで、一度も「落ち着いている」と書かない', (coefficient) => {
     for (const [nudge, back] of [FLOW, [{ rod: 0.145 }, { rod: 0.15 }]] as const) {
-      const { times, scram } = follow(coefficient, nudge, back, 200);
+      const { times, scram } = follow(coefficient, [nudge, back], 200);
       expect([times, scram?.reason]).toEqual([[], 'power']);
     }
   });
   it('係数 +60 では、弁が全開になって落ち着いた後だけ。+10 では、すぐに書く', () => {
-    const [late, soon] = [follow(60, ...FLOW, 460), follow(10, ...FLOW, 60)];
+    const [late, soon] = [follow(60, FLOW, 520), follow(10, FLOW, 60)];
     expect([late.times[0]! > 440, late.drift < 0.05, late.scram]).toEqual([true, true, null]);
-    expect([soon.times[0], soon.times.length, soon.drift < 0.05]).toEqual([11, 50, true]);
+    expect([soon.times[0]! < 20, soon.times.length > 40, soon.drift < 0.05]).toEqual([true, true, true]);
   });
-  it('反応度のずれが 0.003 pcm を超えて増えた所で、数え直す。係数が 0 以下なら、数え直さない', () => {
+  // 往復させると、10 秒後のずれは 0.003 pcm より小さい。それでも、育っていく
+  it.each([
+    ['弁', [{ valve: 1.01 }, { valve: 1 }, { valve: 0.99 }, { valve: 1 }, { valve: null }]],
+    ['流量', [{ flow: 1.01 }, { flow: 1 }, { flow: 0.99 }, { flow: 1 }]],
+  ] as const)('%s を、0.1 秒ごとに 1%% ずつ往復させた、小さいずれから育つときも、途中で書かない（3F-01）', (_, moves) => {
+    for (const coefficient of [40, 60, 80, 100]) {
+      const { times, drift, scram } = follow(coefficient, moves, 200);
+      expect([coefficient, drift < 0.05]).toEqual([coefficient, true]);
+      if (coefficient === 100) expect([times, scram?.reason ?? null]).toEqual([[], moves.length === 5 ? 'power' : null]);
+    }
+  });
+  it('いまの反応度か、いまの増え方が 60 秒続いたときの反応度が、0.05 pcm 以上なら、数え直す。係数が 0 以下なら、数え直さない', () => {
     const since = (coefficient: number, offsets: readonly number[]): number | null => {
       const on = bwr(['core.void', coefficient]);
       const state = initialState(on);
@@ -170,8 +183,14 @@ describe('ボイド係数が正で、ずれが育っていくとき（3D-01）',
       offsets.forEach((pcm, i) => digester.mark({ ...state, tick: i * 20 }, { ...readings, reactivity: { ...readings.reactivity, total: pcm / 1e5 } }));
       return digester.end()!.calm;
     };
-    expect([since(10, [0.02, 0.01, 0.005, 0.004]), since(10, [0.02, 0.01, 0.0101, 0.009]), since(10, [0.02, -0.01, -0.0101, -0.009]), since(10, [0.001, 0.0029, 0.0028]), since(10, [0.001, 0.0031, 0.003]), since(10, [0.01, 0.0101])]).toEqual([0, 60, 60, 0, 40, null]);
-    expect([since(0, [0.02, 0.01, 0.0101, 0.009]), since(-100, [0.001, 0.05])]).toEqual([0, 0]);
+    // いまの大きさ。減っていても、0.05 pcm より下がるまでは、数え始めない
+    expect([since(10, [0.0499, 0.04, 0.03]), since(10, [0.06, 0.0501, 0.0499]), since(10, [-0.06, -0.0501, -0.0499]), since(10, [0.04, 0.0501]), since(10, [0.0501]), since(10, [0.0499])]).toEqual([0, 40, 40, null, null, 0]);
+    // 増え方。0.1 秒で 1% 増えると、60 秒で 391 倍（1.01 の 600 乗）になる
+    const limit = 0.05 / 1.01 ** 600;
+    expect([since(10, [limit / 1.02, (limit / 1.02) * 1.01]), since(10, [limit * 1.02, limit * 1.02 * 1.01]), since(10, [limit * 1.02, limit * 1.02 * 1.01, limit]), since(10, [-limit * 1.02, -limit * 1.02 * 1.01, -limit])]).toEqual([0, null, 40, 40]);
+    // 丸めの差くらいのずれは、増え方を見ない。0 から動き出したときは、見る
+    expect([since(10, [1e-12, 9e-11]), since(10, [0, 1.1e-10]), since(10, [0, 0])]).toEqual([0, null, 0]);
+    expect([since(0, [0.02, 0.01, 0.0101, 0.09]), since(-100, [0.001, 0.09])]).toEqual([0, 0]);
   });
 });
 

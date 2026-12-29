@@ -177,8 +177,8 @@ describe('案内の中身（HLP-02）', () => {
     const names = (language: Language, tab: 'words' | 'about', heading: RegExp): readonly string[] => HELP_TEXTS[language][tab].find((section) => heading.test(section.heading))!.rows.map(([name]) => name);
     expect(names('ja', 'words', /^沸騰水型/)).toEqual(['沸騰水型', '泡の割合', 'ボイド係数', '再循環の流量', '圧力の調整', '逃がし弁', '復水器への弁']);
     expect(names('en', 'words', /boiling/)).toEqual(['Boiling water reactor', 'Void fraction', 'Void coefficient', 'Recirculation flow', 'Pressure control', 'Relief valve', 'Bypass valve']);
-    expect(names('ja', 'about', /^沸騰水型/)).toEqual(['水位と給水', '泡の場所による違い', 'ボイド係数の変わり方', '圧力の波', 'タービンの弁の急な閉まり', '流量が少ないときの、出力の揺れ']);
-    expect(names('en', 'about', /boiling/)).toEqual(['Water level and feedwater', 'Voids from place to place', 'How the void coefficient changes', 'Pressure waves', 'A sudden closing of the turbine valve', 'Swings in power at low flow']);
+    expect(names('ja', 'about', /^沸騰水型/)).toEqual(['水位と給水', '止めた後の冷やし方', '泡の場所による違い', 'ボイド係数の変わり方', '圧力の波', 'タービンの弁の急な閉まり', '流量が少ないときの、出力の揺れ']);
+    expect(names('en', 'about', /boiling/)).toEqual(['Water level and feedwater', 'Cooling after shutdown', 'Voids from place to place', 'How the void coefficient changes', 'Pressure waves', 'A sudden closing of the turbine valve', 'Swings in power at low flow']);
     const all = (language: Language): string => stringsOf(HELP_TEXTS[language].about).map(([, text]) => text).join('\n');
     // 入る水の温度と、キセノンも。試験に合わせた値が、式の証拠にはならないことも
     for (const word of ['いつも同じ温度で入る', '炉心に入る水の温度の変化も、入れていません', '沸騰水型のキセノンとホウ素', '合っていることは、式が正しい証拠にはなりません']) expect(all('ja')).toContain(word);
@@ -561,7 +561,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expect([lowered, closed, pulled].map(({ schedule }) => schedule)).toEqual([[{ at: 10, set: { flow: 60 } }], [{ at: 10, set: { valve: 95 } }], [{ at: 10, set: { rod: 14.5 } }]]);
     expect([steady.core.void, pulled.core.void, pulled.start.rod]).toEqual([-100, 100, 15]);
     expectWords(look(1, 'bwr'), ['10 秒に', `100% から 60% まで、${flow.seconds} 秒かけて`, `熱出力は ${flow.low} まで下がり、${flow.settled} で落ち着き`, `燃料は ${flow.fuel[0]} から ${flow.fuel[1]} に冷え`, `泡の割合は ${flow.void[0]} から ${flow.void[1]} に増えた`, '[合計] は 0 に戻ります'], ['At 10 s', `from 100% to 60% over ${flow.seconds} s`, `falls to ${flow.low}, and settles at ${flow.settled}`, `cools from ${flow.fuel[0]} to ${flow.fuel[1]}`, `goes from ${flow.void[0]} to ${flow.void[1]}`, '[Total] returns to 0']);
-    expectWords(look(2, 'bwr'), ['10 秒に', 'タービンの弁を、95% まで', `熱出力は ${valve.top} まで上がり`, `操作から ${valve.after} 秒後に、圧力が ${valve.limit} を超えて`], ['At 10 s', 'closes slowly to 95%', `rises to ${valve.top}`, `goes over ${valve.limit} and the reactor scrams, ${valve.after} s after the operation`]);
+    expectWords(look(2, 'bwr'), ['10 秒に', 'タービンの弁を、95% まで', `熱出力は、スクラムの少し前に ${valve.top} まで上がり`, `操作から ${valve.after} 秒後に、圧力が ${valve.limit} を超えて`], ['At 10 s', 'closes slowly to 95%', `thermal power rises, to ${valve.top} shortly before the scram`, `goes over ${valve.limit} and the reactor scrams, ${valve.after} s after the operation`]);
     expectWords(
       look(3, 'bwr'),
       ['標準の値は −100 pcm/%', '+100 pcm/% にした', '10 秒に', '15% から 14.5% に', `${positive.after} 秒後に、核分裂の出力が ${positive.limit} を超えて`, '[ボイド係数] を −100 に戻すと', `熱出力は ${positive.negative.top} までしか上がらず、${positive.negative.settled} で落ち着き`, '+10 にすると、燃料が温まって反応度を下げる働きのほうが強く', `${positive.small} で落ち着き`],
@@ -584,19 +584,27 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(look(3, 'bwr'), [`ふつうの沸騰水型では${pick(BWR.core.void > 0, '正', '負')}で`, '出力が上がると泡が増え、増えた泡が、出力をさらに上げます', '正なら必ず上がり続けるわけではありません'], [`In ordinary boiling water reactors [Void coefficient] is ${pick(BWR.core.void > 0, 'positive', 'negative')}`, 'more power makes more voids, and more voids raise the power further', 'A positive value does not always mean that power keeps rising']);
     // 棒を抜いた後も、流量を下げた後も、元の高さには戻らない（値は help-facts.ts）。加圧水型では戻る
     expect(facts.rod.settled).toBe('100.0%');
-    expectWords((texts) => texts.start.experiments.bwr.note!, ['始めと違う高さで落ち着きます。加圧水型のように、元の高さには戻りません'], ['power settles at a different level from the start. It does not return to where it was, as it does in a pressurized water reactor']);
+    expectWords((texts) => texts.start.experiments.bwr.note!, ['[ボイド係数] が標準の負の値なら、制御棒を抜いたり、流量を変えたりすると、出力は、始めと違う高さで落ち着きます。加圧水型のように、元の高さには戻りません'], ['With [Void coefficient] at its standard negative value, when you pull the rods or change the flow, power settles at a different level from the start. It does not return to where it was, as it does in a pressurized water reactor']);
     // ことば。棒を抜いて出力が上がったとき、流量を上げたとき、圧力が上がったとき
     expect([pulled.power, pulled.pressure]).toEqual([true, true]);
     expect(faster.void).toBe(closed.void);
     expectWords(rowOf('words', 5, '泡の割合'), [`出力が上がると${pick(pulled.void, '増え', '減り')}、流量か圧力が上がると${pick(faster.void, '増えます', '減ります')}`], [`goes ${pick(pulled.void, 'up', 'down')} when the power goes up, and ${pick(faster.void, 'up', 'down')} when the flow or the pressure goes up`]);
     expectWords(rowOf('words', 5, 'ボイド係数'), [`負なので、泡が増えると反応度が${pick(pulled.reactivity, '上がります', '下がります')}`], [`It is negative, so more voids mean ${pick(pulled.reactivity, 'more', 'less')} reactivity`]);
-    expectWords(rowOf('words', 5, '再循環の流量'), [`増やすと、泡が${pick(faster.void, '増えて', '減って')}、反応度が${pick(faster.reactivity, '上がります', '下がります')}。減らすと、その逆`], [`More flow means ${more(faster.void)} voids, and reactivity goes ${pick(faster.reactivity, 'up', 'down')}. Less flow does the opposite`]);
+    // 係数が正なら、反応度と出力の向きが、逆になる。だから、文には「負なら」と書く（3G-01）
+    const { reversed } = bwr.ways;
+    expect([reversed.slower.void, reversed.closed.void, reversed.closed.pressure]).toEqual([slower.void, closed.void, closed.pressure]);
+    expect([reversed.slower.reactivity, reversed.slower.power, reversed.closed.reactivity, reversed.closed.power]).toEqual([!slower.reactivity, !slower.power, !closed.reactivity, !closed.power]);
+    expectWords(
+      rowOf('words', 5, '再循環の流量'),
+      [`増やすと泡が${pick(faster.void, '増え、減らすと減り', '減り、減らすと増え')}ます。ボイド係数が負なら、増やすと反応度が${pick(faster.reactivity, '上がり、減らすと下がる', '下がり、減らすと上がる')}`],
+      [`More flow means ${more(faster.void)} voids, and less flow means ${pick(slower.void, 'more', 'fewer')}. With a negative void coefficient, reactivity goes ${pick(faster.reactivity, 'up', 'down')} with more flow and ${pick(slower.reactivity, 'up', 'down')} with less`],
+    );
     expectWords(
       rowOf('words', 5, '圧力の調整'),
-      [`圧力が上がるとタービンの弁を${pick(pulled.valve, '開き、下がると絞って', '絞り、下がると開いて')}`, `これが無いと、圧力が上がったときに、泡が${pick(held.void, '増えて', '減って')}出力が${pick(held.power, '上がり', '下がり')}、圧力がさらに${pick(held.pressure, '上がります', '下がります')}`],
-      [`${pick(pulled.valve, 'Opens', 'Closes')} the turbine valve when the pressure rises, and ${pick(pulled.valve, 'closes', 'opens')} it when the pressure falls`, `Without it, a rise in pressure means ${more(held.void)} voids and ${pick(held.power, 'more', 'less')} power, and the pressure ${pick(held.pressure, 'rises', 'falls')} further`],
+      [`圧力が上がるとタービンの弁を${pick(pulled.valve, '開き、下がると絞って', '絞り、下がると開いて')}`, `ボイド係数が負のときは、これが無いと、圧力が上がったときに、泡が${pick(held.void, '増えて', '減って')}出力が${pick(held.power, '上がり', '下がり')}、圧力がさらに${pick(held.pressure, '上がります', '下がります')}`],
+      [`${pick(pulled.valve, 'Opens', 'Closes')} the turbine valve when the pressure rises, and ${pick(pulled.valve, 'closes', 'opens')} it when the pressure falls`, `With a negative void coefficient and without this control, a rise in pressure means ${more(held.void)} voids and ${pick(held.power, 'more', 'less')} power, and the pressure ${pick(held.pressure, 'rises', 'falls')} further`],
     );
-    expectWords(rowOf('words', 5, '復水器への弁'), ['スクラムの後の崩壊熱は、ここから逃がします'], ['After a scram, decay heat leaves this way']);
+    expectWords(rowOf('words', 5, '復水器への弁'), [`スクラムの後、蒸気が定格の ${bwr.bypass} を下回っている間、蒸気はタービンを通らず、この弁を通る`, 'その間、発電は 0 です'], [`after a scram, while the steam is under ${bwr.bypass} of the rated amount, it goes through this valve and not through the turbine`, 'During that time, no electricity is made']);
     expectWords(rowOf('words', 1, '減速材の効果'), ['加圧水型では、水が温まると薄くなります', '沸騰水型では、泡が増えると薄くなります'], ['In a pressurized water reactor, the water thins out when it warms', 'In a boiling water reactor, it thins out when there are more voids']);
     expectWords(rowOf('about', 1, '熱と圧力（沸騰水型）'), [`弁から出ていく蒸気より多いと${pick(closed.pressure, '上がります', '下がります')}`, '弁の開きと、圧力に比例します'], [`The pressure ${pick(closed.pressure, 'rises', 'falls')} when the core makes more steam than the valves let out`, 'proportional to its opening and to the pressure']);
     expectWords(rowOf('about', 1, '泡（沸騰水型）'), ['熱と流量の変化には、少し遅れて付いていきます'], ['It follows the heat and the flow with a short delay']);
@@ -869,18 +877,18 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
         `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `### 加圧水型の ${SAMPLE_IDS.pwr.length} つ`, `### 沸騰水型の ${SAMPLE_IDS.bwr.length} つ`,
         `少し抜いて ${rod.end - rod.at} 秒後の画面`, `熱出力が ${rod.peak} で山`, '始めから 10 分の画面', '100% に戻るまで',
         `出る熱 ${all} MW と`, '反応度は 0 のまま', `電気になるのは ${electric} MW で、残りの ${WASTE} MW`, `熱出力は ${rod.peak} まで上がる`, `${rod.settled} に戻る`, '負荷を 90% に下げると', `熱出力も ${load.settled} まで`, `${pump.after} 秒後にスクラム`, `1 時間後にまだ ${pump.decay} MW の崩壊熱`,
-        '炉心は 1 点と', `タービンが使う熱の ${EFFICIENCY}`, `反応度が ${core.delayedFraction} pcm に`, `平均の温度が ${limit}`, `遅発中性子の ${DELAYED_GROUPS.length} つの群`, `崩壊熱の ${DECAY_GROUPS.length} つの群`, '出力 0 で待つとき', 'Node.js 22.12 以上（23 と 25 を除く）',
+        '炉心は 1 点と', `タービンが使う熱の ${EFFICIENCY}`, `スクラムの後、蒸気が定格の ${bwr.bypass} を下回っている間は、タービンを通さずに復水器へ流し、発電を 0 とします`, `反応度が ${core.delayedFraction} pcm に`, `平均の温度が ${limit}`, `遅発中性子の ${DELAYED_GROUPS.length} つの群`, `崩壊熱の ${DECAY_GROUPS.length} つの群`, '出力 0 で待つとき', 'Node.js 22.12 以上（23 と 25 を除く）',
         'キセノンとホウ素を計算する実験では、その 2 つも', `${pit.short} 時間後には、制御棒を全部抜いても`, `また届くようになるのは、${pit.enough} 時間後`, '負荷を 90% に下げた後', `熱出力は ${day.power} のまま`, `4 時間後の ${day.low} から 1 日後の ${day.late} まで`, `${boron.arrival} 分かけて 800 ppm から 790 ppm に`, `熱出力は ${boron.settled} に戻る`, `終わりの ${SLOW_SAMPLE_IDS.length} つ`, `計算するのは、加圧水型の ${SLOW_SAMPLE_IDS.length} つの実験だけ`, `加圧水型のほかの ${FAST_SAMPLE_IDS.length} つと、沸騰水型の ${SAMPLE_IDS.bwr.length} つでは`, 'キセノンの、24 時間の画面', '反応度が 0 を下回ってから',
-        `炉心の ${bwr.void} は泡`, '100% から 60% に減らす', `泡が${bwr.ways.slower.void ? '増えて' : '減って'}反応度が${bwr.ways.slower.reactivity ? '上がる' : '下がる'}。制御棒を動かさない`, `圧力が${bwr.ways.closed.pressure ? '上がって' : '下がって'}泡が${bwr.ways.closed.void ? '増え' : '減り'}、熱出力は`, `泡が増えると反応度が${bwr.ways.positive.reactivity ? '上がる' : '下がる'}、仮の原子炉`, `熱出力は ${flow.settled} で落ち着く`, '弁を 95% まで絞る', `逆に ${valve.top} まで上がる`, `${valve.after} 秒後に、圧力が高すぎて`, '15% から 14.5% に', `${positive.after} 秒後にスクラム`, `${positive.negative.settled} で落ち着く`, `圧力が ${lowest} まで下がった`,
+        `炉心の ${bwr.void} は泡`, '100% から 60% に減らす', `泡が${bwr.ways.slower.void ? '増えて' : '減って'}反応度が${bwr.ways.slower.reactivity ? '上がる' : '下がる'}。制御棒を動かさない`, `圧力が${bwr.ways.closed.pressure ? '上がって' : '下がって'}泡が${bwr.ways.closed.void ? '増え' : '減り'}、熱出力は`, `泡が増えると反応度が${bwr.ways.positive.reactivity ? '上がる' : '下がる'}、仮の原子炉`, `熱出力は ${flow.settled} で落ち着く`, '弁を 95% まで絞る', '熱出力は、逆に上がる', `いちばん高いのは、その少し前の ${valve.top}`, `${valve.after} 秒後に、圧力が高すぎて`, '15% から 14.5% に', `${positive.after} 秒後にスクラム`, `${positive.negative.settled} で落ち着く`, `圧力が ${lowest} まで下がった`,
         '付録 A.1（加圧水型）と 7.2（沸騰水型）',
       ],
       en: [
         `the length you choose (${lengths('en').slice(0, -1).join(', ')} or ${lengths('en').at(-1)})`, `at ${SPEEDS[0]} to ${SPEEDS.at(-1)} times real time`, `last ${records} records`, 'Compare three figures', 'Seven with a pressurized', 'Four with a boiling',
         `The screen ${rod.end - rod.at} seconds after`, `peaked at ${rod.peak}`, 'Pull the rods a little, at 10 minutes', 'returning to 100%',
         `The ${all} MW of heat`, 'reactivity stays at 0', `${electric} MW becomes electricity, and the other ${WASTE} MW`, `rises to ${rod.peak}`, `power returns to ${rod.settled}`, 'goes down to 90%', `falls to ${load.settled} too`, `scrams ${pump.after} s later`, `after 1 hour decay heat still gives ${pump.decay} MW`,
-        'The core is treated as 1 point', `set to ${EFFICIENCY} of the heat`, `reactivity reaches ${core.delayedFraction} pcm`, `temperature reaches ${limit}`, `the ${DELAYED_GROUPS.length} groups of delayed neutrons`, `The ${DECAY_GROUPS.length} groups of decay heat`, 'waits at 0 power', 'Node.js 22.12 or later, except 23 and 25',
+        'The core is treated as 1 point', `set to ${EFFICIENCY} of the heat`, `after a scram, while the steam is under ${bwr.bypass} of the rated amount, it goes to the condenser and not through the turbine, and the output is 0`, `reactivity reaches ${core.delayedFraction} pcm`, `temperature reaches ${limit}`, `the ${DELAYED_GROUPS.length} groups of delayed neutrons`, `The ${DECAY_GROUPS.length} groups of decay heat`, 'waits at 0 power', 'Node.js 22.12 or later, except 23 and 25',
         'calculate xenon and boron, those two have bars', `From ${pit.short} hours to ${pit.enough} hours, the reactor could not go critical`, `stays at ${day.power}`, `from ${day.low} at 4 hours to ${day.late} at 1 day`, `from 800 ppm to 790 ppm over ${boron.arrival} minutes`, `returns to ${boron.settled}. What`, 'The last three calculate xenon and boron', 'calculated in three experiments only', 'not calculated in its other four, or in the four with the boiling', 'Xenon after shutdown, at 24 hours', 'going under 0 and coming back',
-        `${bwr.void} of the core is voids`, 'from 100% to 60%', `there are ${bwr.ways.slower.void ? 'more' : 'fewer'} voids and reactivity ${bwr.ways.slower.reactivity ? 'rises' : 'falls'}. The rods do not move`, `the pressure ${bwr.ways.closed.pressure ? 'rises' : 'falls'}, the voids ${bwr.ways.closed.void ? 'grow' : 'shrink'}, and thermal power goes up instead`, `more voids ${bwr.ways.positive.reactivity ? 'raise' : 'lower'} reactivity`, `settles at ${flow.settled}`, 'closes to 95%', `to ${valve.top}`, `high pressure ${valve.after} s after`, 'from 15% to 14.5%', `scrams ${positive.after} s later`, `settles at ${positive.negative.settled}`, `falls to ${lowest}`,
+        `${bwr.void} of the core is voids`, 'from 100% to 60%', `there are ${bwr.ways.slower.void ? 'more' : 'fewer'} voids and reactivity ${bwr.ways.slower.reactivity ? 'rises' : 'falls'}. The rods do not move`, `the pressure ${bwr.ways.closed.pressure ? 'rises' : 'falls'}, the voids ${bwr.ways.closed.void ? 'grow' : 'shrink'}, and thermal power goes up instead`, 'Thermal power is highest shortly before that', `more voids ${bwr.ways.positive.reactivity ? 'raise' : 'lower'} reactivity`, `settles at ${flow.settled}`, 'closes to 95%', `at ${valve.top}`, `high pressure ${valve.after} s after`, 'from 15% to 14.5%', `scrams ${positive.after} s later`, `settles at ${positive.negative.settled}`, `falls to ${lowest}`,
         'appendix A.1 (pressurized water) and section 7.2 (boiling water)',
       ],
     };

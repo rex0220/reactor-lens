@@ -157,7 +157,7 @@ describe('Run（UI-02、STP-06）', () => {
     player.adjust('rod', 0.21, true);
     player.advance(0.001, hasTime); // 予定では、10 秒に 17% へ引き抜く
     player.adjust('rod', 0.2, true); // 引き抜く前の値に戻して離す
-    player.release();
+    player.release('rod');
     pass(player, 0.1);
     player.pause();
     const list = listOf(player);
@@ -449,7 +449,7 @@ describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
     ['入り切り', (p) => p.control({ autoScram: false }), [...BEFORE, { autoScram: false }], null],
     ['手動のスクラム', (p) => p.control({ scram: true }), [...BEFORE, { scram: true }], null],
     ['つまみをキーで', (p) => p.adjust('load', 0.9, false), [...BEFORE, { load: 0.9 }], null],
-    ['つまみをつかんで離す', (p) => (p.adjust('load', 0.95, true), p.adjust('load', 0.9, true), p.release()), [...BEFORE, { load: 0.9 }], null],
+    ['つまみをつかんで離す', (p) => (p.adjust('load', 0.95, true), p.adjust('load', 0.9, true), p.release('load')), [...BEFORE, { load: 0.9 }], null],
     ['つまみを 2 つ', (p) => (p.adjust('load', 0.9, false), p.adjust('pumpSpeed', 0.95, false)), [...BEFORE, { load: 0.9 }, { pumpSpeed: 0.95 }], null],
     ['3 つ続けて', (p) => (p.control({ load: 0.9 }), p.stepBack(), p.control({ load: 0.8 })), [...BEFORE, { load: 0.8 }], null],
     ['「直前へ」', (p) => (p.control({ scram: true }), p.seekBefore('scram')), [...BEFORE, { scram: true }], 3],
@@ -501,7 +501,7 @@ describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
     held.adjust('load', 0.9, true);
     held.advance(LONG_SECONDS, SLOW);
     expect([held.working !== null, held.draft?.value]).toEqual([true, 0.9]);
-    held.release(); // つまみが押せないので、届かないこともある
+    held.release('load'); // つまみが押せないので、届かないこともある
     while (held.motion === 'work') held.advance(1 / 64, FAST);
     expect(held.draft?.value).toBe(0.9);
     settle(held);
@@ -564,7 +564,7 @@ describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
     settle(player);
     pass(player, 2);
     expect([player.draft?.value, player.latest]).toEqual([0.9, 3]);
-    player.release();
+    player.release('load');
     expect(listOf(player)).toEqual(direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]));
     // 0.3 秒を過ぎた描画で、そのまま終わったときも。押せないところを見せていないので、離したことは届く（P42）
     const edge = working();
@@ -574,7 +574,7 @@ describe('計算の間に押したこと（5.5、P24・1E-04）', () => {
     expect([edge.motion, edge.working]).toEqual(['follow', null]);
     pass(edge, 2);
     expect([edge.draft?.value, edge.latest]).toEqual([0.9, 3]);
-    edge.release();
+    edge.release('load');
     expect(listOf(edge)).toEqual(direct(PLANTS.steady, [...BEFORE, { load: 0.9 }]));
     // 長い計算の後に、改めてつかんだものも、離すまで待つ
     const long = working(1);
@@ -863,7 +863,7 @@ describe('つまみ（STP-07・08、1RA-05）', () => {
     for (const value of [0.95, 0.9, 0.85]) player.adjust('load', value, true);
     pass(player, 5);
     expect([player.draft?.value, player.latest, player.isBusy]).toEqual([0.85, 3, false]);
-    player.release();
+    player.release('load');
     expect([player.draft, listOf(player)]).toEqual([null, direct(PLANTS.steady, [...steps, { load: 0.85 }])]);
   });
 
@@ -883,9 +883,22 @@ describe('つまみ（STP-07・08、1RA-05）', () => {
     player.seek(1);
     player.adjust('load', 0.9, true);
     player.adjust('load', 1, true);
-    player.release();
+    player.release('load');
     player.control({ pump: true });
     expect([player.record.position, player.latest]).toEqual([1, 3]);
+  });
+
+  it('2 つのつまみをつかんでいて、片方を離しても、もう片方の、動かしている途中の値は決めない（3F-03）', () => {
+    const player = start();
+    player.adjust('load', 0.9, true);
+    player.adjust('pumpSpeed', 0.95, true); // ほかのつまみを動かすと、前の値は先に決まる
+    expect([player.latest, player.draft]).toEqual([4, { key: 'pumpSpeed', value: 0.95, wait: null }]);
+    player.release('load');
+    pass(player, 5);
+    expect([player.latest, player.draft?.value]).toEqual([4, 0.95]);
+    player.adjust('pumpSpeed', 0.8, true);
+    player.release('pumpSpeed');
+    expect([player.draft, listOf(player)]).toEqual([null, direct(PLANTS.steady, [...steps, { load: 0.9 }, { pumpSpeed: 0.8 }])]);
   });
 
   /** 「先に決めて、押されたことをする」。待ち時間の途中と、決まる直前の両方で試す */
@@ -895,7 +908,7 @@ describe('つまみ（STP-07・08、1RA-05）', () => {
     ['履歴', (p) => p.seek(0), [...steps, { load: 0.9 }]],
     ['次のできごとまで', (p) => p.nextEvent(), [...steps, { load: 0.9 }, (s) => void s.nextEvent()]],
     ['ほかの入り切り', (p) => p.control({ autoScram: false }), [...steps, { load: 0.9 }, { autoScram: false }]],
-    ['ほかのつまみ', (p) => (p.adjust('pumpSpeed', 0.95, true), p.release()), [...steps, { load: 0.9 }, { pumpSpeed: 0.95 }]],
+    ['ほかのつまみ', (p) => (p.adjust('pumpSpeed', 0.95, true), p.release('pumpSpeed')), [...steps, { load: 0.9 }, { pumpSpeed: 0.95 }]],
     ['手動のスクラム', (p) => p.control({ scram: true }), [...steps, { load: 0.9 }, { scram: true }]],
   ];
   it.each(FIRST.flatMap((row) => [0.1, KEY_SECONDS - 1e-6].map((wait) => [row[0], wait, row[1], row[2]] as const)))('決まる前に「%s」（%s 秒後）なら、先に決めて、それからする', (_, wait, go, expected) => {
@@ -934,7 +947,7 @@ describe('つまみ（STP-07・08、1RA-05）', () => {
     player.pause();
     const { latest } = player;
     expect([player.draft?.value, latest > 10]).toEqual([0.9, true]);
-    player.release();
+    player.release('load');
     expect(listOf(player)).toEqual(direct(PLANTS.steady, [...times(latest, 1 as const), { load: 0.9 }]));
   });
 
@@ -962,7 +975,7 @@ describe('つまみ（STP-07・08、1RA-05）', () => {
     settle(player);
     expect(player.record.state.scram).not.toBeNull();
     expect(player.draft?.value).toBe(isKept ? value : undefined);
-    player.release();
+    player.release(key);
     expect(player.record.cause.kind).toBe(isKept ? 'control' : 'section');
   });
   it('手動のスクラムを押すと、つかんでいた制御棒の値を先に決める', () => {

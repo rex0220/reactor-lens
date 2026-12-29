@@ -21,7 +21,7 @@ const goalOf = ({ record }: Player): number | null => record.state.controls.boro
 /** 欄で Enter を押した。打った数を、待たずに決める */
 const enter = (player: Player, value: number): void => {
   player.adjust('boron', value, false);
-  player.release();
+  player.release('boron');
 };
 
 describe('ホウ素の目標の、決まっていない値（UI-16）', () => {

@@ -4,6 +4,7 @@ import type { State } from '../../src/engine/bwr/state';
 import type { BwrPlant } from '../../src/engine/definition/bwr-compile';
 import { type BwrSampleId, SAMPLES } from '../../src/samples';
 import { bwrOf, cornerOf, kindsOf, type Put, runTicks, TWELVE } from '../bwr/helpers';
+import { isAway } from '../bwr/judge';
 import { type Json, put } from '../helpers';
 import { type Report, Tally } from './report';
 
@@ -104,11 +105,10 @@ export function observeBwr(name: BwrCaseName, json: Json): Seen {
     widest = Math.max(widest, now.valve);
     // 0.1 秒ごとに見る。操作の前は数えない
     if (!isCalmAsked || calmAt !== null || now.tick <= AT * ticksPerSecond || now.tick % (ticksPerSecond / 10) !== 0) return true;
-    // 係数が正なので、反応度のずれが増えている間は、数え直す（3D-01）
+    // 係数が正なので、釣り合いから離れていく間は、数え直す（P69）
     const past = offset;
-    offset = Math.abs(inspect(plant, now).reactivity.total);
-    const isGrowing = plant.reactivity.void > 0 && offset > 0.003e-5 && offset > past;
-    quietSince = isQuiet(plant, now) && !isGrowing ? (quietSince ?? now.tick) : null;
+    offset = Math.abs(inspect(plant, now).reactivity.total) * 1e5;
+    quietSince = isQuiet(plant, now) && !(plant.reactivity.void > 0 && isAway(past, offset, 0.1)) ? (quietSince ?? now.tick) : null;
     if (quietSince !== null && now.tick - quietSince >= CALM_SECONDS * ticksPerSecond) calmAt = now.tick;
     return true;
   });

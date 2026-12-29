@@ -62,6 +62,12 @@ function isQuiet(plant: BwrPlant, state: State): boolean {
   const isThere = rod === controls.rod && flow === controls.flow && (controls.valve === null || controls.valve === valve);
   return isThere && Math.abs(inspect<'bwr'>(plant, state).reactivity.total) < 0.1e-5 && Object.values(storesIn(plant, state)).every((rate) => Math.abs(rate) < 0.5e6);
 }
+/** 反応度の大きさ（pcm）が、`seconds` 秒で `from` から `to` になった。いまか、同じ割合で 60 秒続いたときに、0.05 pcm 以上か（P69）。製品とは別に、対数で求める */
+export function isAway(from: number, to: number, seconds: number): boolean {
+  if (to <= 1e-10) return false;
+  const rate = to > from ? (Math.log(to) - Math.log(from)) / seconds : 0;
+  return Math.log(to) + 60 * rate >= Math.log(0.05);
+}
 const glanceOf = (plant: BwrPlant, state: State): Glance => {
   const { power, neutron, reactivity, fuel, rod, void: bubbles, flow, pressure, fuelToWater } = inspect<'bwr'>(plant, state);
   return { tick: state.tick, power, neutron, reactivity, fuel, rod, void: bubbles, flow, pressure, heat: fuelToWater / plant.rated.power };
@@ -74,9 +80,10 @@ export function replay(plant: BwrPlant, before: Rec, { state: goal }: Rec, every
   let past = glanceOf(plant, state);
   const behind = past.void - balanced(plant, past.heat, past.flow, past.pressure);
   const moments: Moment[] = [{ glance: past, moves: NONE, pushed: 0, isFreed: false, isRelieving: false }];
-  const marks: Mark[] = [{ tick: state.tick, isQuiet: isQuiet(plant, state) }];
-  // 係数が正なら、反応度のずれ（0.003 pcm より大きいもの）が、前の目盛りより増えている間は、数え直す（3D-01）
-  let last = past.reactivity.total;
+  // 係数が正なら、いまの大きさか、同じ割合で 60 秒増え続けた大きさが、0.05 pcm 以上の間は、数え直す（P69）
+  let last = { tick: state.tick, pcm: Math.abs(past.reactivity.total) * 1e5 };
+  const isPositive = plant.reactivity.void > 0;
+  const marks: Mark[] = [{ tick: state.tick, isQuiet: !(isPositive && isAway(Infinity, last.pcm, 1)) && isQuiet(plant, state) }];
   while (state.tick < goal.tick) {
     const isFreed = state.controls.valve !== null;
     const { state: next, heats } = tick(plant, state);
@@ -87,10 +94,9 @@ export function replay(plant: BwrPlant, before: Rec, { state: goal }: Rec, every
     moments.push({ glance: now, moves, pushed: -plant.bubbles.collapse * ((past.void + now.void) / 2) * (now.pressure - past.pressure), isFreed, isRelieving: heats.relief > 0 });
     [state, past] = [next, now];
     if (state.tick !== goal.tick && state.tick % every !== 0) continue;
-    const { total } = now.reactivity;
-    const isAway = plant.reactivity.void > 0 && total * total > last * last && Math.abs(total * 1e5) > 0.003;
-    marks.push({ tick: state.tick, isQuiet: !isAway && isQuiet(plant, state) });
-    last = total;
+    const pcm = Math.abs(now.reactivity.total) * 1e5;
+    marks.push({ tick: state.tick, isQuiet: !(isPositive && isAway(last.pcm, pcm, (state.tick - last.tick) / plant.ticksPerSecond)) && isQuiet(plant, state) });
+    last = { tick: state.tick, pcm };
   }
   expect(state).toEqual(goal);
   return { moments, marks, behind };
