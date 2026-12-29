@@ -2,7 +2,7 @@
 // 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・SHR-07、docs/architecture.md 7.12 の 3B-13・3RB-07）。
 //
 // 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.1.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
-// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、初めの 1 回だけ開いて比べる。
+// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、文を直していない版とだけ、初めの 1 回だけ開いて比べる（下の HELP_CHANGED）。
 // 比べるもの: 実験を選ぶ欄と炉型の名前を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
 // タグの無い所（GitHub の浅い写し）では動かない。
 import { execFileSync } from 'node:child_process';
@@ -14,6 +14,8 @@ import { loaderOf } from './runs.mjs';
 
 const tag = process.argv[2] ?? 'v1.1.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
+/** 案内の文が、いまと違う版。v1.2.0 で、沸騰水型のことを足し、加圧水型だけの話にそう書いたので、比べない（7.11）。いまの文は tests/help.test.ts で確かめる */
+const HELP_CHANGED = ['v1.0.0', 'v1.1.0'];
 
 // 画面のコードが使う、ブラウザーの名前を置く
 const window = /** @type {any} */ (new Window({ url: 'https://lens.test/', width: 1280, height: 900 }));
@@ -131,7 +133,7 @@ try {
     if (index % parts !== part) continue;
     opened += 1;
     for (const language of ['ja', 'en']) {
-      const [old, now] = [Old, Now].map((App) => visit(App, url, language, opened === 1));
+      const [old, now] = [Old, Now].map((App) => visit(App, url, language, opened === 1 && !HELP_CHANGED.includes(tag)));
       if (old.length !== now.length) found.push(`${index} ${language}: 画面の数 ${old.length} → ${now.length}`);
       old.forEach((page, i) => {
         screens += 1;

@@ -45,6 +45,30 @@ export const SLOW_RUNS = /** @type {const} */ ([
   ['xenon-day-1', { doppler: -4.1 }, [{ boron: 2000 }, [600, 12], [3600, 2]]],
 ]);
 
+/**
+ * v1.2.0 で足した、沸騰水型の動かし方。前の 2 つの版には無いので、`compare-release.mjs` は飛ばす。
+ * 3 つのわけのスクラム、棒が入っていく途中（3.08 秒）、範囲の端の 4 つ、逃がし弁の開け閉め、流量と弁が着く、圧力の調整の入り切り、組み替えられる 4 つの値が、どれも入るようにする。
+ */
+export const BWR_RUNS = /** @type {const} */ ([
+  // 4 つの実験のまま。途中で操作も変える
+  ['bwr-steady-1', {}, [[1, 5], { rod: 0.13 }, [1, 25], { flow: 0.83 }, [1, 22], { rod: 0.155 }, [60, 4], { flow: 1.02 }, [600, 2], { scram: true }, [0.1, 36], [1, 20], { flow: 0.6 }, [600, 3]]],
+  // 圧力の調整を戻すと、弁が急に閉まり、核分裂の出力が高すぎてスクラムする
+  ['bwr-flow-1', {}, [[1, 55], [60, 5], { valve: 0.72 }, [1, 25], { valve: null }, [0.1, 20], [60, 4]]],
+  ['bwr-valve-1', {}, [[1, 40], [0.1, 12], [60, 6], [3600, 1]]],
+  ['bwr-void-1', {}, [[1, 26], [60, 5]]],
+  // 正の係数でも落ち着く。標準の負の値に戻す。係数を強くし、崩壊熱を無しにして、手で止める
+  ['bwr-void-1', { void: 10 }, [[1, 20], [60, 8]]],
+  ['bwr-void-1', { void: -100 }, [[1, 20], [60, 8]]],
+  ['bwr-void-1', { void: -150, doppler: -4.1, decay: false }, [[1, 20], { flow: 0.71 }, [1, 40], { scram: true }, [0.1, 20], [600, 2]]],
+  // 逃がし弁が開いて、圧力の調整を戻すと閉じる
+  ['bwr-steady-1', { auto: false }, [{ valve: 0.62 }, [1, 170], { valve: null }, [1, 20], [600, 1]]],
+  // 範囲の端: 圧力の下、圧力の上、燃料の温度、即発臨界
+  ['bwr-steady-1', { auto: false }, [{ valve: 1.1 }, [1, 60]]],
+  ['bwr-steady-1', { doppler: 0, void: 40, auto: false }, [{ rod: 0.145 }, [1, 60]]],
+  ['bwr-void-1', { doppler: 0, auto: false }, [[1, 60]]],
+  ['bwr-steady-1', { auto: false }, [{ rod: 0.6 }, [600, 12], { rod: 0 }, [1, 60]]],
+]);
+
 /** `root` の下の `src/` を、画面と同じように読む。TypeScript を、Vite に読ませる @param {string} root */
 export async function loaderOf(root) {
   const server = await createServer({ root, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false, ws: false } });

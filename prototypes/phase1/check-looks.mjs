@@ -1,4 +1,4 @@
-// 使い方の案内の、新しい 3 つの実験の見どころを、本物の Chrome で、書いてあるとおりに押して通す（HLP-04・HLP-05、設計書の付録 B.13 の 2G-02）。2 つの言語で行う。
+// 使い方の案内の、加圧水型の新しい 3 つと、沸騰水型の 4 つの実験の見どころを、本物の Chrome で、書いてあるとおりに押して通す（HLP-04〜06、設計書の付録 B.13 の 2G-02、付録 C.26）。2 つの言語で行う。
 // 押すボタンと順は、案内の文の [名前] と「2 回・twice」から読む。書いていない区間は使わない。見どころの数が、進めた間の画面に出たかを見て、出なかった数を並べる。
 // 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-looks.mjs [ja / en]。公開した場所で確かめるときは、SITE=… を付ける。
 import { launch } from './chrome.mjs';
@@ -14,7 +14,9 @@ const now = () => document.querySelector('.controls input[aria-valuetext*=" / "]
 const button = (name, place) => { const b = [...document.querySelectorAll(place + ' button')].filter((e) => bare(e) === name && seen(e)); if (b.length !== 1) throw new Error('押すものが ' + b.length + ' 個: ' + name); return b[0]; };
 const press = async (name, place = '') => { const b = button(name, place); if (b.disabled || b.getAttribute('aria-disabled') === 'true') throw new Error('押せない: ' + name); b.click(); await wait(60); };
 /** 記録が 1 つ増え、押せるようになるまで待つ */
-const step = async (name) => { const before = now(); await press(name, '.controls'); const from = performance.now(); while (now() === before || button(name, '.controls').getAttribute('aria-disabled') === 'true') { if (performance.now() - from > 60000) throw new Error('進まない: ' + before); await wait(30); } await wait(400); };`;
+const step = async (name) => { const before = now(); await press(name, '.controls'); const from = performance.now(); while (now() === before || button(name, '.controls').getAttribute('aria-disabled') === 'true') { if (performance.now() - from > 60000) throw new Error('進まない: ' + before); await wait(30); } await wait(400); };
+/** 実験を選ぶ。同じ名前が両方の炉型にあるので（「定格運転」）、何番目の組かも見る */
+const choose = async (type, name) => { const s = document.querySelector('select'); const o = [...s.querySelectorAll('optgroup')[type].children].find((e) => e.textContent === name); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); await wait(400); };`;
 const act = (code) => page.run(`(async () => { ${help} ${code} })()`);
 for (const lang of process.argv[2] ? [process.argv[2]] : ['ja', 'en']) {
   await page.size(1440, 900);
@@ -27,7 +29,7 @@ for (const lang of process.argv[2] ? [process.argv[2]] : ['ja', 'en']) {
   for (const { name, parts } of rows.slice(4, 7)) {
     const [how, look] = parts;
     const numbers = look.text.match(/[−+]?\d[\d,.]*(?: ?(?:%|℃|pcm))/g) ?? [];
-    await act(`const s = document.querySelector('select'); const o = [...s.options].find((e) => e.textContent === ${JSON.stringify(name)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);`);
+    await act(`await choose(0, ${JSON.stringify(name)});`);
     // 案内に区間が書いてある実験では、それだけを使う。書いていない実験（ホウ素を薄める）は、1 分ずつ進める
     const hasTen = how.names.includes(names.ten) && names.twice.test(how.text);
     const hasHour = how.names.includes(names.hour);
@@ -43,6 +45,22 @@ for (const lang of process.argv[2] ? [process.argv[2]] : ['ja', 'en']) {
     const whole = (text) => text.replace(/([−+]?)(\d[\d,]*\.\d) pcm/g, (_, sign, value) => `${sign}${Math.round(Number(value.replaceAll(',', ''))).toLocaleString('en-US')} pcm`);
     const missing = numbers.filter((n) => !result.texts.some((t) => t.includes(n) || whole(t).includes(n)));
     console.log(`\n${lang} ${name}\n   押し方${told.length > 0 ? '' : '（区間は書いていない。1 分ずつ進めた）'}: ${how.text}\n   止まった時刻（${result.times.length}）: ${result.times.map((each) => each.replace(/[、,] ?\d+$/, '')).join('、')}\n   見どころの数: ${numbers.join('、')}\n   画面に出なかった数: ${missing.join('、') || '無し'}`);
+  }
+  // 沸騰水型の 4 つ。1 分の区間で、10 分を過ぎるまで進める（できごとでは止まる）。係数を替えて比べる実験は、案内の「組み替え」のとおりに、−100 と +10 でも動かす
+  const words = lang === 'ja' ? { minute: '1 分', step: 'Step', apply: 'この値で、始めからやり直す' } : { minute: '1 min', step: 'Step', apply: 'Restart with these values' };
+  for (const { name, parts } of rows.slice(7, 11)) {
+    const [how, look] = parts;
+    const numbers = [...new Set(look.text.match(/[−+]?\d[\d,.]*(?: ?(?:%|℃|pcm|MPa|秒|s\b))/g) ?? [])];
+    let result;
+    try {
+      result = await act(`await choose(1, ${JSON.stringify(name)}); const texts = [all()]; const times = []; const record = () => { texts.push(all()); times.push(now().split(' / ')[0]); };
+        const run = async () => { await press(${JSON.stringify(words.minute)}, '.controls'); for (let i = 0; i < 13; i += 1) { await step(${JSON.stringify(words.step)}); record(); } };
+        const set = async (tab, item, value) => { await press(tab); const l = [...document.querySelectorAll('label')].find((e) => e.textContent.trim().startsWith(item)); const i = l.control ?? document.getElementById(l.htmlFor); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, value); i.dispatchEvent(new Event('input', { bubbles: true })); await wait(50); await press(${JSON.stringify(words.apply)}); await wait(500); times.push('［' + item + ' ' + value + '］'); };
+        await run(); ${look.names.length === 2 ? `for (const value of ['-100', '10']) { await set(${JSON.stringify(look.names[0])}, ${JSON.stringify(look.names[1])}, value); await run(); }` : ''}
+        return { texts, times };`);
+    } catch (error) { bad += 1; console.log(`${lang} ${name} ✗ ${String(error.message).split('\n')[0]}`); continue; }
+    const missing = numbers.filter((n) => !result.texts.some((t) => t.includes(n)));
+    console.log(`\n${lang} ${name}\n   止まった時刻（${result.times.length}）: ${result.times.map((each) => each.replace(/[、,] ?\d+$/, '')).join('、')}\n   見どころの数: ${numbers.join('、')}\n   画面に出なかった数: ${missing.join('、') || '無し'}`);
   }
 }
 if (page.errors.length > 0) { bad += 1; console.log(page.errors); }

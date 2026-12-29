@@ -1,4 +1,5 @@
 import type { Language } from '.';
+import type { ReactorType } from '../engine';
 import { helpEn } from './help-en';
 import { helpJa } from './help-ja';
 
@@ -30,7 +31,8 @@ export interface HelpTexts extends Readonly<Record<Exclude<HelpTab, 'start'>, re
     /** 手順を始める前に、そろえておくこと */
     readonly before: string;
     readonly steps: readonly (readonly [action: string, result: string])[];
-    readonly experiments: HelpSection;
+    /** 実験の見どころ。炉型で分ける（7.11） */
+    readonly experiments: Readonly<Record<ReactorType, HelpSection>>;
     readonly notes: readonly string[];
   };
 }

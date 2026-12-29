@@ -1,10 +1,10 @@
 // @ts-check
 // CPU をまたぐ共有 URL の一覧を作る（docs/architecture.md 5.15、TST-04）。動かした CPU で計算する。
 //
-// 使い方: node scripts/write-urls.mjs tests/urls/v1.1.0-arm64.txt
+// 使い方: node scripts/write-urls.mjs tests/urls/v1.2.0-arm64.txt
 // 公開した後は、前の一覧を書き直さず、別のファイルとして足す（SHR-01）。
 import { writeFileSync } from 'node:fs';
-import { loaderOf, RUNS, SLOW_RUNS } from './runs.mjs';
+import { BWR_RUNS, loaderOf, RUNS, SLOW_RUNS } from './runs.mjs';
 
 /** 操作と、できごとのあった区間のほかに、選ぶ間隔。目盛りの切りのよい時刻だけにならないように、割り切れにくい数にする */
 const PICK_EVERY = 13;
@@ -19,7 +19,7 @@ const [{ plantOf, usualOf }, { createPlayer }, { textOf }, { FIGURES, SPANS, TAB
 const lines = [`# ${process.arch}（Node.js ${process.version}、${process.platform}）`];
 /** できごとを `種類 理由@刻み` で書く。理由が無ければ、種類だけ。棒を全部抜けば臨界に届くかが変わったときは、向き（`true` なら届くようになった）を書く @param {{ readonly kind: string, readonly reason?: string, readonly isEnough?: boolean, readonly tick: number }} event */
 const written = ({ kind, reason, isEnough, tick }) => `${[kind, reason ?? isEnough].filter((part) => part !== undefined).join(' ')}@${tick}`;
-const runs = [...RUNS, ...SLOW_RUNS];
+const runs = [...RUNS, ...SLOW_RUNS, ...BWR_RUNS];
 for (const [index, [sample, changes, moves]] of runs.entries()) {
   const player = createPlayer(plantOf(sample, { ...usualOf(sample), ...changes }));
   player.setAnimated(false);

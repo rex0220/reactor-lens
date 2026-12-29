@@ -69,7 +69,7 @@ describe('`?` のボタンと中身（HLP-01・02）', () => {
     const { start } = texts;
     for (const id of HELP_TABS) {
       fireEvent.click(tab(id, language));
-      const written = id === 'start' ? [start.intro, start.before, ...start.steps.flatMap(([action, result], i) => [`${i + 1}`, action, result]), ...start.notes, ...told([start.experiments])] : told(texts[id]);
+      const written = id === 'start' ? [start.intro, start.before, ...start.steps.flatMap(([action, result], i) => [`${i + 1}`, action, result]), ...start.notes, ...told([start.experiments.pwr, start.experiments.bwr])] : told(texts[id]);
       expect(content().textContent).toBe(written.map(plain).join(''));
       expect(content().textContent).not.toMatch(/[[\]]/);
     }
@@ -92,7 +92,7 @@ describe('`?` のボタンと中身（HLP-01・02）', () => {
     const seen = new Set<string>();
     const look = (): void => {
       for (const each of document.querySelectorAll('body *')) {
-        for (const text of [each.textContent, each.getAttribute('aria-label') ?? '', ...[...each.childNodes].map(({ textContent }) => textContent ?? '')]) seen.add(text.trim().replace(/^[▶⏸■◀] | ▶$|:$/g, ''));
+        for (const text of [each.textContent, each.getAttribute('aria-label') ?? '', each.getAttribute('label') ?? '', ...[...each.childNodes].map(({ textContent }) => textContent ?? '')]) seen.add(text.trim().replace(/^[▶⏸■◀] | ▶$|:$/g, ''));
       }
       // 系統図の中の名前は、「2 次系の弁 閉」のように、値と続けて書いてある
       for (const { textContent } of document.querySelectorAll('svg text')) seen.add(textContent.replace(/ \S+$/, ''));
@@ -143,6 +143,12 @@ describe('`?` のボタンと中身（HLP-01・02）', () => {
     look();
     press(t.figures.names.wave);
     look();
+    // 沸騰水型の実験だけに出る名前（HLP-06）
+    choose('bwr-steady-1');
+    for (const name of [...Object.values(t.figures.names), t.tabs.names.rebuild]) {
+      press(name);
+      look();
+    }
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
   });
 });

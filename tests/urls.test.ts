@@ -39,7 +39,7 @@ function listOf(version: string, cpu: string): List {
   return { version, cpu, head, lines: lines.map(lineOf) };
 }
 /** 版ごとの、2 つの CPU の一覧。`arm64`、`x64` の順 */
-const [v100, v110] = (['v1.0.0', 'v1.1.0'] as const).map((version) => [listOf(version, 'arm64'), listOf(version, 'x64')] as const) as [Pair, Pair];
+const [v100, v110, v120] = (['v1.0.0', 'v1.1.0', 'v1.2.0'] as const).map((version) => [listOf(version, 'arm64'), listOf(version, 'x64')] as const) as [Pair, Pair, Pair];
 /** 入っていなければならない、できごと。「燃料の温度」と「加圧器が水で満ちる」の端には、画面の操作では届きにくいので、入れていない */
 const EVENTS = [
   'rod-arrived',
@@ -51,11 +51,25 @@ const EVENTS = [
 ];
 /** v1.1.0 で足した、できごと */
 const SLOW_EVENTS = ['rods-out true', 'rods-out false', 'boron-arrived'];
+/** v1.2.0 で足した、沸騰水型のできごと。範囲の端の 4 つが、すべて入る */
+const BWR_EVENTS = [
+  'rod-arrived',
+  'flow-arrived',
+  'valve-arrived',
+  'scheduled',
+  'relief-open',
+  'relief-close',
+  ...['manual', 'power', 'high-pressure'].map((reason) => `scram ${reason}`),
+  ...['prompt', 'fuel', 'pressure', 'depressurized'].map((reason) => `range-end ${reason}`),
+];
+const isBwr = ({ text }: Line): boolean => text.startsWith('v=1&e=bwr-');
+/** 加圧水型の行 */
+const pwrLines = ({ lines }: List): readonly Line[] => lines.filter((line) => !isBwr(line));
 /** 状態の値。`now`、`last` の順 */
 const statesIn = (text: string): readonly string[] => [...text.matchAll(/&(?:now|last)=([^&]*)/g)].map(([, values]) => values!);
 
 describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
-  it.each([...v100, ...v110])('$version の、$cpu で作ったものを、すべて開ける。直前の記録・できごと・収支・解説も使える', ({ cpu, head, lines }) => {
+  it.each([...v100, ...v110, ...v120])('$version の、$cpu で作ったものを、すべて開ける。直前の記録・できごと・収支・解説も使える', ({ cpu, head, lines }) => {
     expect(head).toMatch(new RegExp(`^# ${cpu}（`));
     expect(lines.length).toBeGreaterThan(140);
     for (const { text, cause, events } of lines) {
@@ -85,8 +99,9 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
   });
 
   it('できごと、スクラムのわけ、操作、範囲の端、その版の実験、組み替え、見え方が、ひととおり入っている', () => {
-    for (const { version, lines } of [...v100, ...v110]) {
-      const isFirst = version === 'v1.0.0';
+    for (const list of [...v100, ...v110, ...v120]) {
+      const isFirst = list.version === 'v1.0.0';
+      const lines = pwrLines(list);
       expect(new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))).toEqual(new Set(isFirst ? EVENTS : [...EVENTS, ...SLOW_EVENTS]));
       expect(new Set(lines.map(({ cause }) => cause))).toEqual(new Set(['initial', 'section', 'control']));
       // 初めの見え方は、URL に書かない
@@ -97,7 +112,23 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
     }
   });
 
-  it.each([v100, v110])('$0.version の 2 つの一覧は、本当に別の CPU で作ったもの。行の数とできごとは同じで、文字が違う行があり、値の差はごく小さい（ENG-02）', (arm64, x64) => {
+  it('v1.2.0 の、沸騰水型の行にも、できごと、組み替え、操作、見え方が、ひととおり入っている（SHR-07）', () => {
+    for (const list of v120) {
+      const lines = list.lines.filter(isBwr);
+      expect([lines.length > 100, new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))]).toEqual([true, new Set(BWR_EVENTS)]);
+      expect(new Set(lines.map(({ cause }) => cause))).toEqual(new Set(['initial', 'section', 'control']));
+      for (const part of [...SAMPLE_IDS.bwr.map((id) => `e=${id}&`), 'wave=heat', ...SPANS.slice(1).map((span) => `span=${span}`), 'doppler:', 'void:10', 'void:-', 'decay:0', 'auto:0']) expect([part, lines.some(({ text }) => text.includes(part))]).toEqual([part, true]);
+      // キセノンの波形は選べない
+      expect(lines.filter(({ text }) => text.includes('wave=slow'))).toEqual([]);
+      const states = lines.map(({ text }) => decodeShare(text)).map((result) => (result.ok && result.shared.opening.state.type === 'bwr' ? result.shared.opening.state : null)!);
+      // スクラムした棒が入っていく途中、弁を手で決めたところ、圧力の調整にまかせたところ、予定の操作の直前
+      expect(states.some(({ scram, rod }) => scram !== null && rod > 0.2 && rod < 0.99)).toBe(true);
+      expect(new Set(states.map(({ controls }) => controls.valve === null))).toEqual(new Set([true, false]));
+      for (const id of SAMPLE_IDS.bwr.slice(1)) expect([id, lines.some(({ text }) => text.startsWith(`v=1&e=${id}&`) && text.includes('&now=2000,'))]).toEqual([id, true]);
+    }
+  });
+
+  it.each([v100, v110, v120])('$0.version の 2 つの一覧は、本当に別の CPU で作ったもの。行の数とできごとは同じで、文字が違う行があり、値の差はごく小さい（ENG-02）', (arm64, x64) => {
     const shape = ({ lines }: List): unknown => lines.map(({ text, cause, events }) => [text.replaceAll(/&(?:now|last)=[^&]*/g, (values) => values.replaceAll(/\d[\d.e+-]*/g, '#')), cause, events.map(({ name }) => name)]);
     expect(shape(x64)).toEqual(shape(arm64));
     // 2 つの CPU で違うのは、`exp` などの最後の 1 桁だけなので、ほとんどの行は同じ文字になる
@@ -116,6 +147,14 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
       const now = v110[i]!;
       expect(now.lines.slice(0, old.lines.length).map(shape)).toEqual(old.lines.map(shape));
       expect(now.lines.slice(old.lines.length).filter(({ text }) => FAST_SAMPLE_IDS.some((id) => text.includes(`e=${id}&`)))).toEqual([]);
+    }
+  });
+
+  it('v1.2.0 の一覧の前半は、v1.1.0 の一覧と、文字まで同じ。後半は、足した沸騰水型だけ（DEF-12、SHR-07）', () => {
+    for (const [i, old] of v110.entries()) {
+      const { lines } = v120[i]!;
+      expect(lines.slice(0, old.lines.length)).toEqual(old.lines);
+      expect(lines.slice(old.lines.length).filter((line) => !isBwr(line))).toEqual([]);
     }
   });
 });

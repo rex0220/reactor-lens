@@ -46,7 +46,7 @@ const Section = ({ heading, rows, note }: HelpSection) => (
   </section>
 );
 
-/** 「はじめに」: 番号の付いた手順、補足、4 つの実験の見どころ */
+/** 「はじめに」: 番号の付いた手順、補足、炉型ごとの実験の見どころ */
 const Start = ({ start: { intro, before, steps, experiments, notes } }: Pick<HelpTexts, 'start'>) => (
   <>
     <p>
@@ -80,7 +80,8 @@ const Start = ({ start: { intro, before, steps, experiments, notes } }: Pick<Hel
         </li>
       ))}
     </ul>
-    <Section {...experiments} />
+    <Section {...experiments.pwr} />
+    <Section {...experiments.bwr} />
   </>
 );
 

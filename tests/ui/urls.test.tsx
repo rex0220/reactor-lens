@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { checkbox, history as records, isOff, meter, press, region, settle, show } from './page';
 
 // 公開した URL を、文字のまま持っておき、画面で開く（SHR-01、docs/architecture.md 5.15）。
-// 初めの 5 つは v1.0.0、後の 2 つは v1.1.0 で作られる URL。公開した後は、URL も、期待する値も書き直さない。値は、URL の中の状態（K、Pa、刻み）から、手で換算したもの
+// 初めの 5 つは v1.0.0、次の 2 つは v1.1.0、沸騰水型の 3 つは v1.2.0 で作られる URL。公開した後は、URL も、期待する値も書き直さない。値は、URL の中の状態（K、Pa、刻み）から、手で換算したもの
 // （37.605 秒は、2 進数では 37.605 よりわずかに小さいので、37.6 秒と出る）。
 
 const HOST = 'https://rex0220.github.io/reactor-lens/';
@@ -61,19 +61,62 @@ const PUBLISHED: Readonly<Record<string, Published>> = {
   },
 };
 
+/** 沸騰水型（v1.2.0 から）。計測と操作の並びが違う */
+interface PublishedBwr extends Omit<Published, 'water' | 'controls'> {
+  readonly void: string;
+  /** 系統図の読み上げにある、いまの棒の位置 */
+  readonly inserted: string;
+  /** 操作の値: 制御棒、再循環の流量、タービンの弁、圧力の調整、自動スクラム */
+  readonly controls: readonly [rod: string, flow: string, valve: string, regulator: boolean, auto: boolean];
+}
+const PUBLISHED_BWR: Readonly<Record<string, PublishedBwr>> = {
+  '圧力の調整を止め、圧力が高すぎてスクラムした区間': {
+    url: `${HOST}#v=1&e=bwr-valve-1&now=6476,1.088845857946188,1.0128265820515128,1.0277085172190021,1.0625775517770077,1.0833561058354897,1.0902812108899222,1.0895206943643356,1.0881893172987267,1.0479759385068186,1.0105310838622141,1.0018703754349112,1.0003779727983633,1.0000757519339638,1.0000142094926536,1.0000018947592069,1.0000000113687035,1000.5297520438485,0.3481580014018296,7290040.2251602635,7216134.634481449,1,0.9511370729935938,0.15,high-pressure,6475.545170802562,1,1,,1&last=6400,1.0895443546863757,1.0124660019942895,1.0269920368066472,1.061431974992386,1.0826523370509549,1.0908970252036283,1.0904080234043574,1.0879863180755707,1.0469190498043173,1.0102316864597103,1.0018150678726048,1.0003667250345947,1.000073494838678,1.0000137859993095,1.0000018382857443,1.000000011029856,1000.0270525890423,0.3481744155795856,7283282.82979786,7209753.828383071,1,0.95,0.15,,,0.15,1,0.95,1&span=600&tab=compare`,
+    sample: 'bwr-valve-1', at: '32.38 秒、1 / 1', fuel: '727 ℃', pressure: '7.290 MPa', void: '34.8%', inserted: '挿入 15%',
+    controls: ['100%', '100%', '95.1%', true, true], chosen: ['1 秒', '系統図', '前と後'], shown: [['解説', 'スクラム: 圧力が高すぎる']],
+  },
+  '手でスクラムして、制御棒が、下から入っていく途中': {
+    url: `${HOST}#v=1&e=bwr-steady-1&now=240140,0.2076719420610511,1.00240875613251,0.997289169962584,0.9750164914156537,0.925304404401843,0.746598483953203,0.5094921759946138,0.8772414211456876,0.9871891521431547,1.003086253955257,0.9962578142250288,0.9949852465838924,0.998613390618435,0.9997226216152081,0.9999625356382451,0.9999997747698623,961.8767862417659,0.3525856246320504,7025531.48011149,7030933.692681065,1.02,0.9950623888435255,0.3662334801762118,manual,240000,1,1.02,,1&last=240120,0.26378119284627083,1.0033619508016698,0.9996202322505658,0.9832861020632063,0.946427627354963,0.8085375623337981,0.6066723317276026,0.9102233204283456,0.9922261270599064,1.0038555398080138,0.9963848363024417,0.995010606865459,0.9986184867940007,0.9997235785320473,0.999962663267072,0.9999997755356722,965.5212978052597,0.3524656074366431,7027502.273160314,7031035.015001902,1.02,0.9998280898336647,0.33074645129711244,manual,240000,1,1.02,,1&fig=reactivity&wave=heat&span=3600&tab=rebuild&len=0.1`,
+    sample: 'bwr-steady-1', at: '20 分 0.7 秒、1 / 1', fuel: '689 ℃', pressure: '7.026 MPa', void: '35.3%', inserted: '挿入 37%',
+    controls: ['100%', '102%', '99.5%', true, true], chosen: ['0.1 秒', '反応度', '組み替え'], shown: [],
+  },
+  '自動スクラムを切り、弁を開けすぎて、圧力の下の端に着いた区間': {
+    url: `${HOST}#v=1&e=bwr-steady-1&set=auto:0&now=10383,0.7654988324597899,0.9390731567020395,0.8839578681832077,0.8056935227375127,0.78048709818663,0.7694591209675409,0.766974125676143,0.7746501269076679,0.8312578026750962,0.9490104596672321,0.9902741194737684,0.9980105177171146,0.9996002945327496,0.9999249860413667,0.9999899962924739,0.9999999399760494,886.198030073011,0.3740187850514373,5999987.648526007,6122924.0783612095,1,1.1,0.15,,,0.15,1,1.1,0&last=10200,0.7695757112104963,0.9410306303226925,0.8872531542160855,0.8097771267539884,0.784625611175113,0.7736471674980071,0.7710923217005284,0.7788713653328041,0.8352676124068984,0.950678668828144,0.9906140665392249,0.9980808254979122,0.9996144513477381,0.9999276440918863,0.9999903507965869,0.9999999421031639,888.0859092703301,0.37364136406182585,6025509.713963608,6148554.717038689,1,1.1,0.15,,,0.15,1,1.1,0&wave=heat&span=86400&tab=history`,
+    sample: 'bwr-steady-1', at: '51.92 秒、1 / 1', fuel: '613 ℃', pressure: '6.000 MPa', void: '37.4%', inserted: '挿入 15%',
+    controls: ['15%', '100%', '110%', false, false], chosen: ['1 秒', '系統図', '履歴'], shown: [['標準と違う値', '自動スクラム'], ['解説', '下限']],
+  },
+};
+
+/** 押してあるボタン */
+const pressedIn = (group: string): string | null => within(screen.getByRole('group', { name: group })).getByRole('button', { pressed: true }).textContent;
+
 describe('公開した URL を、文字のまま開く（SHR-01・SHR-03・SHR-04）', () => {
   it.each(Object.entries(PUBLISHED))('%s', (_, { url, sample, at, fuel, water, pressure, controls, chosen, shown }) => {
     history.replaceState(null, '', url.slice(HOST.length - 1));
     show();
-    const pressed = (group: string): string | null => within(screen.getByRole('group', { name: group })).getByRole('button', { pressed: true }).textContent;
     expect([screen.queryByRole('alert'), screen.getByRole<HTMLSelectElement>('combobox', { name: /^実験/ }).value, records()]).toEqual([null, sample, at]);
     expect([meter('燃料の平均の温度'), meter('1 次系の圧力')[0]]).toEqual([[fuel, `1 次系の平均 ${water}`], pressure]);
     const [, ...sliders] = screen.getAllByRole('slider').map((each) => each.getAttribute('aria-valuetext')); // 初めの 1 つは履歴
     expect([...sliders, checkbox('自動スクラム').checked]).toEqual(controls);
-    expect(['1 区間', '大きく見る図', '詳しい値'].map(pressed)).toEqual(chosen);
+    expect(['1 区間', '大きく見る図', '詳しい値'].map(pressedIn)).toEqual(chosen);
     for (const [name, text] of shown) expect(region(name).textContent).toContain(text);
     // 1 つ前の記録があれば、戻れる
     if (at.endsWith('0 / 0')) return expect(isOff('◀ Step Back')).toBe(true);
+    press('◀ Step Back');
+    settle();
+    expect(records()).toMatch(/、0 \/ 1$/);
+  });
+
+  it.each(Object.entries(PUBLISHED_BWR))('沸騰水型: %s（SHR-07）', (_, { url, sample, at, fuel, pressure, void: bubbles, inserted, controls, chosen, shown }) => {
+    history.replaceState(null, '', url.slice(HOST.length - 1));
+    show();
+    expect([screen.queryByRole('alert'), screen.getByRole<HTMLSelectElement>('combobox', { name: /^実験/ }).value, records()]).toEqual([null, sample, at]);
+    expect([meter('燃料の平均の温度')[0], meter('原子炉の圧力')[0], meter('泡の割合')[0]]).toEqual([fuel, pressure, bubbles]);
+    const [, ...sliders] = screen.getAllByRole('slider').map((each) => each.getAttribute('aria-valuetext')); // 初めの 1 つは履歴
+    expect([...sliders, checkbox('圧力の調整').checked, checkbox('自動スクラム').checked]).toEqual(controls);
+    expect(['1 区間', '大きく見る図', '詳しい値'].map(pressedIn)).toEqual(chosen);
+    for (const [name, text] of shown) expect(region(name).textContent).toContain(text);
+    expect(screen.getByRole('img', { name: /^系統図/ }).getAttribute('aria-label')).toContain(`制御棒 ${inserted}`);
     press('◀ Step Back');
     settle();
     expect(records()).toMatch(/、0 \/ 1$/);
