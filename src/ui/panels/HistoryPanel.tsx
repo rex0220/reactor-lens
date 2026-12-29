@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { Controls } from '../../engine/pwr-only';
-import { changeText, eventText, type Text } from '../../text';
+import { type Controls, skippedIn } from '../../engine';
+import { changeText, controlName, eventText, type Text } from '../../text';
 import { clock, fixed } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Note } from '../model/landmarks';
@@ -19,17 +19,19 @@ export function HistoryPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const write = ({ position, what }: Note): string => {
     // 予定の操作は、区間の初めに入る。手の操作も、変える前の値は、1 つ前の記録にある
     const before = recordAt(position - 1).state.controls;
-    return what.kind === 'control' ? t.control(changeText(what.change, text, before)) : eventText(what, text, { plant, before, state: recordAt(position).state });
+    return what.kind === 'control' ? t.control(changeText(plant.type, what.change, text, before)) : eventText(plant.type, what, text, { plant, before, state: recordAt(position).state });
   };
   /** まだ入っていない予定の操作。いちばん新しい記録から先のもの */
   const planned = (): readonly { readonly tick: number; readonly written: string }[] => {
-    const { controls, applied, scram } = recordAt(latest).state;
-    let before: Partial<Controls> = scram === null ? controls : { ...controls, rod: undefined };
-    return plant.schedule.slice(applied).map(({ tick, change }) => {
-      const skipped = scram === null ? [] : (['rod', 'scram'] as const).filter((name) => change[name] !== undefined).map((name) => text.controls[name]);
-      const written = `${t.planned(changeText(change, text, before))}${skipped.length > 0 ? t.plannedSkips(skipped.join(text.events.joint)) : ''}`;
-      const { scram: _, rod, ...others } = change;
-      before = { ...before, ...others, ...(rod === undefined || scram !== null ? {} : { rod }) };
+    const { state } = recordAt(latest);
+    let before: Partial<Controls> = state.controls;
+    return plant.schedule.slice(state.applied).map(({ tick, change }) => {
+      // スクラムの後は、入らない項目がある。変わるような書き方をしない
+      const skipped: readonly string[] = skippedIn(state, change);
+      const kept = { ...before, ...Object.fromEntries(skipped.map((name) => [name, undefined])) };
+      const names = skipped.map((name) => controlName(plant.type, name, text));
+      const written = `${t.planned(changeText(plant.type, change, text, kept))}${names.length > 0 ? t.plannedSkips(names.join(text.events.joint)) : ''}`;
+      before = { ...before, ...Object.fromEntries(Object.entries(change).filter(([name]) => name !== 'scram' && !skipped.includes(name))) };
       return { tick, written };
     });
   };

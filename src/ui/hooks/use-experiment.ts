@@ -90,7 +90,7 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {
     const { player, comparer } = handle;
     player.whenFree(() => {
-      const settings = { ...settingsOf(player.plant.definition), auto: player.record.state.controls.autoScram, ...changes };
+      const settings = { ...settingsOf(player.plant), auto: player.record.state.controls.autoScram, ...changes };
       // 当てはめた値のほかは、書きかけのまま残す
       setExperiment((now) => ({ ...now, comparison: 'rebuild', drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => changes[key as BuildKey] === undefined)) }));
       restart(createPlayer(plantOf(sample, settings)), hasMoved(player) ? player : comparer.earlier);

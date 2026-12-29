@@ -1,4 +1,4 @@
-// 製品の画面を、窓 38 通りで調べる（設計書 5.14・6.8、付録 C.7・C.17）。
+// 製品の画面を、窓 38 通りで調べる（設計書 5.14・6.8・7.8、付録 C.7・C.17・C.23）。
 // 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-screen.mjs [何組目] [組の数] [文字の大きさ（%）] [写真を置く場所]
 // SCENES=谷,負荷を下げて 1 日 のように、場面も選べる
 import { launch } from './chrome.mjs';
@@ -7,6 +7,8 @@ const [part = 0, parts = 1, percent = 100] = process.argv.slice(2, 5).map(Number
 // 直している間は、ONLY=320x480,1200x600 のように、窓を選べる
 const only = process.env.ONLY?.split(',');
 const shots = process.argv[5];
+// 公開した版と比べるときは、その版のビルドを別のポートで出し、ADDRESS=http://localhost:4418/ のように選ぶ
+const address = process.env.ADDRESS ?? 'http://localhost:4417/';
 const probe = `(async () => {
   const out = {}; let count = 0; const heights = {};
   const add = (what, where) => { (out[what] ??= []).push(where); };
@@ -61,7 +63,34 @@ const probe = `(async () => {
       await choose('boron-dilute-1'); await press(NEXT); await goal('2000'); await press(NEXT); await goal('3000');
       if (!one('.controls [aria-invalid=true]')) add('範囲の知らせが出ない', '');
     },
+    // 沸騰水型。波形の「温度・圧力・泡」が 4 段になる
+    '沸騰水型': () => choose('bwr-steady-1'),
+    '流量を下げる': async () => { await choose('bwr-flow-1'); await press(NEXT); await press(NEXT); },
+    '弁を絞る': async () => { await choose('bwr-valve-1'); await press(NEXT); await press(NEXT); if (!locked('弁')) add('スクラムの後に弁を押せる', ''); },
+    // 流量を下げてから圧力の調整を切ると、弁の開きに端数が付く。自動スクラムも切って弁を閉めると、逃がし弁が開く
+    '逃がし弁の開き': async () => {
+      await choose('bwr-flow-1'); await press(NEXT); await press(NEXT); await tick('圧力の調整'); await tick('自動スクラム');
+      if (!/^\\d+\\.\\d\\d%$/.test(knob('弁').getAttribute('aria-valuetext'))) add('弁の開きに端数が無い', knob('弁').getAttribute('aria-valuetext'));
+      await slide(0, 110, 1, 0); for (let i = 0; i < 2; i += 1) await press(NEXT);
+      segments(['大きく見る図', 'Large figure']).children[0].click(); await drawn();
+      if (one('[data-part=relief]').dataset.open !== 'true') add('逃がし弁が開かない', '');
+    },
+    // 仮の原子炉の断りと、いちばん多い「標準と違う値」
+    '仮の原子炉': async () => {
+      await choose('bwr-void-1'); await press(NEXT); await press(NEXT); await tick('自動スクラム'); await tick('圧力の調整');
+      segments(['詳しい値', 'Details']).children[1].click(); await drawn();
+      for (const [i, e] of document.querySelectorAll('.fields input[type=text]').entries()) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ['-1.23456789', '12.3456789'][i]); e.dispatchEvent(new Event('input', { bubbles: true })); }
+      await drawn(); one('.fields input[type=checkbox]').click(); await drawn();
+      one('.values button[type=submit]').click(); await drawn(); await press(NEXT); await press(NEXT); await tick('圧力の調整'); await slide(60, 102, 1, 90); await slide(0, 110, 1, 95);
+      if (document.querySelectorAll('[data-change]').length < 7 || !one('[data-change=void] .text-changed ~ .text-changed')) add('標準と違う値か、断りが足りない', String(document.querySelectorAll('[data-change]').length));
+    },
   };
+  /** 操作のつまみと入り切りを、日本語の名前で選ぶ。見える字の始まりで比べる */
+  const labels = () => [...document.querySelectorAll('.controls label')].filter((e) => !e.querySelector('label'));
+  const knob = (name) => labels().find((e) => e.textContent.startsWith(name) && e.querySelector('input[type=range]')).querySelector('input');
+  const locked = (name) => knob(name).disabled;
+  const tick = async (name) => { labels().find((e) => e.textContent.startsWith(name) && e.querySelector('input[type=checkbox]')).querySelector('input').click(); await new Promise((ok) => setTimeout(ok, 50)); await drawn(); };
+  const SLOW = ['谷', '負荷を下げて 1 日', 'ホウ素'];
   const goal = async (value) => { const e = one('.controls input[inputmode=numeric]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 400)); await drawn(); };
   const picked = ${JSON.stringify(process.env.SCENES?.split(',') ?? null)};
   const clipboard = (value) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
@@ -69,14 +98,16 @@ const probe = `(async () => {
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
   for (const [turn, [scene, go]] of Object.entries(SCENES).entries()) {
     if (picked && !picked.includes(scene)) continue;
+    one('button[lang=ja]').click(); await drawn(); // 前の場面は、英語で終わっている
     await go();
     const isSlow = one('.page.slow') !== null;
-    if (isSlow !== turn >= 8) add('計算する実験かどうかが違う', scene);
+    const isBwr = one('select').value.startsWith('bwr'); // 英語では字が長く、幅 1280 だけ 3 段になる（付録 C.23）
+    if (isSlow !== SLOW.includes(scene)) add('計算する実験かどうかが違う', scene);
     // 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。横軸の長さと値の欄は、場面と図ごとに替える
     for (const lang of ['ja', 'en']) for (const fig of isSlow ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
       one('button[lang=' + lang + ']').click(); await drawn();
       segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2][turn]].click(); await drawn(); }
+      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2][turn]].click(); await drawn(); }
       segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
       const more = one('button[aria-expanded]');
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
@@ -92,7 +123,7 @@ const probe = `(async () => {
       for (const e of document.querySelectorAll('.meters dt, .meters dd')) if (box(e).width > 0 && (e.scrollWidth > e.clientWidth + 1 || box(e).right > box(one('.meters-panel')).right)) add('計測が切れる', at + ' ' + e.textContent);
       if (!big && innerWidth < 768 && (innerWidth >= 480 || innerHeight >= 544)) { const [a, b] = [box(one('.story')), box(one('.figure'))]; const d = Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top); if (d > innerHeight) add('解説と図が一度に入らない ' + Math.round(d - innerHeight), at); }
       const area = one('.figure .absolute'); if (box(area).height < 120) add('図が小さすぎる', at + ' ' + box(area).height);
-      if (!big && innerWidth >= 1280 && box(one('.controls')).height > (isSlow ? 110 : 80)) add('操作の段が多い', at + ' ' + box(one('.controls')).height);
+      if (!big && innerWidth >= 1280 && box(one('.controls')).height > (isSlow || (isBwr && lang === 'en' && innerWidth < 1300) ? 110 : 80)) add('操作の段が多い', at + ' ' + box(one('.controls')).height);
       const tip = one('.controls [aria-invalid=true] ~ span[id]'); if (tip && (tip.scrollWidth > tip.clientWidth + 1 || box(tip).left < 0 || box(tip).right > innerWidth)) add('範囲の知らせが窓の外', at);
       const m = one('.meters-panel'); if (m.scrollHeight > m.clientHeight + 1) add('計測が縦に切れる', at);
       if (box(one('.story')).height < 30 || box(one('.values')).height < 50) add('解説か値の欄がつぶれる', at);
@@ -101,7 +132,7 @@ const probe = `(async () => {
       for (const svg of document.querySelectorAll('svg')) { const r = box(svg); if (r.width === 0) continue; const texts = [...svg.querySelectorAll('text')]; const boxes = texts.map(box);
         for (const t of texts) if (parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a < 11.99) add('図の文字が小さい', at);
         boxes.forEach((b, i) => { if (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 2) add('図の文字がはみ出す', at + ' ' + texts[i].textContent); boxes.slice(i + 1).forEach((c, j) => { if (hit(b, c, 2.5)) add('図の文字が重なる', at + ' ' + texts[i].textContent + ' × ' + texts[i + 1 + j].textContent); }); }); }
-      if (['定格', '谷'].includes(scene) && fig === 0 && lang === 'ja' && !open) heights[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
+      if (['定格', '谷', '沸騰水型'].includes(scene) && fig === 0 && lang === 'ja' && !open) heights[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
     }
   }
   one('button[lang=ja]').click(); segments(['大きく見る図', 'Large figure']).children[2].click(); await drawn();
@@ -112,7 +143,7 @@ const page = await launch({ text: (16 * percent) / 100 }); let total = 0, bad = 
 await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 for (const [i, [w, h]] of SIZES.entries()) {
   if (only ? !only.includes(`${w}x${h}`) : i % parts !== part) continue;
-  await page.size(w, h); await page.open('http://localhost:4417/');
+  await page.size(w, h); await page.open(address);
   if (await page.run('parseFloat(getComputedStyle(document.documentElement).fontSize)') !== (16 * percent) / 100) throw new Error('文字の大きさが変わっていません');
   const { count, heights, out } = await page.run(probe); total += count;
   console.log(`${w}×${h} ${JSON.stringify(heights)}`);

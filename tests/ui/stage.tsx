@@ -1,7 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
-import type { Plant, SectionLength, SessionOptions } from '../../src/engine/pwr-only';
-import { SAMPLES } from '../../src/samples';
+import type { PlantOf, ReactorType, SectionLength, SessionOptions } from '../../src/engine';
+import type { SampleId, TypeOf } from '../../src/samples';
+import { plantOf } from '../../src/share/experiment';
 import { FIRST_LOOK, type Look } from '../../src/share/look';
 import { TEXTS } from '../../src/text';
 import type { ExperimentHandle } from '../../src/ui/hooks/use-experiment';
@@ -10,7 +11,6 @@ import { createPlayer, type Player } from '../../src/ui/model/player';
 import { ControlPanel } from '../../src/ui/panels/ControlPanel';
 import { FigurePanel, MiniFigures } from '../../src/ui/panels/Figures';
 import { ValuesPanel } from '../../src/ui/panels/ValuesPanel';
-import { plantOf } from '../helpers';
 import { region, settle } from './page';
 import { setCalm } from './setup';
 
@@ -21,11 +21,11 @@ export const text = TEXTS.ja;
 const UNUSED = (): void => undefined;
 const EXPERIMENT: ExperimentHandle = { sample: 'steady-1', drafts: {}, comparison: 'operation', look: FIRST_LOOK, notice: null, write: UNUSED, compare: UNUSED, see: UNUSED, choose: UNUSED, rebuild: UNUSED, closeNotice: UNUSED, copy: UNUSED };
 /** 部品を並べ、再生を外から動かせるようにする */
-export function mount(plant: Plant, options: SessionOptions = {}, first: Partial<Look> = {}) {
+export function mount<T extends ReactorType>(plant: PlantOf<T>, options: Pick<SessionOptions, 'limit'> = {}, first: Partial<Look> = {}) {
   let handle!: PlayerHandle;
   function Stage(): ReactNode {
-    const [player] = useState(() => createPlayer(plant, options));
-    handle = usePlayer(player);
+    const [player] = useState(() => createPlayer<T>(plant, options));
+    handle = usePlayer(player as unknown as Player);
     const [look, setLook] = useState<Look>({ ...FIRST_LOOK, ...first });
     const see = (changes: Partial<Look>): void => setLook((now) => ({ ...now, ...changes }));
     return (
@@ -39,13 +39,14 @@ export function mount(plant: Plant, options: SessionOptions = {}, first: Partial
   }
   setCalm(true); // 途中を見せずに、すぐ着かせる
   render(<Stage />);
-  const run = (change: (player: Player) => void): void => {
-    act(() => handle.act(change));
+  /** 動かしているのは、いつも、渡した原子炉 */
+  const run = (change: (player: Player<T>) => void): void => {
+    act(() => handle.act(change as unknown as (player: Player) => void));
     settle();
   };
   return {
-    get player() {
-      return handle.player;
+    get player(): Player<T> {
+      return handle.player as unknown as Player<T>;
     },
     run,
     step: (...lengths: readonly SectionLength[]): void => {
@@ -54,7 +55,7 @@ export function mount(plant: Plant, options: SessionOptions = {}, first: Partial
     next: (): void => run((p) => p.nextEvent()),
   };
 }
-export const plantFor = (id: keyof typeof SAMPLES): Plant => plantOf(SAMPLES[id]);
+export const plantFor = <S extends SampleId>(id: S): PlantOf<TypeOf<S>> => plantOf(id);
 export const figure = (name: RegExp): SVGSVGElement => screen.getByRole('img', { name }) as unknown as SVGSVGElement;
 export const bars = (): SVGSVGElement => figure(/^反応度の内訳/);
 export const wave = (): SVGSVGElement => figure(/^波形/);

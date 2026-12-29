@@ -1,10 +1,14 @@
-import type { ControlChange, RangeEnd, Readings, ScramReason } from '../engine/pwr-only';
-import type { Destination, Drive, Extreme, Happened, Headline, Leg, Mover, Pending, Story, Topic, XenonPart } from '../explain';
+import type { ChangeOf, RangeEndOf, ReactorType, ReadingsOf, ScramReason } from '../engine';
+import type { BwrTopic, Destination, Drive, Extreme, Happened, Leg, Mover, Pending, Story as AnyStory, Topic, XenonPart } from '../explain';
 import { changeText, eventText } from './events';
 import * as f from './format';
 import type { Text } from './index';
 
 // 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9）。言い回しは、言語ごとの辞書が持つ。
+
+type Story = AnyStory<'pwr'>;
+type Readings = ReadingsOf<'pwr'>;
+type RangeEnd = RangeEndOf<'pwr'>;
 
 export interface ToldStory {
   readonly headline: string;
@@ -88,8 +92,8 @@ function scramText({ plant: { trips } }: Story, { reason, isScheduled, value, dr
 }
 
 /** 起きたこと 1 つ。`plant` の時刻で、いつかも書く */
-function happenedText({ plant }: Story, { what, before, state }: Happened, text: Text, isTimed: boolean): string {
-  const told = what.kind === 'control' ? text.history.control(changeText(what.change, text, before)) : eventText(what, text, { plant, before, state });
+function happenedText<T extends ReactorType>({ plant }: AnyStory<T>, { what, before, state }: Happened<T>, text: Text, isTimed: boolean): string {
+  const told = what.kind === 'control' ? text.history.control(changeText<T>(plant.type, what.change, text, before)) : eventText<T>(plant.type, what, text, { plant, before, state });
   return isTimed ? text.story.at(told, f.clock(what.tick / plant.ticksPerSecond, text.time)) : told;
 }
 
@@ -208,9 +212,10 @@ function backText({ isLasting, fission, from, to, raised }: Extract<Topic, { kin
   return [...main, ...(raised.length === 0 ? [] : [t.raised(raised.map(({ part, reactivity }) => [parts[part], f.reactivity(reactivity)]))])].join(gap);
 }
 
+/** 加圧水型の話題 */
 function tellTopic(story: Story, topic: Topic, text: Text): string {
-  const { story: t, gap } = text;
-  const { plant, headline } = story;
+  const { story: t } = text;
+  const { plant } = story;
   switch (topic.kind) {
     case 'end':
       return endText(story, topic.reason, topic.readings, text);
@@ -218,13 +223,8 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
       return scramText(story, topic, text);
     case 'relief':
       return t.relief({ ...topic, open: f.pressure(plant.pressurizer.reliefOpen), close: f.pressure(plant.pressurizer.reliefClose) });
-    case 'changed':
-      // 操作だけの記録では、時刻は見出しにある
-      return `${t.sentence(topic.changes.map((change) => happenedText(story, change, text, headline.kind === 'section')))}${topic.isIdle ? `${gap}${t.idleLoad}` : ''}`;
     case 'pending':
       return t.pending(topic.what.map((what: Pending) => t.pendings[what]));
-    case 'auto-scram':
-      return topic.isOn ? t.autoScram.on : t.autoScram.off;
     case 'heat':
       return heatText(story, topic, text);
     case 'cooling':
@@ -247,31 +247,46 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
       return backText(topic, text);
     case 'unsettled':
       return t.unsettled[topic.rate > 0 ? 'filling' : 'emptying'](t.places[topic.place], f.fixed(Math.abs(topic.rate) / 1e6, 1));
+    default:
+      return tellShared<'pwr'>(story, topic, text);
+  }
+}
+/** どちらの炉型でも書く話題 */
+function tellShared<T extends ReactorType>(story: AnyStory<T>, topic: Extract<Topic | BwrTopic, { kind: 'changed' | 'auto-scram' | 'standing' | 'planned' | 'guide' }>, text: Text): string {
+  const { story: t, gap } = text;
+  const { plant, headline } = story;
+  switch (topic.kind) {
+    case 'changed':
+      // 操作だけの記録では、時刻は見出しにある
+      return `${t.sentence((topic.changes as readonly Happened<T>[]).map((change) => happenedText(story, change, text, headline.kind === 'section')))}${topic.isIdle ? `${gap}${t.idleLoad}` : ''}`;
+    case 'auto-scram':
+      return topic.isOn ? t.autoScram.on : t.autoScram.off;
     case 'standing':
       return t.standing(f.percent(topic.power, 1), f.pcm(topic.reactivity));
     case 'planned': {
-      const { what, before } = topic.next;
-      const change: ControlChange = 'change' in what ? what.change : {};
-      return t.planned(f.clock(what.tick / plant.ticksPerSecond, text.time), changeText(change, text, before));
+      const { what, before } = topic.next as Happened<T>;
+      const change = ('change' in what ? what.change : {}) as ChangeOf<T>;
+      return t.planned(f.clock(what.tick / plant.ticksPerSecond, text.time), changeText<T>(plant.type, change, text, before));
     }
     case 'guide':
       return t.guide(text.controls.step, text.controls.run);
   }
 }
 
-function tellHeadline(headline: Headline, { plant: { ticksPerSecond } }: Story, text: Text): string {
+function tellHeadline({ headline, plant: { type, ticksPerSecond } }: AnyStory, text: Text): string {
   const { story: t } = text;
   const time = (tick: number): string => f.clock(tick / ticksPerSecond, text.time);
   if (headline.kind !== 'section') return t.headlines[headline.kind](time(headline.tick));
   const range = t.range(time(headline.from), time(headline.to));
-  return headline.major === null ? range : t.major(eventText(headline.major, text), range);
+  return headline.major === null ? range : t.major(eventText(type, headline.major, text), range);
 }
 
-export function tellStory(story: Story, text: Text): ToldStory {
-  const { topics, others, omitted } = story;
+const isBwr = (story: AnyStory): story is AnyStory<'bwr'> => story.plant.type === 'bwr';
+export function tellStory(story: AnyStory, text: Text): ToldStory {
+  const { others, omitted } = story;
   return {
-    headline: tellHeadline(story.headline, story, text),
-    topics: topics.map((topic) => tellTopic(story, topic, text)),
+    headline: tellHeadline(story, text),
+    topics: isBwr(story) ? story.topics.map((topic) => tellShared(story, topic, text)) : (story as Story).topics.map((topic) => tellTopic(story as Story, topic, text)),
     events: others.length === 0 ? null : text.story.events(others.map((one) => happenedText(story, one, text, true)), omitted === 0 ? null : f.fixed(omitted, 0)),
   };
 }

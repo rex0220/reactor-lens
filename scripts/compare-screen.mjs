@@ -1,9 +1,9 @@
 // @ts-check
 // 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・SHR-07、docs/architecture.md 7.12 の 3B-13・3RB-07）。
 //
-// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.1.0] [分けた何番目/いくつ。省けば 0/1]
+// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.1.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
 // 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、初めの 1 回だけ開いて比べる。
-// 比べるもの: 画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
+// 比べるもの: 実験を選ぶ欄と炉型の名前を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
 // タグの無い所（GitHub の浅い写し）では動かない。
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -52,10 +52,22 @@ function settle() {
     });
   }
 }
-/** 自動で付く ID は、描いた回数で変わるので、出てきた順の番号にする */
+/** 大きい図の説明に添えた、炉型の名前の数。いまのコードだけにある */
+let typeNames = 0;
+/**
+ * 画面の HTML。違ってよい 2 つは、除く（7.12）。実験を選ぶ欄は、選んでいる実験だけを残し、大きい図の説明に添えた、炉型の名前は消す。
+ * 自動で付く ID は、描いた回数で変わるので、出てきた順の番号にする。
+ */
 function read() {
   const ids = new Map();
-  return document.body.innerHTML.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
+  const { value } = /** @type {HTMLSelectElement} */ (document.querySelector('header select'));
+  const page = document.body.innerHTML
+    .replace(/<label[^>]*>(?:(?!<\/label>)[^])*<\/select><\/label>/, `［${value}］`)
+    .replace(/<span aria-hidden="true" class="[^"]* md:hidden">(?:加圧水型|PWR)<\/span>/g, () => {
+      typeNames += 1;
+      return '';
+    });
+  return page.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
 }
 const click = (/** @type {Element} */ element) => {
   act(() => void element.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
@@ -133,4 +145,5 @@ try {
 }
 for (const line of found.slice(0, 10)) console.error(line);
 console.log(`${tag} の画面と比べました（${process.arch}、${part}/${parts}）。URL ${opened} 個、画面 ${screens} 枚。違い ${found.length} 枚`);
-process.exit(found.length === 0 && screens > opened * 2 ? 0 : 1);
+if (typeNames !== screens) console.error(`炉型の名前の数が合いません: ${typeNames} / ${screens}`);
+process.exit(found.length === 0 && screens > opened * 2 && typeNames === screens ? 0 : 1);

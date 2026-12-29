@@ -28,6 +28,7 @@
   --color-feed: #7d84a5; /* 温度を計算していない水 */
   --color-rods: #8f6fe0; /* 動かす棒 */
   --color-shutdown: #7d84a5; /* 停止用の棒 */
+  --color-steam: #e8f1fb; /* 沸騰水型の、炉心の泡 */
   --color-electric: #4a90e2;
 
   /* 反応度の内訳と波形。色の見え方の違う人にも見分けられる組（docs/architecture.md 付録 D.2）。燃料の温度はドップラーと、水の温度は減速材と、同じ色にする。後の 2 色は付録 C.17 */

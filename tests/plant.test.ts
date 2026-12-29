@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { advance, inspect, initialState, parsePlant, type Plant, type State, withControls } from '../src/engine/pwr-only';
-import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
-import { createDrift, dashFor, drawingOf, flowsOf, frameFor, fuelColor, insertionFor, PITCH, SHAPES, waterColor } from '../src/ui/model/plant';
+import { type PwrSampleId as SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
+import { createDrift } from '../src/ui/model/drift';
+import { dashFor, drawingOf, flowsOf, frameFor, fuelColor, insertionFor, PITCH, SHAPES, waterColor } from '../src/ui/model/plant';
 import { runTicks } from './run';
 
 // 系統図の形（UI-03。設計書 5.7）
@@ -79,7 +80,7 @@ describe('色と水面と印（UI-03）', () => {
     expect([drawing.flows.dump, drawing.isPumpOn, drawing.isReliefOpen, drawing.glow]).toEqual([0, true, false, 1]);
   });
 
-  it.each(SAMPLE_IDS)('%s の 5 分間、どの刻みでも、図に描ける値になる', (id) => {
+  it.each(SAMPLE_IDS.pwr)('%s の 5 分間、どの刻みでも、図に描ける値になる', (id) => {
     const plant = sampleOf(id);
     let count = 0;
     runTicks(plant, 300, (state) => {

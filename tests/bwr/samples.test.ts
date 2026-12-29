@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { advance, initialState, inspect } from '../../src/engine';
 import type { State } from '../../src/engine/bwr/state';
 import type { PlantEvent } from '../../src/engine/bwr/tick';
-import { BWR_SAMPLE_IDS, BWR_SAMPLES, type BwrSampleId, SAMPLE_IDS } from '../../src/samples';
+import { type BwrSampleId, SAMPLE_IDS, SAMPLES, typeOf } from '../../src/samples';
 import { bwrCaseJson, observeBwr } from '../checks/bwr-outcomes';
 import { type Json, put } from '../helpers';
 import { bwrOf, named, type Put, runTicks, standard } from './helpers';
 
 /** 実験を `seconds` 秒まで動かす。`changes` は、書き換える項目 */
 function observe(id: BwrSampleId, seconds: number, ...changes: readonly Put[]) {
-  const json: Json = structuredClone(BWR_SAMPLES[id]);
+  const json: Json = structuredClone(SAMPLES[id]);
   for (const [path, value] of changes) put(path, value)(json);
   const plant = bwrOf(json);
   const [top, bottom] = [{ neutron: 0, at: 0 }, { neutron: Infinity, at: 0 }];
@@ -28,9 +28,9 @@ const shown = ({ neutron, power, void: bubbles, fuel, pressure }: ReturnType<typ
   [neutron * 100, power / 3e7, bubbles * 100].map((value) => Number(value.toFixed(1))).concat(Math.round(fuel - 273.15), Number((pressure / 1e6).toFixed(2)));
 
 describe('沸騰水型の 4 つの実験（要件 12.5、設計書 7.7。標準の値）', () => {
-  it('標準の値と違うのは、名前、予定の操作、「正のボイド係数」の係数だけ。まだ、選べる実験の一覧には入れない', () => {
-    const all = BWR_SAMPLE_IDS.map((id) => {
-      const { name, schedule, core, ...rest } = BWR_SAMPLES[id];
+  it('標準の値と違うのは、名前、予定の操作、「正のボイド係数」の係数だけ。選べる実験の一覧では、加圧水型の後に並ぶ（UI-17）', () => {
+    const all = SAMPLE_IDS.bwr.map((id) => {
+      const { name, schedule, core, ...rest } = SAMPLES[id];
       const { name: _, schedule: __, core: values, ...expected } = standard();
       expect(rest).toEqual(expected);
       expect(core).toEqual({ ...values, void: core.void });
@@ -42,7 +42,8 @@ describe('沸騰水型の 4 つの実験（要件 12.5、設計書 7.7。標準�
       ['bwr-valve-1', '圧力の調整を止める', -100, [{ at: 10, set: { valve: 95 } }]],
       ['bwr-void-1', '正のボイド係数', 100, [{ at: 10, set: { rod: 14.5 } }]],
     ]);
-    expect(SAMPLE_IDS.filter((id) => id.startsWith('bwr'))).toEqual([]);
+    expect(Object.keys(SAMPLES)).toEqual([...SAMPLE_IDS.pwr, ...SAMPLE_IDS.bwr]);
+    for (const type of ['pwr', 'bwr'] as const) expect(SAMPLE_IDS[type].map((id) => [typeOf(id), SAMPLES[id].type])).toEqual(SAMPLE_IDS[type].map(() => [type, type]));
   });
 
   it('定格運転: 600 秒後も、ビットまで変わらない', () => {
@@ -80,8 +81,8 @@ describe('沸騰水型の 4 つの実験（要件 12.5、設計書 7.7。標準�
     expect(minus.pcm[0]).toBe(20);
   });
 
-  it.each(BWR_SAMPLE_IDS)('%s: 1 刻みずつ進めるテストの道具は、advance() と同じ状態とできごとになる', (id) => {
-    const plant = bwrOf(BWR_SAMPLES[id]);
+  it.each(SAMPLE_IDS.bwr)('%s: 1 刻みずつ進めるテストの道具は、advance() と同じ状態とできごとになる', (id) => {
+    const plant = bwrOf(SAMPLES[id]);
     let state: State = initialState(plant);
     const events: PlantEvent[] = [];
     while (state.tick < 120 * 200) {

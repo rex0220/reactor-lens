@@ -1,26 +1,21 @@
 import { useSyncExternalStore } from 'react';
-import { inspect } from '../../engine/pwr-only';
+import { inspect, type ReactorType } from '../../engine';
 import type { Text } from '../../text';
 import { celsius, megawatts, percent, pressure } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
 import type { Size } from '../hooks/use-size';
-import { dashFor, drawingOf, frameFor, PITCH, type Shape } from '../model/plant';
+import { drawingOf, frameFor, type Shape } from '../model/plant';
+import { BwrPlantFigure } from './BwrPlantFigure';
+import { lettering, Machinery, type MachineryPlaces, Marks, Pipe, type Place, Valve } from './plant-parts';
 
-type Anchor = 'start' | 'middle' | 'end';
-type Place = readonly [x: number, y: number, anchor: Anchor];
 /** 2 次系の置き方。1 次系の形は、どちらの並びでも同じ */
-interface Secondary {
+interface Secondary extends MachineryPlaces {
   /** 蒸気の管。逃げる蒸気の管が分かれるところ `branch` までと、そこからタービンまで */
   readonly steam: string;
   readonly branch: string;
   readonly toTurbine: string;
   readonly dump: string;
   readonly feed: string;
-  readonly exhaust: string;
-  readonly turbine: string;
-  readonly shaft: string;
-  readonly generator: readonly [x: number, y: number];
-  readonly condenser: readonly [x: number, y: number];
   readonly dumpValve: readonly [x: number, y: number];
   readonly labels: { readonly turbine: Place; readonly generator: Place; readonly condenser: Place; readonly dump: Place; readonly steamGenerator: Place };
 }
@@ -64,20 +59,8 @@ const CORE = { top: 196, height: 88 } as const;
 /** 5 本のうち、両端と中央が動かす棒、間の 2 本が停止用の棒 */
 const RODS = [-24, -12, 0, 12, 24] as const;
 
-const Pipe = ({ d, color, width = 11 }: { readonly d: string; readonly color: string; readonly width?: number }) => <path d={d} fill="none" stroke={color} strokeWidth={width} strokeLinejoin="round" />;
-/** 流れの印。長さと速さが、流れの大きさに比例する */
-function Marks({ d, flow, offset }: { readonly d: string; readonly flow: number; readonly offset: number }) {
-  const dash = dashFor(flow);
-  return dash === 0 ? null : <path d={d} data-part="marks" fill="none" stroke="var(--color-ink)" strokeWidth={2.6} strokeDasharray={`${dash} ${PITCH - dash}`} strokeDashoffset={-offset} opacity={0.85} />;
-}
-/** 弁。閉じていれば、間に棒を立てる。開いていれば、間を空ける。色だけに頼らない（1D-03） */
-const VALVES = { open: 'M-9 -7v14l6 -4.7v-4.6zM9 -7v14l-6 -4.7v-4.6z', shut: 'M-9 -7v14l18 -14v14zM0 -9v18' } as const;
-const Valve = ({ x, y, isOpen, turn = 0, part }: { readonly x: number; readonly y: number; readonly isOpen: boolean; readonly turn?: number; readonly part: string }) => (
-  <path data-part={part} data-open={isOpen} d={VALVES[isOpen ? 'open' : 'shut']} transform={`translate(${x} ${y}) rotate(${turn})`} fill={isOpen ? 'var(--color-changed)' : 'var(--color-metal)'} stroke="var(--color-ink)" />
-);
-
 interface PartsProps {
-  readonly handle: PlayerHandle;
+  readonly handle: PlayerHandle<'pwr'>;
   readonly secondary: Secondary;
 }
 
@@ -88,8 +71,6 @@ function Parts({ handle, secondary }: PartsProps) {
   const offsets = useSyncExternalStore(watch, () => drift.offsets);
   const drawing = drawingOf(player.plant, state);
   const { flows, isPumpOn } = drawing;
-  const [generatorX, generatorY] = secondary.generator;
-  const [condenserX, condenserY] = secondary.condenser;
   return (
     <>
       <rect x="122" y="92" width="86" height="236" rx="38" fill="var(--color-vessel)" stroke="var(--color-metal)" strokeWidth="5" />
@@ -127,27 +108,26 @@ function Parts({ handle, secondary }: PartsProps) {
         <circle cx="282" cy="350" r="19" fill="var(--color-vessel)" stroke={isPumpOn ? 'var(--color-ok)' : 'var(--color-error)'} strokeWidth="3" />
         {isPumpOn ? <path d="M290 340v20l-17 -10z" fill="var(--color-ok)" /> : <path d="M275 343l14 14m0 -14l-14 14" stroke="var(--color-error)" strokeWidth="3" />}
       </g>
-      <path d={secondary.exhaust} stroke={drawing.steam} strokeWidth="12" />
-      <path d={secondary.turbine} fill="var(--color-vessel)" stroke="var(--color-metal)" strokeWidth="4" />
-      <path d={secondary.shaft} stroke="var(--color-metal)" strokeWidth="6" />
-      <circle cx={generatorX} cy={generatorY} r="24" fill="var(--color-vessel)" stroke={flows.turbine > 0 ? 'var(--color-electric)' : 'var(--color-metal)'} strokeWidth="3" />
-      <rect x={condenserX} y={condenserY} width="104" height="52" rx="6" fill="var(--color-vessel)" stroke="var(--color-metal)" strokeWidth="4" />
-      <path d={`M${condenserX + 12} ${condenserY + 26}c8 -12 16 12 24 0s16 12 24 0s16 12 24 0`} fill="none" stroke="var(--color-feed)" strokeWidth="4" />
+      <Machinery places={secondary} steam={drawing.steam} isOn={flows.turbine > 0} />
       <Valve part="dump" x={secondary.dumpValve[0]} y={secondary.dumpValve[1]} isOpen={flows.dump > 0} turn={90} />
     </>
   );
 }
 
-interface PlantFigureProps {
-  readonly handle: PlayerHandle;
+export interface PlantFigureProps<T extends ReactorType = ReactorType> {
+  readonly handle: PlayerHandle<T>;
   readonly size: Size;
   /** 小さい図か。文字を出さない */
   readonly isSmall: boolean;
   readonly text: Text;
 }
 
-/** 系統図（UI-03、docs/architecture.md 5.7）。数字は、計測と同じ間隔で描き直す。同じ値が、2 か所で違って見えないようにするため。 */
-export function PlantFigure({ handle, size, isSmall, text }: PlantFigureProps) {
+/** 系統図（UI-03・UI-18、docs/architecture.md 5.7・7.8）。数字は、計測と同じ間隔で描き直す。同じ値が、2 か所で違って見えないようにするため。 */
+export function PlantFigure({ handle, ...others }: PlantFigureProps) {
+  return handle.player.plant.type === 'bwr' ? <BwrPlantFigure {...others} handle={handle as PlayerHandle<'bwr'>} /> : <PwrPlantFigure {...others} handle={handle as PlayerHandle<'pwr'>} />;
+}
+
+function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>) {
   const {
     plant,
     shown: { state },
@@ -160,15 +140,7 @@ export function PlantFigure({ handle, size, isSmall, text }: PlantFigureProps) {
   const secondary = SECONDARIES[shape];
   const { labels } = secondary;
 
-  const word = (key: string, [x, y, anchor]: Place, written: string, isStrong = false) =>
-    isBare || written === '' ? null : (
-      <text key={key} x={x} y={y} textAnchor={anchor} {...(isStrong ? { fontWeight: 700, fill: 'var(--color-ink)' } : {})}>
-        {written}
-      </text>
-    );
-  /** 名前と値を 2 行で書く。名前を省くときは、値を真ん中に寄せる */
-  const pair = (key: string, [x, y, anchor]: Place, name: string, value: string) =>
-    isShort ? word(key, [x, y + letter * 0.6, anchor], value, true) : [word(key, [x, y, anchor], name), word(`${key}-value`, [x, y + letter * 1.12, anchor], value, true)];
+  const { word, pair } = lettering({ letter, isShort, isBare });
 
   const waste = `${megawatts(reading.turbine - reading.electric + reading.dump)} MWt`;
   const [wasteX, wasteY, wasteAnchor] = labels.condenser;

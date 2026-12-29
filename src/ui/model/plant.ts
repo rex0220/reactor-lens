@@ -1,6 +1,6 @@
-import { inspect, type Plant, rodShare, type State } from '../../engine/pwr-only';
+import { inspect, type PlantOf, rodShare, type StateOf } from '../../engine';
 
-// 系統図の形（docs/architecture.md 5.7）。部品の形と大きさ、印の速さは模式で、位置と色と長さだけを、計算の値で決める。
+// 系統図の形（docs/architecture.md 5.7・7.8）。加圧水型と、2 つの炉型で同じもの。沸騰水型は bwr-plant.ts。部品の形と大きさ、印の速さは模式で、位置と色と長さだけを、計算の値で決める。
 
 /** 1 次系と 2 次系を、左右に並べる形と、上下に並べる形 */
 export type Shape = 'wide' | 'tall';
@@ -78,6 +78,9 @@ const LONGEST_DASH = 36;
 /** 流れの大きさ `flow`（定格を 1 とする）に比例した、印の長さ。下駄を履かせると、少ない流れを多く見せる（1D-02） */
 export const dashFor = (flow: number): number => Math.min(RATED_DASH * flow, LONGEST_DASH);
 
+type Plant = PlantOf<'pwr'>;
+type State = StateOf<'pwr'>;
+
 /** 流れの大きさ。定格を 1 とする。2 次系は、運ぶ熱で表す */
 export interface Flows {
   readonly primary: number;
@@ -131,29 +134,5 @@ export function drawingOf(plant: Plant, state: State): Drawing {
     isReliefOpen: state.reliefOpen,
     isPumpOn: state.controls.pump,
     flows: flowsOf(plant, state),
-  };
-}
-
-/** 定格の流れの印が、1 秒に進む長さ（図の目盛り）。見やすさのために決めた値 */
-const MARK_SPEED = 90;
-
-/** 流れの印のずれ。図が時間を追って動いている間だけ進む（5.7） */
-export interface Drift {
-  /** 印のずれ（図の目盛り）。`PITCH` 未満 */
-  readonly offsets: Flows;
-  advance(seconds: number): void;
-}
-export function createDrift(player: { readonly plant: Plant; readonly shown: { readonly state: State }; readonly isMoving: boolean }): Drift {
-  let offsets: Flows = { primary: 0, turbine: 0, dump: 0 };
-  return {
-    get offsets() {
-      return offsets;
-    },
-    advance(seconds) {
-      if (!player.isMoving) return;
-      const flows = flowsOf(player.plant, player.shown.state);
-      const next = (key: keyof Flows): number => (offsets[key] + flows[key] * MARK_SPEED * seconds) % PITCH;
-      offsets = { primary: next('primary'), turbine: next('turbine'), dump: next('dump') };
-    },
   };
 }

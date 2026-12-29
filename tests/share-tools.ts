@@ -1,7 +1,7 @@
 // 共有 URL のテストで使う道具
 import { expect } from 'vitest';
-import type { SectionLength } from '../src/engine/pwr-only';
-import type { SampleId } from '../src/samples';
+import type { ReactorType, SectionLength } from '../src/engine';
+import type { SampleId, TypeOf } from '../src/samples';
 import { decodeShare, type Shared, type ShareProblem } from '../src/share';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
 import { FIRST_LENGTH, FIRST_LOOK, type Look } from '../src/share/look';
@@ -9,15 +9,15 @@ import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 
 const NO_BREAK = (): boolean => true;
-export const play = (sample: SampleId, settings: Partial<Settings> = {}): Player => {
-  const player = createPlayer(plantOf(sample, { ...usualOf(sample), ...settings }));
+export const play = <S extends SampleId>(sample: S, settings: Partial<Settings> = {}): Player<TypeOf<S>> => {
+  const player = createPlayer<TypeOf<S>>(plantOf(sample, { ...usualOf(sample), ...settings }));
   player.setAnimated(false);
   return player;
 };
 export const settle = (player: Player): void => {
   while (player.isBusy) player.advance(1 / 64, NO_BREAK);
 };
-export const go = (player: Player, ...lengths: readonly SectionLength[]): Player => {
+export const go = <T extends ReactorType>(player: Player<T>, ...lengths: readonly SectionLength[]): Player<T> => {
   for (const length of lengths) {
     player.setLength(length);
     player.step();

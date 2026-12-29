@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Controls } from '../src/engine/pwr-only';
-import type { SampleId } from '../src/samples';
+import type { PwrSampleId as SampleId } from '../src/samples';
 import { BUILD_RANGES, NUMBER_KEYS, plantOf, type Settings, STANDARD, standardControls } from '../src/share/experiment';
 import { differenceText, longestOf, rangeOf, readNumber, settingText, TEXTS, writeNumber } from '../src/text';
 import { fixed, signed, subtract } from '../src/text/format';
@@ -14,7 +14,7 @@ describe('数の書き方と読み方（UI-10）', () => {
   });
   it('書いた文字を読み戻すと、ビットまで同じ値になる', () => {
     const random = randomNumbers(5);
-    for (const key of NUMBER_KEYS) {
+    for (const key of NUMBER_KEYS.pwr) {
       const { min } = BUILD_RANGES[key];
       const values = [min, 0, ...Array.from({ length: 500 }, () => min * random()), ...Array.from({ length: 200 }, () => min * random() ** 30), ...Array.from({ length: 200 }, () => Math.round(min * random() * 100) / 100)];
       for (const value of values) {
@@ -50,7 +50,7 @@ describe('標準と違う値の書き方（UI-10）', () => {
       ['崩壊熱', '無し', '有り'],
       ['自動スクラムの始めの値', '切', '入'],
     ]);
-    expect([settingText('decay', STANDARD, en), settingText('decay', settings, en), settingText('auto', STANDARD, en), settingText('auto', settings, en)]).toEqual([en.settings.decay.on, en.settings.decay.off, en.controls.on, en.controls.off]);
+    expect([settingText('decay', STANDARD.pwr, en), settingText('decay', settings, en), settingText('auto', STANDARD.pwr, en), settingText('auto', settings, en)]).toEqual([en.settings.decay.on, en.settings.decay.off, en.controls.on, en.controls.off]);
   });
   it('いまの操作の値', () => {
     const list = (Object.keys(standardControls(plantOf('steady-1'))) as (keyof Controls)[]).filter((key) => key !== 'boron').map((key) => Object.values(differenceText({ kind: 'control', key }, ja, plantOf('steady-1', settings), controls)).join());

@@ -1,8 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { CONTROL_RANGES } from '../../engine/pwr-only';
-import { knobPercent } from '../../text/format';
+import { BWR_CONTROL_RANGES, CONTROL_RANGES, type Range } from '../../engine';
+import { controlOf } from '../../share/experiment';
+import { knobPercent, percent } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { KnobKey } from '../model/player';
+
+/** 制御棒の範囲は、どちらの炉型でも同じ */
+const RANGES: Readonly<Record<KnobKey, Range>> = { ...CONTROL_RANGES, flow: BWR_CONTROL_RANGES.flow, valve: BWR_CONTROL_RANGES.valve };
 
 interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
   readonly name: KnobKey;
@@ -16,12 +20,16 @@ interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
   readonly reason?: string | undefined;
 }
 
-/** 操作のつまみ（STP-07）。動かしている間は数字だけを変え、離したとき（キーなら少し待ってから）記録にする（5.5）。 */
+/**
+ * 操作のつまみ（STP-07・STP-15）。動かしている間は数字だけを変え、離したとき（キーなら少し待ってから）記録にする（5.5）。
+ * 圧力の調整が動かしている弁は、決めた値が無いので、図と同じ瞬間の、いまの開きを見せる（7.8）。
+ */
 export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled, reason }: KnobSliderProps) {
   const isHeld = useRef(false);
-  const { draft, record } = player;
-  const value = draft?.key === name ? draft.value : record.state.controls[name];
-  const written = knobPercent(value);
+  const { draft, record, shown } = player;
+  const chosen = draft?.key === name ? draft.value : (controlOf(record.state.controls, name) as number | null);
+  const value = chosen ?? (shown.state.type === 'bwr' ? shown.state.valve : 0);
+  const written = chosen === null ? percent(value, 1) : knobPercent(value);
   const release = (): void => {
     if (!isHeld.current) return;
     isHeld.current = false;
@@ -36,8 +44,8 @@ export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled
       {label}
       <input
         type="range"
-        min={CONTROL_RANGES[name].min}
-        max={CONTROL_RANGES[name].max}
+        min={RANGES[name].min}
+        max={RANGES[name].max}
         step={step}
         value={Math.round(value * 1e6) / 1e4}
         disabled={disabled}
@@ -51,8 +59,8 @@ export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled
         onChange={({ target }) => act((p) => p.adjust(name, Number(target.value) / 100, isHeld.current))}
         className="w-16 accent-accent disabled:cursor-not-allowed disabled:opacity-50"
       />
-      {/* 桁が変わっても、隣がずれない幅 */}
-      <span aria-hidden="true" className="min-w-10.5 font-mono font-semibold text-ink tabular-nums">
+      {/* 桁が変わっても、隣がずれない幅。弁は、「68.32%」のように、6 文字になる */}
+      <span aria-hidden="true" className={`${name === 'valve' ? 'min-w-12.5' : 'min-w-10.5'} font-mono font-semibold text-ink tabular-nums`}>
         {written}
       </span>
     </label>

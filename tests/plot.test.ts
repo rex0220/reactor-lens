@@ -3,9 +3,10 @@ import type { Plant, SectionLength } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import { SPANS } from '../src/share/look';
 import { type Point, QUANTITIES, SLOW_QUANTITIES, valueAt } from '../src/ui/model/line';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer } from '../src/ui/model/player';
 import { currentOf, digitsFor, labelsFor, pastOf, pathOf, rangeOf, reachOf, thinned, ticksOf, timesIn, visibleOf, widthFor } from '../src/ui/model/plot';
 import { plantOf, randomNumbers } from './helpers';
+import type { Player } from './pwr';
 
 // 反応度の内訳と波形の、範囲・目盛り・線・印の名前（UI-04・UI-06。設計書 5.8）
 
@@ -48,7 +49,7 @@ describe('波形に出す範囲（UI-06）', () => {
         }
         const [edge, next] = [points[0]!, inside[0]!];
         expect([points.length, edge.tick]).toEqual([inside.length + 1, from]);
-        for (const key of QUANTITIES) expect((edge[key] - before![key]) * (next.tick - before!.tick)).toBeCloseTo((next[key] - before![key]) * (from - before!.tick), 0);
+        for (const key of QUANTITIES) expect((valueAt(edge, key) - valueAt(before!, key)) * (next.tick - before!.tick)).toBeCloseTo((valueAt(next, key) - valueAt(before!, key)) * (from - before!.tick), 0);
       }
     }
     expect(player.oldest).toBeGreaterThan(0);

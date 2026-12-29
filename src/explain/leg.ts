@@ -1,5 +1,7 @@
 import type { Glance, Plant } from '../engine/pwr-only';
-import { type Band, type Digest, written } from './digest';
+import { type Band, type Digest as AnyDigest, written } from './digest';
+
+type Digest = AnyDigest<'pwr'>;
 
 // 熱出力がどう動き、それを反応度で説明できるか（docs/architecture.md 5.9、AD-28）。
 // 理由は、値がそのとおりのときだけ書く。当てはまらなければ、値だけを書く。

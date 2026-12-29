@@ -2,12 +2,13 @@ import { act, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { inspect } from '../../src/engine/pwr-only';
 import type { PlayerHandle } from '../../src/ui/hooks/use-player';
-import { createPlayer, type Player } from '../../src/ui/model/player';
+import { createPlayer } from '../../src/ui/model/player';
 import { ReactivityFigure } from '../../src/ui/panels/ReactivityFigure';
 import { changed, plantOf } from '../helpers';
 import { button, isOff, press, region } from './page';
 import { frame, setCalm } from './setup';
 import { across, bars, mount, number, plantFor, pointsOf, read, readerOf, text, textsIn, values, wave } from './stage';
+import type { Player } from '../pwr';
 
 // 反応度の内訳・波形・値・履歴・「直前へ」（UI-04・UI-06〜09、GEN-02。設計書 5.8・5.10）。
 // 画面の数と形を、再生の状態から、ここで別に求めた値と比べる。

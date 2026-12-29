@@ -18,7 +18,7 @@ interface Typed {
   readonly goal: number;
 }
 
-interface BoronFieldProps extends Pick<PlayerHandle, 'player' | 'act'> {
+interface BoronFieldProps extends Pick<PlayerHandle<'pwr'>, 'player' | 'act'> {
   readonly disabled: boolean;
   /** 動かせないわけ */
   readonly reason?: string | undefined;

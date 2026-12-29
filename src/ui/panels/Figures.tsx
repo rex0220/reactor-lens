@@ -9,7 +9,7 @@ import { Key } from './chart';
 import { Panel } from './Panel';
 import { PlantFigure } from './PlantFigure';
 import { ReactivityFigure } from './ReactivityFigure';
-import { blankReason, LINE_COLORS, LINES, WaveFigure } from './WaveFigure';
+import { blankReason, LINE_COLORS, linesOf, namesOf, WaveFigure } from './WaveFigure';
 
 /** 大きさがまだ分からないときの、仮の大きさ（ピクセル） */
 const ASSUMED: Size = { width: 480, height: 360, rootText: 16 };
@@ -47,9 +47,10 @@ function shownTime({ motion, shown, speed, length, plant }: Player, text: Text):
 
 /** 図の下の説明。線や印の名前と、図だけでは分からないこと */
 function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps) {
-  const { plant: p, reactivity: r, wave: w } = text;
+  const { plant: p, reactivity: r, wave: w, bwr } = text;
   const { plant } = handle.player;
-  if (figure === 'plant') return p.note;
+  const isBwr = plant.type === 'bwr';
+  if (figure === 'plant') return isBwr ? bwr.plant.note : p.note;
   if (figure === 'reactivity')
     return (
       <>
@@ -57,17 +58,18 @@ function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps
         <Key color="here" isLine={false}>
           {r.before}
         </Key>{' '}
-        {plant.slow === null ? r.noSlow : r.rodsOut}
+        {isBwr ? bwr.reactivity.noSlow : plant.slow === null ? r.noSlow : r.rodsOut}
       </>
     );
   // 崩壊熱を無しにすると、熱出力と核分裂の出力の線は重なる（1B-01）
   const note = wave !== 'power' ? w.scaled : plant.kinetics.decayGroups.length > 0 ? w.decay : '';
   const reason = blankReason(handle, span, text, (seconds) => clock(seconds, text.time));
+  const { quantities } = namesOf(plant.type, text);
   return (
     <>
-      {LINES[wave].map((key) => (
+      {linesOf(plant.type, wave).map((key) => (
         <Key key={key} color={LINE_COLORS[key]}>
-          {w.quantities[key]}
+          {quantities[key]}
         </Key>
       ))}
       {/* 狭い窓では、図の高さを優先する */}
@@ -81,6 +83,8 @@ function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps
 export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { readonly onLook: (changes: Partial<Look>) => void }) {
   const { figures: t, wave: w } = text;
   const { figure, wave, span } = look;
+  const { plant } = handle.player;
+  const { waves } = namesOf(plant.type, text);
   return (
     <Panel
       title={t.names[figure]}
@@ -92,7 +96,7 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
           <Segments label={t.title} current={figure} choices={FIGURES.map((key) => ({ key, label: t.names[key] }))} onChoose={(key) => onLook({ figure: key })} />
           {figure === 'wave' ? (
             <>
-              <Segments label={w.title} current={wave} choices={wavesOf(handle.player.plant).map((key) => ({ key, label: w.names[key] }))} onChoose={(key) => onLook({ wave: key })} />
+              <Segments label={w.title} current={wave} choices={wavesOf(plant).map((key) => ({ key, label: waves[key] }))} onChoose={(key) => onLook({ wave: key })} />
               <Segments label={w.span} current={span} choices={SPANS.map((key) => ({ key, label: w.spans[key] }))} onChoose={(key) => onLook({ span: key })} />
             </>
           ) : null}
@@ -102,6 +106,10 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
       <div className="flex h-full flex-col">
         <Drawing key={figure} figure={figure} handle={handle} look={look} isSmall={false} text={text} />
         <p className="figure-note text-xs text-muted">
+          {/* 炉型の名前。上の欄に入らない、狭い窓だけに出す。読み上げは、実験を選ぶ欄にある。時刻の横に置くと、時刻が長くなったときに 1 行ふえて、図が縮む（付録 C.23） */}
+          <span aria-hidden="true" className="mr-1.5 font-semibold whitespace-nowrap md:hidden">
+            {text.types[plant.type].name}
+          </span>
           <FigureNote handle={handle} look={look} text={text} />
         </p>
       </div>
@@ -112,7 +120,7 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
 /** 小さい図の欄。大きく見ていない 2 つを出す */
 export function MiniFigures({ handle, look, text }: FiguresProps) {
   const { figures, reactivity, wave } = text;
-  const titles: Readonly<Record<Figure, string>> = { plant: figures.names.plant, reactivity: reactivity.heading, wave: wave.heading(wave.names[look.wave], wave.spans[look.span]) };
+  const titles: Readonly<Record<Figure, string>> = { plant: figures.names.plant, reactivity: reactivity.heading, wave: wave.heading(namesOf(handle.player.plant.type, text).waves[look.wave], wave.spans[look.span]) };
   return (
     <div className="minis">
       {FIGURES.filter((figure) => figure !== look.figure).map((figure) => (

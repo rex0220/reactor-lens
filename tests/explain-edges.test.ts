@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { type Glance, initialState, inspect, type Readings } from '../src/engine/pwr-only';
-import type { Digest } from '../src/explain';
 import { createDigester } from '../src/explain/digest';
 import { courseOf } from '../src/explain/leg';
 import { backTopics, isStill, offsetTopics, xenonTopics } from '../src/explain/slow';
 import { SAMPLES } from '../src/samples';
 import { plantOf } from './helpers';
+import type { Digest } from './pwr';
 
 // キセノンとホウ素の話題の、分かれ目（UI-15。設計書 6.9）。境のすぐ両側の値を、じかに渡す。
 // 計算した原子炉では、境のすぐそばに来ることがまれで、来なければ、決まりを外しても気づけない。

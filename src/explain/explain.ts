@@ -1,33 +1,22 @@
+import type { ReactorType } from '../engine';
 import { type HistoryRecord, inspect, type Plant, type PlantEvent, type Readings, type State } from '../engine/pwr-only';
-import { type Digest, isCalm, NOTABLE_STORE, storesOf, written } from './digest';
-import { type Happened, happenedIn } from './happenings';
+import { explainBwr } from './bwr';
+import { type Digest as AnyDigest, isCalm, NOTABLE_STORE, storesOf, written } from './digest';
+import { happenedIn, type Happened as AnyHappened } from './happenings';
 import { type Course, courseOf } from './leg';
 import { backTopics, isStill, offsetTopics, rodsOutTopic, xenonTopics } from './slow';
-import type { Destination, Difference, Drive, Headline, Pending, Story, Topic } from './topics';
+import { EVENTS, hasPassed, isChange, plannedNext, storyOf, type Told, TOPICS } from './story';
+import type { Destination, Difference, Drive, Pending, Story, Topic } from './topics';
 
-// 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.9）。
+type Digest = AnyDigest<'pwr'>;
+type Happened = AnyHappened<'pwr'>;
 
-/** 解説する、続いた記録 */
-export interface Told {
-  readonly plant: Plant;
-  /** `records` の 1 つ前の記録。残っていなければ null */
-  readonly before: HistoryRecord | null;
-  /** 古い順。ふつうは、いまの記録 1 件。`Run` の間は、前に書き換えてから後のすべて */
-  readonly records: readonly [HistoryRecord, ...HistoryRecord[]];
-  /** `records` の要約をつなげたもの。区間が無いか、分からなければ null */
-  readonly digest: Digest | null;
-}
+// 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.9）。沸騰水型は、bwr.ts で選ぶ。
 
-/** 本文の段落と、並べるできごとの数の上限 */
-const TOPICS = 3;
-const EVENTS = 3;
 /** 熱の行き先に書く大きさ。定格の 0.1%（3 MW） */
 const NOTABLE = 0.001;
 /** 水が浮く力が、こすれの力のこの割合より小さければ、勢いで流れているとみなす（1B-05） */
 const CARRIED = 0.8;
-
-/** 見出しに書く順 */
-const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out'] as const satisfies readonly PlantEvent['kind'][];
 
 function scramTopics(happened: readonly Happened[], { dropped }: Readings): readonly Topic[] {
   for (const { what, state } of happened) {
@@ -45,10 +34,8 @@ function reliefTopics(happened: readonly Happened[], { reliefOpen: isOpen }: Sta
   const [opened, closed] = [count('relief-open'), count('relief-close')];
   return opened + closed === 0 ? [] : [{ kind: 'relief', opened, closed, isOpen }];
 }
-/** スクラムだけの予定の操作は、スクラムの段落に書く */
-const isChange = ({ what }: Happened): boolean => what.kind === 'control' || (what.kind === 'scheduled' && (what.skipped.length > 0 || Object.keys(what.change).some((key) => key !== 'scram')));
 function changeTopics(happened: readonly Happened[]): readonly Topic[] {
-  const changes = happened.filter(isChange).slice(-EVENTS);
+  const changes = happened.filter(isChange<'pwr'>).slice(-EVENTS);
   const isIdle = changes.some(({ what, state }) => 'change' in what && what.change.load !== undefined && state.scram !== null && state.scram.tick <= what.tick);
   return changes.length === 0 ? [] : [{ kind: 'changed', changes, isIdle }];
 }
@@ -162,7 +149,7 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
       return has('relief');
     case 'control':
     case 'scheduled':
-      return topics.some((topic) => topic.kind === 'changed' && topic.changes.some((change) => change.what === what)) || (has('scram') && !isChange({ what } as Happened));
+      return topics.some((topic) => topic.kind === 'changed' && topic.changes.some((change) => change.what === what)) || (has('scram') && !isChange<'pwr'>({ what }));
     case 'rods-out':
       return topics.some((topic) => topic.kind === 'rods-out' && topic.crossing === what);
     case 'rod-arrived':
@@ -172,36 +159,31 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
 }
 
 /** 前の記録が無いときの話題。始まりは釣り合っている（DEF-04） */
-function firstTopics(plant: Plant, { cause, state }: HistoryRecord, readings: Readings): readonly Topic[] {
+function firstTopics(plant: Plant, record: HistoryRecord, readings: Readings): readonly Topic[] {
+  const { cause, state } = record;
   if (cause.kind !== 'initial') return sectionTopics(plant, state, readings, null, []);
-  const [next] = plant.schedule;
-  const planned: readonly Topic[] =
-    next === undefined ? [] : [{ kind: 'planned', next: { what: { kind: 'scheduled', tick: next.tick, change: next.change, skipped: [] }, before: state.controls, state } }];
-  return [calmTopic(plant, readings), ...planned, { kind: 'guide' }];
+  const next = plannedNext(plant, record);
+  return [calmTopic(plant, readings), ...(next === null ? [] : [{ kind: 'planned', next } as const]), { kind: 'guide' }];
 }
 
-export function explain({ plant, before, records, digest }: Told): Story {
+function explainPwr(told: Told<'pwr'>): Story<'pwr'> {
+  const { plant, before, records, digest } = told;
   const last = records.at(-1) as HistoryRecord;
-  const { state, cause } = last;
+  const { state } = last;
   const readings = inspect(plant, state);
   const happened = before === null ? [] : happenedIn(before, records);
-  const hasPassed = before !== null && before.state.tick < state.tick;
-
-  const headlineFor = (): Headline => {
-    if (before === null) return { kind: cause.kind === 'initial' ? 'start' : cause.kind === 'opened' ? 'opened' : 'oldest', tick: state.tick };
-    if (!hasPassed) return { kind: 'control', tick: state.tick };
-    const events = records.flatMap((record) => record.events);
-    const [major = null] = MAJORS.flatMap((kind) => events.filter((event) => event.kind === kind).slice(-1));
-    return { kind: 'section', from: before.state.tick, to: state.tick, major };
-  };
   const urgent: readonly Topic[] = [
     ...(readings.end === null ? [] : [{ kind: 'end', reason: readings.end, readings } as const]),
     ...scramTopics(happened, readings),
     ...reliefTopics(happened, state),
     ...changeTopics(happened),
   ];
-  const usual = before === null ? firstTopics(plant, last, readings) : hasPassed ? sectionTopics(plant, state, readings, digest, happened) : pendingTopics(happened, state);
+  const usual = before === null ? firstTopics(plant, last, readings) : hasPassed(told) ? sectionTopics(plant, state, readings, digest, happened) : pendingTopics(happened, state);
   const topics = [...urgent, ...usual].slice(0, TOPICS);
-  const others = happened.filter((one) => !isTold(one, topics));
-  return { plant, headline: headlineFor(), topics, others: others.slice(-EVENTS), omitted: Math.max(others.length - EVENTS, 0) };
+  return storyOf(told, topics, happened.filter((one) => !isTold(one, topics)));
+}
+
+export function explain<T extends ReactorType>(told: Told<T>): Story<T>;
+export function explain(told: Told): Story {
+  return told.plant.type === 'bwr' ? explainBwr(told as Told<'bwr'>) : explainPwr(told as Told<'pwr'>);
 }

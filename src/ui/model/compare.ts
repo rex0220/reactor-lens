@@ -1,4 +1,4 @@
-import { type HistoryRecord, inspect, type Plant, type State, stateAt } from '../../engine/pwr-only';
+import { type HistoryRecord, inspect, type Plant, type State, stateAt } from '../../engine';
 import type { Digest } from '../../explain';
 import type { Before } from './before';
 import type { Player } from './player';

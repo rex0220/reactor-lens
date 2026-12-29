@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { changesFrom, type Difference, STANDARD, standardControls } from '../../share/experiment';
+import { changesFrom, controlOf, type Difference, hasPositiveVoid, standardControls, standardOf } from '../../share/experiment';
 import { differenceText, type Text } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -15,9 +15,9 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
   const changes = changesFrom(plant, controls);
 
   const restore = ({ kind, key }: Difference): void => {
-    if (kind === 'control') act((p) => p.control({ [key]: standardControls(plant)[key] }));
+    if (kind === 'control') act((p) => p.control({ [key]: controlOf(standardControls(plant), key) }));
     // 自動スクラムの始めの値は、いまの値を引き継ぐ。いまの値が標準のときだけ、ここに来る
-    else rebuild(key === 'auto' ? {} : { [key]: STANDARD[key] });
+    else rebuild(key === 'auto' ? {} : { [key]: standardOf(plant)[key] });
     row.current?.focus(); // 押したボタンは消えるので、行にフォーカスを残す
   };
   return (
@@ -29,7 +29,7 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
         const { kind, key } = change;
         const { name, value, standard } = differenceText(change, text, plant, controls);
         const label = kind === 'control' ? t.restore : t.restart;
-        const reason = player.working !== null ? text.controls.locked : kind === 'control' && key === 'rod' && scram !== null ? text.controls.scrammed : undefined;
+        const reason = player.working !== null ? text.controls.locked : kind === 'control' && (key === 'rod' || key === 'valve') && scram !== null ? text.controls.scrammed : undefined;
         const isOff = reason !== undefined;
         return (
           <span key={key} data-change={key}>
@@ -45,6 +45,8 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
             >
               {label}
             </button>
+            {/* ボイド係数が正なら、値によらず、仮の原子炉だと断る（UI-23・P66） */}
+            {key === 'void' && hasPositiveVoid(plant) ? <span className="text-changed"> {text.bwr.positive}</span> : null}
           </span>
         );
       })}

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, type HistoryRecord, inspect, type Plant, type PlantEvent, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
-import { type Digest, explain, type Happened, joinDigests, type Story, type Topic } from '../src/explain';
-import { type SampleId, SAMPLES } from '../src/samples';
+import { explain, joinDigests, type Topic } from '../src/explain';
+import { type PwrSampleId as SampleId, SAMPLES } from '../src/samples';
 import { celsius } from '../src/text/format';
 import { createPlayer } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';
 import { changed, type Json, plantOf, put, randomNumbers } from './helpers';
 import { counts, readable } from './judge';
 import { checker, kindsOf, settle, stage, topicOf } from './story-tools';
+import type { Digest, Happened, Story } from './pwr';
 
 // 解説に書く話題と数値の選び方（UI-05・GEN-04。設計書 5.9、AD-28、付録 B.5・B.6・D.1）
 

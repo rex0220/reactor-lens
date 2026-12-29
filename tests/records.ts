@@ -1,5 +1,5 @@
 import { type Change, createSession, type HistoryRecord, type Plant, type State } from '../src/engine/pwr-only';
-import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
+import { SAMPLE_IDS, type PwrSampleId as SampleId, SAMPLES } from '../src/samples';
 import { type Json, plantOf, randomNumbers } from './helpers';
 
 /** 組み替えと操作を混ぜた、製品の記録。`each` に、直前の状態と実験の ID と一緒に渡す */
@@ -7,7 +7,7 @@ export function productRecords(seed: number, sections: number, each: (plant: Pla
   const random = randomNumbers(seed);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
   for (let left = sections; left > 0;) {
-    const sample = pick(SAMPLE_IDS);
+    const sample = pick(SAMPLE_IDS.pwr);
     const json: Json = structuredClone(SAMPLES[sample]);
     if (random() < 0.3) json.core.doppler = 0;
     if (random() < 0.3) json.core.moderator = 0;

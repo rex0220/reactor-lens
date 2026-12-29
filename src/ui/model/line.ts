@@ -1,22 +1,27 @@
-import { type HistoryRecord, inspect, type Plant, type State } from '../../engine/pwr-only';
+import { type HistoryRecord, inspect, type Plant, type State } from '../../engine';
 
-// 波形に残す点（docs/architecture.md 5.8、AD-25）。
+// 波形に残す点（docs/architecture.md 5.8・7.8、AD-25）。
 //
 // 0.1 秒ごとの状態を受け取り、直線で結んでもほとんどずれない点だけを、記録そのものに結び付ける。
 
-/** 波形に描く値 */
-export const QUANTITIES = ['power', 'neutron', 'electric', 'reactivity', 'fuel', 'water', 'pressure'] as const;
+/** 波形に描く値。どちらの炉型にもあるもの */
+const SHARED = ['power', 'neutron', 'electric', 'reactivity', 'fuel', 'pressure'] as const;
+/** 加圧水型の値 */
+export const QUANTITIES = [...SHARED, 'water'] as const;
 /** キセノンとホウ素を計算する原子炉だけの値。ヨウ素とキセノンの量、棒を全部抜いたときの反応度（6.8） */
 export const SLOW_QUANTITIES = ['iodine', 'xenon', 'rodsOut'] as const;
-type SlowQuantity = (typeof SLOW_QUANTITIES)[number];
-export type Quantity = (typeof QUANTITIES)[number] | SlowQuantity;
-/** ある時刻（刻み）の値。熱出力・核分裂の出力・発電は、定格を 1 とする。反応度は比、温度は K、圧力は Pa。ヨウ素とキセノンは、定格で釣り合った量を 1 とする */
-export type Point = { readonly tick: number } & Readonly<Record<(typeof QUANTITIES)[number], number>> & Partial<Readonly<Record<SlowQuantity, number>>>;
-/** その点の値。計算しない原子炉の点から、`SlowQuantity` を読まないこと */
+/** 沸騰水型の値。泡の割合と、再循環の流量（7.8） */
+export const BWR_QUANTITIES = [...SHARED, 'void', 'flow'] as const;
+export type Quantity = (typeof QUANTITIES)[number] | (typeof SLOW_QUANTITIES)[number] | (typeof BWR_QUANTITIES)[number];
+/** その原子炉の値 */
+export const quantitiesOf = ({ type, slow }: Pick<Plant, 'type' | 'slow'>): readonly Quantity[] => (type === 'bwr' ? BWR_QUANTITIES : slow === null ? QUANTITIES : [...QUANTITIES, ...SLOW_QUANTITIES]);
+/** ある時刻（刻み）の値。熱出力・核分裂の出力・発電・流量は、定格を 1 とする。反応度と泡の割合は比、温度は K、圧力は Pa。ヨウ素とキセノンは、定格で釣り合った量を 1 とする */
+export type Point = { readonly tick: number } & Readonly<Record<(typeof SHARED)[number], number>> & Partial<Readonly<Record<Quantity, number>>>;
+/** その点の値。その原子炉に無い値を読まないこと */
 export const valueAt = (point: Point, key: Quantity): number => point[key] as number;
 
-/** 直線で結んだときに許すずれ。出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001 */
-export const TOLERANCE: Readonly<Record<Quantity, number>> = { power: 0.0005, neutron: 0.0005, electric: 0.0005, reactivity: 0.000001, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 0.000001 };
+/** 直線で結んだときに許すずれ。出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001、泡の割合 0.02 ポイント、流量 0.05% */
+export const TOLERANCE: Readonly<Record<Quantity, number>> = { power: 0.0005, neutron: 0.0005, electric: 0.0005, reactivity: 0.000001, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 0.000001, void: 0.0002, flow: 0.0005 };
 
 /** 記録 1 件の線 */
 export interface Line {
@@ -31,10 +36,14 @@ interface Sample {
   readonly reach: number;
 }
 function sampleOf(plant: Plant, state: State): Sample {
-  const { power, neutron, electric, reactivity: rho, rodsOut, slow, fuel, water, pressure } = inspect(plant, state);
+  const readings = inspect(plant, state);
+  const { power, neutron, electric, reactivity: rho, fuel, pressure } = readings;
   const { rated } = plant;
-  const point: Point = { tick: state.tick, power: power / rated.power, neutron, electric: electric / rated.electric, reactivity: rho.total, fuel, water, pressure };
+  const shared = { tick: state.tick, power: power / rated.power, neutron, electric: electric / rated.electric, reactivity: rho.total, fuel, pressure };
   const reach = Math.max(...Object.values(rho).map(Math.abs)); // キセノンとホウ素は、計算しなければ 0
+  if (readings.type === 'bwr') return { point: { ...shared, void: readings.void, flow: readings.flow }, reach };
+  const { water, slow, rodsOut } = readings;
+  const point: Point = { ...shared, water };
   // 「全部抜くと」の棒は、計算する原子炉の図だけにある
   return slow === null ? { point, reach } : { point: { ...point, iodine: slow.iodine, xenon: slow.xenon, rodsOut }, reach: Math.max(reach, Math.abs(rodsOut)) };
 }
@@ -92,7 +101,7 @@ export interface Lines {
 export function createLines(plant: Plant): Lines {
   // 番号でなく、記録に結び付ける。過去位置で操作した後の新しい記録が、捨てた記録の線を使わないように（1A-07）
   const kept = new WeakMap<HistoryRecord, Line>();
-  const keys = plant.slow === null ? QUANTITIES : [...QUANTITIES, ...SLOW_QUANTITIES];
+  const keys = quantitiesOf(plant);
   let thinner = createThinner(keys);
   let reach = 0;
   const drop = (): void => {

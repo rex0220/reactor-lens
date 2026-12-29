@@ -2,7 +2,7 @@
 import { initialState, inspect } from '../../src/engine';
 import type { State } from '../../src/engine/bwr/state';
 import type { BwrPlant } from '../../src/engine/definition/bwr-compile';
-import { BWR_SAMPLES, type BwrSampleId } from '../../src/samples';
+import { type BwrSampleId, SAMPLES } from '../../src/samples';
 import { bwrOf, cornerOf, kindsOf, type Put, runTicks, TWELVE } from '../bwr/helpers';
 import { type Json, put } from '../helpers';
 import { type Report, Tally } from './report';
@@ -66,7 +66,7 @@ export const bwrIndexes = (name: BwrCaseName, part = 0, parts = 1): number[] =>
 export function bwrCaseJson(name: BwrCaseName, index: number | null): Json {
   const { id, voids }: Case = BWR_CASES[name];
   const changes: readonly Put[] = index === null ? [] : cornerOf(index);
-  const json: Json = structuredClone(BWR_SAMPLES[id]);
+  const json: Json = structuredClone(SAMPLES[id]);
   for (const [path, value] of changes) put(path, value)(json);
   if (voids) put('core.void', index === null ? voids[0] : voids[index & VOID ? 2 : 1])(json);
   return json;

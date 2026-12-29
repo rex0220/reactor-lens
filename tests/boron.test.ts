@@ -1,7 +1,8 @@
 // ホウ素の数の欄の、決まっていない値（UI-16、設計書 6.8 の表）。欄そのものは、tests/ui/boron.test.tsx で試す
 import { describe, expect, it } from 'vitest';
 import { plantOf } from '../src/share/experiment';
-import { createPlayer, KEY_SECONDS, LONG_SECONDS, type Player } from '../src/ui/model/player';
+import { createPlayer, KEY_SECONDS, LONG_SECONDS } from '../src/ui/model/player';
+import type { Player } from './pwr';
 
 const FAST = (): boolean => true;
 const SLOW = (): boolean => false;

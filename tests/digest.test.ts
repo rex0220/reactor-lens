@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { type Glance, initialState, inspect, type Readings } from '../src/engine/pwr-only';
-import { type Digest, joinDigests } from '../src/explain';
+import { joinDigests } from '../src/explain';
 import { type Band, createDigester, isCalm, written } from '../src/explain/digest';
 import { courseOf, type Part, type Reason } from '../src/explain/leg';
 import { SAMPLES } from '../src/samples';
 import { fixed } from '../src/text/format';
 import { plantOf, randomNumbers } from './helpers';
+import type { Digest } from './pwr';
 
 // 区間の要約と、熱出力の動きの分け方（UI-05・GEN-04。設計書 5.9、AD-28、付録 B.6）。値の並びをじかに渡して、数え上げた答えと比べる。
 

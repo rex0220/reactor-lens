@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Controls, initialState, parsePlant } from '../src/engine/pwr-only';
-import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
+import { type PwrSampleId as SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { changesFrom, differing, plantOf, type Settings, settingsOf, STANDARD, standardControls } from '../src/share/experiment';
 import { isDeepFrozen } from './helpers';
 
@@ -8,25 +8,25 @@ import { isDeepFrozen } from './helpers';
 
 describe('組み替え（UI-10）', () => {
   it('標準の値は、定格運転の始めの値', () => {
-    expect(STANDARD).toEqual({ doppler: -2.5, moderator: -20, decay: true, auto: true });
+    expect(STANDARD.pwr).toEqual({ doppler: -2.5, moderator: -20, decay: true, auto: true });
     expect(standardControls(plantOf('steady-1'))).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true, boron: null });
     // ホウ素の目標は、その実験の始めの濃度（6.8）
-    expect(SAMPLE_IDS.map((id) => standardControls(plantOf(id)).boron)).toEqual([null, null, null, null, 10, 800, 800]);
+    expect(SAMPLE_IDS.pwr.map((id) => standardControls(plantOf(id)).boron)).toEqual([null, null, null, null, 10, 800, 800]);
   });
 
-  it.each(SAMPLE_IDS)('%s: 値を渡さなければ、実験の定義のまま', (id) => {
+  it.each(SAMPLE_IDS.pwr)('%s: 値を渡さなければ、実験の定義のまま', (id) => {
     expect(parsePlant(SAMPLES[id])).toEqual({ ok: true, plant: plantOf(id) });
-    expect(settingsOf(plantOf(id).definition)).toEqual(STANDARD);
+    expect(settingsOf(plantOf(id))).toEqual(STANDARD.pwr);
   });
 
-  it.each(SAMPLE_IDS)('%s: 組み替えた値だけが変わり、予定の操作もほかの値も同じ', (id) => {
+  it.each(SAMPLE_IDS.pwr)('%s: 組み替えた値だけが変わり、予定の操作もほかの値も同じ', (id) => {
     const settings: Settings = { doppler: -1.25, moderator: 0, decay: false, auto: false };
     const plant = plantOf(id, settings);
     // 形式・炉型・版は、検査した後の定義には残らない
     const { core, start, format: _f, type: _t, version: _v, ...others } = SAMPLES[id];
     expect(plant.definition).toEqual({ ...others, core: { ...core, doppler: -1.25, moderator: 0, decayHeat: false }, start: { ...start, autoScram: false } });
-    expect(settingsOf(plant.definition)).toEqual(settings);
-    expect(isDeepFrozen(settingsOf(plant.definition))).toBe(true);
+    expect(settingsOf(plant)).toEqual(settings);
+    expect(isDeepFrozen(settingsOf(plant))).toBe(true);
     expect(plant.schedule).toEqual(plantOf(id).schedule);
     // 制御棒・負荷・ポンプは、始めの値。引き継ぐのは、自動スクラムだけ（P18）
     expect(initialState(plant).controls).toEqual({ ...standardControls(plant), autoScram: false });
@@ -35,13 +35,13 @@ describe('組み替え（UI-10）', () => {
   });
 
   it('範囲の外の値では、組み立てない（DEF-07）', () => {
-    for (const wrong of [{ doppler: 0.1 }, { doppler: -5.1 }, { moderator: 1 }, { moderator: -40.5 }, { doppler: Number.NaN }]) expect(() => plantOf('steady-1', { ...STANDARD, ...wrong })).toThrow('検査を通りません');
+    for (const wrong of [{ doppler: 0.1 }, { doppler: -5.1 }, { moderator: 1 }, { moderator: -40.5 }, { doppler: Number.NaN }]) expect(() => plantOf('steady-1', { ...STANDARD.pwr, ...wrong })).toThrow('検査を通りません');
   });
 });
 
 describe('標準と違う値（UI-10）', () => {
   const list = (settings: Partial<Settings>, controls: Partial<Controls> = {}, id: SampleId = 'steady-1'): string[] => {
-    const plant = plantOf(id, { ...STANDARD, ...settings });
+    const plant = plantOf(id, { ...STANDARD.pwr, ...settings });
     return changesFrom(plant, { ...standardControls(plant), ...controls }).map(({ kind, key }) => `${kind} ${key}`);
   };
   it('組み替えた値、いまの操作の値の順に、違うものだけを挙げる', () => {
@@ -62,8 +62,8 @@ describe('標準と違う値（UI-10）', () => {
     expect(list({ auto: true }, { autoScram: false })).toEqual(['control autoScram']);
   });
   it('2 つの組み替えの、違うもの', () => {
-    expect(differing(STANDARD, STANDARD)).toEqual([]);
-    expect(differing({ doppler: 0, moderator: -1, decay: false, auto: false }, STANDARD)).toEqual(['doppler', 'moderator', 'decay', 'auto']);
-    expect(differing(STANDARD, { ...STANDARD, auto: false })).toEqual(['auto']);
+    expect(differing(STANDARD.pwr, STANDARD.pwr)).toEqual([]);
+    expect(differing({ doppler: 0, moderator: -1, decay: false, auto: false }, STANDARD.pwr)).toEqual(['doppler', 'moderator', 'decay', 'auto']);
+    expect(differing(STANDARD.pwr, { ...STANDARD.pwr, auto: false })).toEqual(['auto']);
   });
 });

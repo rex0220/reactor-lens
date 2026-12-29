@@ -11,6 +11,6 @@ export const isLanguage = (value: unknown): value is Language => typeof value ==
 /** ブラウザーの言語から、初めの言語を決める。日本語なら日本語、ほかは英語。 */
 export const languageFor = (preferred: string): Language => (/^ja\b/i.test(preferred) ? 'ja' : 'en');
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
-export { type Around, changeText, eventText, stopText } from './events';
-export { COEFFICIENT_UNIT, differenceText, longestOf, rangeOf, readBoron, readNumber, settingText, writeBoron, writeNumber } from './settings';
+export { type Around, changeText, controlName, endText, eventText, stopText } from './events';
+export { COEFFICIENT_UNITS, differenceText, longestOf, rangeOf, readBoron, readNumber, settingText, writeBoron, writeNumber } from './settings';
 export { tellStory, type ToldStory } from './story';

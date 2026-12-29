@@ -91,7 +91,7 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
       expect(new Set(lines.map(({ cause }) => cause))).toEqual(new Set(['initial', 'section', 'control']));
       // 初めの見え方は、URL に書かない
       const looks = isFirst ? ['wave=heat', ...SPANS.slice(1, 4).map((span) => `span=${span}`)] : ['wave=heat', 'wave=slow', ...SPANS.slice(1).map((span) => `span=${span}`)];
-      for (const part of [...(isFirst ? FAST_SAMPLE_IDS : SAMPLE_IDS).map((id) => `e=${id}&`), ...looks, 'doppler:', 'moderator:', 'decay:0', 'auto:0']) expect([part, lines.some(({ text }) => text.includes(part))]).toEqual([part, true]);
+      for (const part of [...(isFirst ? FAST_SAMPLE_IDS : SAMPLE_IDS.pwr).map((id) => `e=${id}&`), ...looks, 'doppler:', 'moderator:', 'decay:0', 'auto:0']) expect([part, lines.some(({ text }) => text.includes(part))]).toEqual([part, true]);
       // 足した 3 つの実験の、予定の操作の直前（10 秒）。v1.0.0 の一覧には無い（2F-02）
       if (!isFirst) for (const id of SLOW_SAMPLE_IDS) expect([id, lines.some(({ text }) => text.startsWith(`v=1&e=${id}&`) && text.includes('&now=2000,'))]).toEqual([id, true]);
     }

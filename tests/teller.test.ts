@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { isMajor, type Plant } from '../src/engine/pwr-only';
-import type { Story } from '../src/explain';
-import { type SampleId, SAMPLES } from '../src/samples';
-import { createPlayer, type Player, type Speed } from '../src/ui/model/player';
+import { type PwrSampleId as SampleId, SAMPLES } from '../src/samples';
+import { createPlayer, type Speed } from '../src/ui/model/player';
 import { createTeller, type Teller } from '../src/ui/model/teller';
 import { type Json, plantOf, put } from './helpers';
 import { counts, judge, type Lead, readable } from './judge';
 import { leadTo, settle } from './story-tools';
+import type { Player, Story } from './pwr';
 
 // 解説を、いつ書き換えるか（UI-05。設計書 5.9 の「いつ書き換えるか」）。何を書くかは explain.test.ts で調べる。
 
@@ -28,7 +28,7 @@ function stage(id: SampleId, change: (json: Json) => void = () => undefined, lim
   change(json);
   const plant: Plant = plantOf(json);
   const player: Player = createPlayer(plant, limit === undefined ? {} : { limit });
-  const teller: Teller = createTeller(player);
+  const teller: Teller<'pwr'> = createTeller(player);
   /** 画面と同じ順に進める。書き換えるたびに `written` に足す */
   const written: Written[] = [];
   let time = 0;

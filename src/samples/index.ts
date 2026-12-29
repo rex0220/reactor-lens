@@ -10,11 +10,8 @@ import steady1 from './steady-1.json';
 import xenonDay1 from './xenon-day-1.json';
 import xenonPit1 from './xenon-pit-1.json';
 
-/**
- * 実験（設計書 3.8・6.7）。後の 3 つは、キセノンとホウ素を計算する。
- * 共有 URL に ID が入るので、公開した後は、ファイルの中身を変えない。直すときは `rod-out-2` のように足す（SHR-01）。
- */
-export const SAMPLES = Object.freeze({
+/** 加圧水型の実験（設計書 3.8・6.7）。後の 3 つは、キセノンとホウ素を計算する */
+const PWR = {
   'steady-1': steady1,
   'rod-out-1': rodOut1,
   'load-drop-1': loadDrop1,
@@ -22,17 +19,24 @@ export const SAMPLES = Object.freeze({
   'xenon-pit-1': xenonPit1,
   'xenon-day-1': xenonDay1,
   'boron-dilute-1': boronDilute1,
-});
-export type SampleId = keyof typeof SAMPLES;
-export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
-export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
-
-/** 沸騰水型の 4 つの実験（設計書 7.7）。画面と共有 URL が沸騰水型を扱うまで（7.13 の 3）、選べる実験の一覧とは分けておく */
-export const BWR_SAMPLES = Object.freeze({
+};
+/** 沸騰水型の実験（設計書 7.7） */
+const BWR = {
   'bwr-steady-1': bwrSteady1,
   'bwr-flow-1': bwrFlow1,
   'bwr-valve-1': bwrValve1,
   'bwr-void-1': bwrVoid1,
-});
-export type BwrSampleId = keyof typeof BWR_SAMPLES;
-export const BWR_SAMPLE_IDS = Object.freeze(Object.keys(BWR_SAMPLES) as BwrSampleId[]);
+};
+/** 実験。共有 URL に ID が入るので、公開した後は、ファイルの中身を変えない。直すときは `rod-out-2` のように足す（SHR-01） */
+export const SAMPLES = Object.freeze({ ...PWR, ...BWR });
+export type PwrSampleId = keyof typeof PWR;
+export type BwrSampleId = keyof typeof BWR;
+export type SampleId = PwrSampleId | BwrSampleId;
+/** 実験の炉型 */
+export type TypeOf<S extends SampleId> = S extends BwrSampleId ? 'bwr' : 'pwr';
+
+const idsOf = <S extends string>(samples: Readonly<Record<S, unknown>>): readonly S[] => Object.freeze(Object.keys(samples) as S[]);
+/** 炉型ごとの実験の ID。選ぶ欄は、この順に並べる（UI-17） */
+export const SAMPLE_IDS = Object.freeze({ pwr: idsOf(PWR), bwr: idsOf(BWR) });
+export const typeOf = <S extends SampleId>(sample: S): TypeOf<S> => (Object.hasOwn(BWR, sample) ? 'bwr' : 'pwr') as TypeOf<S>;
+export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);

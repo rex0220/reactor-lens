@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { ReactorType } from '../../engine';
 import type { Happening } from '../../explain';
 import type { Span, Wave } from '../../share/look';
 import type { Text } from '../../text';
@@ -16,9 +17,9 @@ const percent = (share: number): number => share * 100;
 const celsius = (kelvins: number): number => kelvins - 273.15;
 const pcm = (rho: number): number => rho * 1e5;
 const same = (value: number): number => value;
-const CONVERT: Readonly<Record<Quantity, (value: number) => number>> = { power: percent, neutron: percent, electric: percent, reactivity: pcm, fuel: celsius, water: celsius, pressure: (pascals) => pascals / 1e6, iodine: same, xenon: same, rodsOut: pcm };
-/** 線の色（theme.css）。燃料の温度はドップラーと、水の温度は減速材と、ヨウ素の量は、それを生む核分裂の出力と、同じ色 */
-export const LINE_COLORS: Readonly<Record<Quantity, string>> = { power: 'thermal', neutron: 'fission', electric: 'electric', reactivity: 'ink', fuel: 'doppler', water: 'moderator', pressure: 'accent', iodine: 'fission', xenon: 'xenon', rodsOut: 'ink' };
+const CONVERT: Readonly<Record<Quantity, (value: number) => number>> = { power: percent, neutron: percent, electric: percent, reactivity: pcm, fuel: celsius, water: celsius, pressure: (pascals) => pascals / 1e6, iodine: same, xenon: same, rodsOut: pcm, void: percent, flow: percent };
+/** 線の色（theme.css）。燃料の温度はドップラーと、水の温度と泡の割合は減速材と、ヨウ素の量は、それを生む核分裂の出力と、同じ色。流量は、波形で使っていない、ホウ素の色を借りる（付録 C.23） */
+export const LINE_COLORS: Readonly<Record<Quantity, string>> = { power: 'thermal', neutron: 'fission', electric: 'electric', reactivity: 'ink', fuel: 'doppler', water: 'moderator', pressure: 'accent', iodine: 'fission', xenon: 'xenon', rodsOut: 'ink', void: 'moderator', flow: 'boron' };
 
 /** 同じ単位の値を入れる、横に長い 1 段 */
 interface Lane {
@@ -48,8 +49,22 @@ const LANES: Readonly<Record<Wave, readonly Lane[]>> = {
     { quantities: ['rodsOut'], unit: 'pcm', least: 200, isPositive: false, share: 1 },
   ],
 };
+/** 沸騰水型の「温度・圧力・泡」（7.8） */
+const BWR_HEAT: readonly Lane[] = [
+  { quantities: ['fuel'], unit: '℃', least: 20, isPositive: true, share: 1 },
+  { quantities: ['pressure'], unit: 'MPa', least: 0.2, isPositive: true, share: 1 },
+  { quantities: ['void'], unit: '%', least: 2, isPositive: true, share: 1 },
+  { quantities: ['flow'], unit: '%', least: 10, isPositive: true, share: 1 },
+];
+const lanesOf = (type: ReactorType, wave: Wave): readonly Lane[] => (type === 'bwr' && wave === 'heat' ? BWR_HEAT : LANES[wave]);
+const LINES: Readonly<Record<Wave, readonly Quantity[]>> = { power: ['power', 'neutron', 'electric', 'reactivity'], heat: ['fuel', 'water', 'pressure'], slow: ['iodine', 'xenon', 'rodsOut'] };
 /** その組で描く線。凡例は、この順に書く */
-export const LINES: Readonly<Record<Wave, readonly Quantity[]>> = { power: ['power', 'neutron', 'electric', 'reactivity'], heat: ['fuel', 'water', 'pressure'], slow: ['iodine', 'xenon', 'rodsOut'] };
+export const linesOf = (type: ReactorType, wave: Wave): readonly Quantity[] => (type === 'bwr' && wave === 'heat' ? ['fuel', 'pressure', 'void', 'flow'] : LINES[wave]);
+/** 組と線の名前 */
+export function namesOf(type: ReactorType, { wave: { names, quantities }, bwr: { wave: own } }: Text): { readonly waves: Readonly<Record<Wave, string>>; readonly quantities: Readonly<Record<Quantity, string>> } {
+  const isBwr = type === 'bwr';
+  return { waves: isBwr ? { ...names, heat: own.heat } : names, quantities: { ...quantities, void: own.void, flow: own.flow, pressure: isBwr ? own.pressure : quantities.pressure } };
+}
 
 type Mark = keyof Text['wave']['marks'];
 /** 印を付けるできごと。制御棒とホウ素が着いたことには付けない。`rods-out` は、向きで名前を分ける（6.8） */
@@ -77,7 +92,7 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const { player } = handle;
   const { state, position } = useShown(handle);
   const { oldest, notes } = player;
-  const { ticksPerSecond, slow } = player.plant;
+  const { type, ticksPerSecond, slow } = player.plant;
   const ticks = span * ticksPerSecond;
   // いま見せている区間のほかは、記録が替わるまで変わらない
   const past = useMemo(() => pastOf(player, position, ticks), [player, position, ticks, oldest]);
@@ -87,12 +102,13 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const t = text.wave;
   const { width, height } = size;
   const font = fontFor(size, 12);
-  const lanes = LANES[wave];
-  const names = lanes.map(({ quantities, unit }) => unit === null ? t.balanced : t.lane(quantities.length > 1 ? t.rated : t.quantities[quantities[0] as Quantity], unit));
+  const lanes = lanesOf(type, wave);
+  const own = namesOf(type, text);
+  const names = lanes.map(({ quantities, unit }) => unit === null ? t.balanced : t.lane(quantities.length > 1 ? t.rated : own.quantities[quantities[0] as Quantity], unit));
   // 縦の目盛りの字の欄。計算する実験では、反応度が −5,000 pcm を下回り、「−10,000」と書く
   const [margin, end] = [slow === null ? font * 4.1 : widthOf('−10,000', font) + 7, width - 12];
-  // 目盛りの字が入る高さか、段の名前が入る幅が無ければ、小さい図と同じにする。線の名前は、図の下で分かる
-  const isPlain = isSmall || height < font * (3 + 4 * lanes.length) || names.some((name) => widthOf(name, font) > end - margin);
+  // 目盛りの字が入る高さか、段の名前が入る幅が無ければ、小さい図と同じにする。線の名前は、図の下で分かる。4 段では、1 段を少し低くする（付録 C.23）
+  const isPlain = isSmall || height < font * (3 + (lanes.length > 3 ? 3.5 : 4) * lanes.length) || names.some((name) => widthOf(name, font) > end - margin);
   const [left, right, top, below, gap] = isPlain ? [4, width - 4, 2, 2, 5] : [margin, end, font * 1.25, font * 2, font * 1.45];
   const bottom = height - below;
   const x = (tick: number): number => left + ((right - left) * (tick - from)) / (to - from);
@@ -147,7 +163,7 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   /** 臨界に届かなくなった時刻と、届くようになった時刻は、読み上げにも入れる */
   const spoken = found.flatMap(({ tick, name }) => (name === 'short' || name === 'enough' ? [`${t.marks[name]} ${clock(seconds(tick), text.time)}`] : []));
   return (
-    <Chart size={size} font={font} label={[t.heading(t.names[wave], t.spans[span]), ...spoken].join(t.joint)}>
+    <Chart size={size} font={font} label={[t.heading(own.waves[wave], t.spans[span]), ...spoken].join(t.joint)}>
       {times.map((time) => {
         const at = x(time * ticksPerSecond);
         return (

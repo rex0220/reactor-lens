@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { type ControlChange, initialState, inspect, type PlantEvent, type RangeEnd, type Readings, type ScramReason, type State, type XenonRates } from '../src/engine/pwr-only';
-import type { Destination, Drive, Happened, Headline, Leg, Mover, Pending, Reason, Story, Topic, XenonPart } from '../src/explain';
+import type { Destination, Drive, Leg, Mover, Pending, Reason, Topic, XenonPart } from '../src/explain';
 import { SAMPLES } from '../src/samples';
 import { tellStory, type Text, TEXTS } from '../src/text';
 import { plantOf } from './helpers';
 import { readable } from './judge';
+import type { Happened, Headline, Story } from './pwr';
 
 // 解説の文（UI-05・GEN-04・UI-07。設計書 5.9）。話題をじかに渡して、2 つの言語の文を比べる。
 // 何を書くか（話題の選び方）は explain.test.ts で調べる。

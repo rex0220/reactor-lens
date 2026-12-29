@@ -1,13 +1,14 @@
 // 解説のテストで使う道具（UI-05・UI-15）
 import { type Change, type HistoryRecord, inspect, type Plant, type SectionLength, type State, stateAt } from '../src/engine/pwr-only';
-import { type Digest, explain, joinDigests, type Story, type Topic } from '../src/explain';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { explain, joinDigests, type Topic } from '../src/explain';
+import { createPlayer } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';
 import { SAMPLES } from '../src/samples';
 import { plantOf, type SlowSampleId } from './helpers';
 import { quickly } from './jump';
 import { type Counts, counts, isOperation, judge, latest, type Lead, readable, trace, type Traced } from './judge';
 import { waterWatch } from './judge-slow';
+import type { Digest, Player, Story } from './pwr';
 
 const FAST = (): boolean => true;
 export function settle(player: Player): void {

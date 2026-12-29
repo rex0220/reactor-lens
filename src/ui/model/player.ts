@@ -1,4 +1,4 @@
-import { type Change, type Computation, createSession, type Done, type HistoryRecord, isMajor, type Opening, type Plant, type PlantEvent, type SectionLength, type SessionOptions, type State, type Stop, withControls } from '../../engine/pwr-only';
+import { type ChangeOf, type Computation, type Controls, type ControlsOf, createSession, type Done, type EventOf, type HistoryRecord, isMajor, type Opening, type PlantOf, type ReactorType, type SectionLength, type Session, type SessionOptions, type StateOf, type Stop, withControls } from '../../engine';
 import type { Digest } from '../../explain';
 import { FIRST_LENGTH } from '../../share/look';
 import { type Before, createMemory } from './before';
@@ -6,7 +6,7 @@ import { createDigests } from './digests';
 import { createNotes, type Landmark, type Note } from './landmarks';
 import { createLines, type Line, type Point, pointOf } from './line';
 
-// 再生（docs/architecture.md 5.5、AD-24）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
+// 再生（docs/architecture.md 5.5・7.8、AD-24）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
 //
 // 操作すると、記録（`session.current`）が先に進み、図（`shown`）は後から追いつく。
 
@@ -34,8 +34,8 @@ const CHUNK_SECONDS = 1;
 /** still は止まっている。run は `Run`。follow は、`Step` の記録に図が追いつく途中。work は、`Step` か「次のできごとまで」の計算の途中 */
 export type Motion = 'still' | 'run' | 'follow' | 'work';
 
-/** つまみで変えられる値 */
-export type KnobKey = 'rod' | 'load' | 'pumpSpeed';
+/** つまみで変えられる値。流量と弁は、沸騰水型だけ。負荷とポンプの回転は、加圧水型だけ */
+export type KnobKey = 'rod' | 'load' | 'pumpSpeed' | 'flow' | 'valve';
 /** つまみか、ホウ素の数の欄の、まだ記録にしていない値。ホウ素は目標の濃度（ppm） */
 export interface Draft {
   readonly key: KnobKey | 'boron';
@@ -44,31 +44,35 @@ export interface Draft {
 
 /** 操作の欄に出す、入り切りと、履歴の位置 */
 export interface Planned {
-  readonly pump: boolean;
+  /** ポンプ。加圧水型だけ */
+  readonly pump?: boolean;
+  /** 圧力の調整。沸騰水型だけ */
+  readonly regulator?: boolean;
   readonly autoScram: boolean;
   readonly position: number;
 }
 
 /** 図と計測に出す瞬間 */
-export interface Shown {
-  readonly state: State;
+export interface Shown<T extends ReactorType = ReactorType> {
+  readonly state: StateOf<T>;
   /** 見せている記録の番号。途中を見せているなら、その区間の終わりの記録 */
   readonly position: number;
 }
 
-export interface Player {
-  readonly plant: Plant;
+/** `T` は炉型。省けば、どちらの炉型でもよい */
+export interface Player<T extends ReactorType = ReactorType> {
+  readonly plant: PlantOf<T>;
   /** 操作と共有 URL の相手になる、いまの記録 */
-  readonly record: HistoryRecord;
+  readonly record: HistoryRecord<T>;
   /** 解説と「前と後」の相手。長い計算の途中は、計算を始めた記録。ほかは、いまの記録 */
-  readonly subject: HistoryRecord;
+  readonly subject: HistoryRecord<T>;
   readonly oldest: number;
   readonly latest: number;
   /** 残っている記録を読む。位置は動かさない。範囲の外なら例外 */
-  recordAt(position: number): HistoryRecord;
+  recordAt(position: number): HistoryRecord<T>;
   readonly motion: Motion;
   /** 変わったときだけ、別の値になる */
-  readonly shown: Shown;
+  readonly shown: Shown<T>;
   /** 図が、時間を追って動いているか。流れの印は、この間だけ動かす（5.7） */
   readonly isMoving: boolean;
   readonly speed: Speed;
@@ -79,7 +83,7 @@ export interface Player {
   /** 長くかかっている計算の、いま計算している時刻（刻み）。短ければ null */
   readonly working: { readonly tick: number } | null;
   /** 「次のできごとまで」が止まったわけか、進めなかったわけ。次の操作で消える */
-  readonly stop: Stop | null;
+  readonly stop: Stop<T> | null;
   /** まだ記録にしていない、つまみの値。計算の間に動かしたものなら、終わってから待ち始める */
   readonly draft: Draft | null;
   /** 操作の欄に出す、入り切りと、履歴の位置。計算の間に選んだものは、まだ行っていなくても、選んだとおりに出す（5.5、1S-03） */
@@ -87,17 +91,17 @@ export interface Player {
   /** 時間を進める必要があるか */
   readonly isBusy: boolean;
   /** 残っている記録の、できごとと手の操作（5.10）。古い順。変わらない間は、同じ値 */
-  readonly notes: readonly Note[];
+  readonly notes: readonly Note<T>[];
   /** 波形に描く、記録 1 件の線（5.8） */
-  lineOf(record: HistoryRecord): Line;
+  lineOf(record: HistoryRecord<T>): Line;
   /** 波形に描く、その状態の値 */
-  pointOf(state: State): Point;
+  pointOf(state: StateOf<T>): Point;
   /** 区間の記録の要約（5.9）。ほかの記録では null */
-  digestOf(record: HistoryRecord): Digest | null;
+  digestOf(record: HistoryRecord<T>): Digest<T> | null;
   /** 「直前へ」で移る記録の番号。無ければ null（UI-09） */
   before(kind: Landmark): number | null;
   /** 「操作の前」とする記録（5.11）。無ければ null */
-  readonly baseline: Before | null;
+  readonly baseline: Before<T> | null;
   /** 初めの手の操作の記録の番号。その記録が捨てられた後も覚えている。操作していなければ null */
   readonly firstControl: number | null;
   /** 共有 URL で途中から開いたなら、履歴の始まりの時刻（刻み）。それより前のことは分からない。始まりから動かしていれば null（5.12） */
@@ -117,7 +121,12 @@ export interface Player {
   /** 「直前へ」。無ければ、何もしない（UI-09） */
   seekBefore(kind: Landmark): void;
   /** 操作の値を変えて、記録にする。`Run` は続ける */
-  control(change: Change): void;
+  control(change: ChangeOf<T>): void;
+  /**
+   * 圧力の調整を入り切りする（沸騰水型。STP-15）。切ると、切った瞬間の開きが、弁の目標になる。
+   * `Run` の間は、始めた 1 件を終えてから切るので、そのときの開きを使う。もう切れていれば、何もしない。加圧水型でも、何もしない。
+   */
+  regulate(isOn: boolean): void;
   /** つまみを動かす。`isHeld` は、つかんでいる間と、数の欄に打っている間。キーで動かしたときと、欄を離れたときは、少し待って記録にする */
   adjust(key: Draft['key'], value: number, isHeld: boolean): void;
   /** つまみを離した。数の欄なら、Enter を押した */
@@ -145,9 +154,12 @@ export interface Player {
   advance(seconds: number, hasTime: () => boolean): void;
 }
 
+/** 沸騰水型の再生か */
+export const isBwr = (player: Player): player is Player<'bwr'> => player.plant.type === 'bwr';
+
 /** 履歴の件数の上限と、途中の状態。途中の値は、再生が自分で見る */
-export interface PlayerOptions extends Pick<SessionOptions, 'limit'> {
-  readonly opening?: Omit<Opening, 'watcher'>;
+export interface PlayerOptions<T extends ReactorType = ReactorType> extends Pick<SessionOptions, 'limit'> {
+  readonly opening?: Omit<Opening<T>, 'watcher'>;
 }
 
 /** 計算の間に押されたこと */
@@ -160,33 +172,39 @@ interface Waiting {
 }
 
 /** 図に見せる 1 区間。`states` は、計算の途中で受け取った状態で、時刻の順 */
-interface Leg {
-  readonly states: readonly State[];
+interface Leg<T extends ReactorType> {
+  readonly states: readonly StateOf<T>[];
   readonly from: number;
   readonly to: number;
   /** 見せる長さ（秒） */
   readonly seconds: number;
 }
 /** 見せ始めてから `spent` 秒の状態。間の値は補わず、その時刻までに受け取った、いちばん新しいものを返す（5.5） */
-function stateIn({ states, from, to, seconds }: Leg, spent: number): State {
+function stateIn<T extends ReactorType>({ states, from, to, seconds }: Leg<T>, spent: number): StateOf<T> {
   const tick = from + (to - from) * Math.min(spent / seconds, 1);
   const next = states.findIndex((state) => state.tick > tick);
-  return states[Math.max((next === -1 ? states.length : next) - 1, 0)] as State;
+  return states[Math.max((next === -1 ? states.length : next) - 1, 0)] as StateOf<T>;
 }
 
 /** 計算の途中。`finish` は、終わったときに 1 回だけ呼ぶ */
-interface Task {
-  readonly computation: Computation<Done | Stop>;
+interface Task<T extends ReactorType> {
+  readonly computation: Computation<Done<T> | Stop<T>>;
   /** 途中の状態 */
-  readonly states: State[];
+  readonly states: StateOf<T>[];
   readonly finish: () => void;
 }
 
-export function createPlayer(plant: Plant, { opening, ...options }: PlayerOptions = {}): Player {
+/** 入り切りの、いまの値 */
+const switchesOf = (type: ReactorType, controls: Controls): Omit<Planned, 'position'> => {
+  const { autoScram, pump, valve } = controls as Partial<ControlsOf<'pwr'> & ControlsOf<'bwr'>>;
+  return type === 'bwr' ? { regulator: valve === null, autoScram: autoScram as boolean } : { pump: pump as boolean, autoScram: autoScram as boolean };
+};
+
+export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening, ...options }: PlayerOptions<T> = {}): Player<T> {
   const lines = createLines(plant);
-  const digests = createDigests(plant, () => session.current);
+  const digests = createDigests<T>(plant, () => session.current);
   /** 計算の途中で受け取ったものから、波形の線と、区間の要約を作る */
-  const watch = (state: State): void => {
+  const watch = (state: StateOf<T>): void => {
     lines.add(state);
     digests.mark(state);
   };
@@ -196,10 +214,10 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     digests.attach(session.current, session.oldest);
   };
   if (opening?.before) digests.open(opening.before);
-  const session = createSession(plant, opening ? { ...options, opening: { ...opening, watcher: { onTick: digests.tick, onState: watch } } } : options);
+  const session: Session<T> = createSession<T>(plant, opening ? { ...options, opening: { ...opening, watcher: { onTick: digests.tick, onState: watch } } } : options);
   attach(); // 直前の記録とつながっていれば、計算し直した区間のもの。つながらなければ、いまの記録がいちばん古いので、捨てられる
-  const notes = createNotes(session);
-  const memory = createMemory(session);
+  const notes = createNotes<T>(session);
+  const memory = createMemory<T>(session);
   const first = session.record(session.oldest);
   let openedAt = opening === undefined || first.cause.kind === 'initial' ? null : first.state.tick;
   const chunk = CHUNK_SECONDS * plant.ticksPerSecond;
@@ -208,13 +226,13 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
   let length = FIRST_LENGTH;
   let stopsAtEvents = true;
   let isAnimated = true;
-  let stop: Stop | null = null;
+  let stop: Stop<T> | null = null;
   /** 図に見せている区間。`spent` 秒見せた */
-  let leg: Leg | null = null;
+  let leg: Leg<T> | null = null;
   let spent = 0;
   /** 過ぎたのに、短すぎてまだ見せていない秒数。捨てると、描画の間隔で記録が変わる */
   let carry = 0;
-  let task: Task | null = null;
+  let task: Task<T> | null = null;
   /** `Step` か「次のできごとまで」の計算を始めた記録と、計算している秒数。計算していなければ 0 */
   let base = session.current;
   let worked = 0;
@@ -223,10 +241,10 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
   /** 計算の間に押されたこと。押された順 */
   let waiting: Waiting[] = [];
   /** 終わったばかりの区間か、たどった記録のできごと */
-  let happened: readonly PlantEvent[] = [];
+  let happened: readonly EventOf<T>[] = [];
   /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
   let draft: (Draft & { readonly wait: number | null }) | null = null;
-  let shown: Shown = { state: session.current.state, position: session.current.position };
+  let shown: Shown<T> = { state: session.current.state, position: session.current.position };
 
   /** 図に見せる瞬間を求め直す */
   const look = (): void => {
@@ -249,9 +267,10 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     [spent, carry] = [0, 0];
     look();
   };
-  /** 記録が動いた後に呼ぶ。スクラムしていたら、決まっていない制御棒の値を取り消す（5.5） */
-  const forgetRod = (): void => {
-    if (draft?.key === 'rod' && session.current.state.scram !== null) draft = null;
+  /** いま動かせないつまみか。スクラムの後の制御棒と、圧力の調整が動かしている弁。スクラムすると、調整に戻る（7.8） */
+  const isFixed = (key: Draft['key']): boolean => {
+    const { scram, controls } = session.current.state;
+    return key === 'rod' ? scram !== null : key === 'valve' && (controls as Partial<ControlsOf<'bwr'>>).valve === null;
   };
   /** 見せ終えた記録で、`Run` を止めるか。範囲の端では、いつも止まる */
   const isStop = (): boolean => happened.some((event) => event.kind === 'range-end' || (stopsAtEvents && isMajor(event)));
@@ -278,7 +297,8 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
         task = null;
         if (end.kind === 'done') happened = end.events;
         stop = end.kind === 'done' ? null : end;
-        forgetRod();
+        // 動かせなくなったつまみの、決まっていない値を取り消す（5.5・7.8）
+        if (draft !== null && isFixed(draft.key)) draft = null;
         finish();
         return true;
       }
@@ -287,9 +307,9 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     return true;
   };
   /** 最新位置なら 1 区間を計算し、過去位置なら次の記録へ移る。終わったら、`secondsFor` の長さで見せる */
-  const stepTask = (sectionLength: SectionLength, secondsFor: (elapsed: number, isPast: boolean) => number): Task => {
+  const stepTask = (sectionLength: SectionLength, secondsFor: (elapsed: number, isPast: boolean) => number): Task<T> => {
     const from = session.current;
-    const states: State[] = [];
+    const states: StateOf<T>[] = [];
     const finish = (): void => {
       const { state: to, cause } = session.current;
       const elapsed = (to.tick - from.state.tick) / plant.ticksPerSecond;
@@ -298,7 +318,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
       leg = seconds > 0 ? { states: states.length > 0 ? states : [from.state], from: from.state.tick, to: to.tick, seconds } : null;
       spent = 0;
     };
-    const onState = (state: State): void => {
+    const onState = (state: StateOf<T>): void => {
       states.push(state);
       watch(state);
     };
@@ -345,11 +365,12 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     if (motion === 'run') carry = rest;
   };
 
-  /** 操作の値を記録にする。`Run` は続ける */
-  const apply = (change: Change): void => {
+  /** 操作の値を記録にする。`Run` は続ける。`changeIn` は、そのときの状態から、変える値を返す */
+  const apply = (changeIn: (state: StateOf<T>) => ChangeOf<T>): void => {
     // 先に始めた 1 件を終えてから、値が変わるかを見る。途中で捨てるか、計算する前の値と比べると、計算の速さで記録が変わる（1C-01）
     if (motion === 'run' && task !== null) finishOne(() => true);
-    if (withControls(session.current.state, change).kind !== 'changed') return;
+    const change = changeIn(session.current.state);
+    if (withControls<T>(session.current.state, change).kind !== 'changed') return;
     if (motion !== 'run') settle();
     else if (leg !== null) endLeg();
     stop = null;
@@ -357,7 +378,6 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     memory.forgetLater();
     session.control(change);
     memory.added();
-    forgetRod();
     if (change.scram === true && stopsAtEvents) motion = 'still';
     look();
   };
@@ -366,7 +386,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     if (draft === null) return;
     const { key, value } = draft;
     draft = null;
-    apply({ [key]: value });
+    apply(() => ({ [key]: value }) as ChangeOf<T>);
   };
   /** 記録を動かす操作を始める */
   const begin = (): void => {
@@ -413,7 +433,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
   };
   const isShut = (): boolean => motion === 'work' && worked >= LONG_SECONDS;
   /** 計算を始める。短ければ、ここで終わる */
-  const work = (next: Task): void => {
+  const work = (next: Task<T>): void => {
     base = session.current;
     task = next;
     motion = 'work';
@@ -465,8 +485,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
     },
     get planned() {
       const { position, state } = session.current;
-      const { pump, autoScram } = state.controls;
-      const last = waiting.reduce<Planned>((shown, { planned }) => ({ ...shown, ...planned }), { pump, autoScram, position });
+      const last = waiting.reduce<Planned>((shown, { planned }) => ({ ...shown, ...planned }), { ...switchesOf(plant.type, state.controls), position });
       return { ...last, position: Math.max(last.position, session.oldest) }; // 長い計算の間に、上限で捨てられることがある
     },
     get isBusy() {
@@ -524,13 +543,27 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
         if (position !== null) seek(position);
       }),
     control(change) {
-      const { pump, autoScram } = change;
+      const { pump, autoScram, valve }: Partial<ChangeOf<'pwr'> & ChangeOf<'bwr'>> = change;
       whenFree(
         () => {
           commit();
-          apply(change);
+          apply(() => change);
         },
-        { planned: { ...(pump !== undefined && { pump }), ...(autoScram !== undefined && { autoScram }) } },
+        { planned: { ...(pump !== undefined && { pump }), ...(valve !== undefined && { regulator: valve === null }), ...(autoScram !== undefined && { autoScram }) } },
+      );
+    },
+    regulate(isOn) {
+      if (plant.type !== 'bwr') return;
+      whenFree(
+        () => {
+          commit();
+          apply((now) => {
+            const { controls, valve } = now as unknown as StateOf<'bwr'>;
+            const isFree = controls.valve === null;
+            return (isOn === isFree ? {} : { valve: isOn ? null : valve }) as ChangeOf<T>;
+          });
+        },
+        { planned: { regulator: isOn } },
       );
     },
     adjust(key, value, isHeld) {
@@ -539,7 +572,7 @@ export function createPlayer(plant: Plant, { opening, ...options }: PlayerOption
       const isCut = (): boolean => key === 'boron' && isHeld && wasShut;
       whenFree(
         () => {
-          if (key === 'rod' && session.current.state.scram !== null) return;
+          if (isFixed(key)) return;
           if (draft !== null && draft.key !== key) commit();
           // 待つ間に長い計算になると、つまみが押せなくなり、離したことが届かない
           draft = isCut() ? null : { ...own, wait: isHeld && !wasShut ? null : KEY_SECONDS };

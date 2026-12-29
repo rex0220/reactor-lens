@@ -1,4 +1,4 @@
-import type { PlantEvent, Session } from '../../engine/pwr-only';
+import type { PlantEvent, ReactorType, Session } from '../../engine';
 import { type Happening, happeningsOf } from '../../explain';
 
 // 残っている記録の、できごとと手の操作の控え（docs/architecture.md 5.8・5.10）。履歴の欄、「直前へ」、波形の印で使う。
@@ -8,36 +8,36 @@ import { type Happening, happeningsOf } from '../../explain';
 export const LANDMARKS = ['scram', 'relief-open', 'range-end'] as const satisfies readonly PlantEvent['kind'][];
 export type Landmark = (typeof LANDMARKS)[number];
 
-export interface Note {
+export interface Note<T extends ReactorType = ReactorType> {
   /** その記録の番号 */
   readonly position: number;
-  readonly what: Happening;
+  readonly what: Happening<T>;
 }
 
-export interface Notes {
+export interface Notes<T extends ReactorType = ReactorType> {
   /** 古い順。変わらない間は、同じ値を返す */
-  all(): readonly Note[];
+  all(): readonly Note<T>[];
   /** いまの記録から過去へ探し、いちばん近いできごとの、1 つ前の記録の番号を返す。無ければ null */
   before(kind: Landmark): number | null;
   /** いまの記録より後の控えを捨てる。後の記録が捨てられる前と、履歴を初めに戻した後に呼ぶ */
   forgetLater(): void;
 }
 
-export function createNotes(session: Session): Notes {
-  let notes: readonly Note[] = [];
+export function createNotes<T extends ReactorType>(session: Session<T>): Notes<T> {
+  let notes: readonly Note<T>[] = [];
   /** ここまでの記録を調べた */
   let seen = session.oldest;
 
-  const keep = (isKept: (note: Note) => boolean): void => {
+  const keep = (isKept: (note: Note<T>) => boolean): void => {
     if (!notes.every(isKept)) notes = notes.filter(isKept);
   };
-  const all = (): readonly Note[] => {
+  const all = (): readonly Note<T>[] => {
     const { oldest, latest } = session;
     if (seen === latest) return notes;
-    const added: Note[] = [];
+    const added: Note<T>[] = [];
     // いちばん古い記録は、直前の記録が無いので数えない
     for (let position = Math.max(seen, oldest) + 1; position <= latest; position += 1) {
-      for (const what of happeningsOf(session.record(position))) added.push({ position, what });
+      for (const what of happeningsOf<T>(session.record(position))) added.push({ position, what });
     }
     seen = latest;
     if (added.length > 0) notes = [...notes, ...added];

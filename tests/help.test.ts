@@ -5,18 +5,19 @@ import { BORON_RANGE, createSession, DEFAULT_HISTORY_LIMIT, inspect, type PlantD
 import { compilePlant } from '../src/engine/definition/compile';
 import { moveThermal, thermalRates } from '../src/engine/thermal';
 import { DECAY_GROUPS, DELAYED_GROUPS, PRESSURE_LIMIT, scramShare, TICKS_PER_SECOND, VOLUME_LIMIT } from '../src/engine/constants';
-import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
+import { type PwrSampleId as SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
 import { FIGURES, wavesOf } from '../src/share/look';
 import { LANGUAGES, type Language, TEXTS, tellStory } from '../src/text';
 import * as f from '../src/text/format';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTexts, README_URLS } from '../src/text/help';
-import { createPlayer, type Player, SPEEDS } from '../src/ui/model/player';
+import { createPlayer, SPEEDS } from '../src/ui/model/player';
 import { rangeOf } from '../src/ui/model/plot';
 import { createTeller } from '../src/ui/model/teller';
 import { FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, type SlowSampleId, TWELVE } from './helpers';
 import { quickly } from './jump';
 import { stepResponse } from './point-kinetics';
+import type { Player } from './pwr';
 
 // 使い方の案内の文と決まり（HLP-02・04、GEN-04〜07）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -108,7 +109,7 @@ describe('案内の中身（HLP-02）', () => {
     expect(HELP_TABS).toHaveLength(5);
     for (const language of BOTH) {
       const { rows } = HELP_TEXTS[language].start.experiments;
-      expect(rows.map(([name]) => name)).toEqual(SAMPLE_IDS.map((id) => `[${TEXTS[language].samples[id]}]`));
+      expect(rows.map(([name]) => name)).toEqual(SAMPLE_IDS.pwr.map((id) => `[${TEXTS[language].samples[id]}]`));
       expect(rows.filter(([, , look]) => look === undefined)).toEqual([]);
     }
   });
@@ -463,8 +464,8 @@ const CHECKS: Readonly<Record<string, () => void>> = {
   '実験の見どころ': () => {
     const { rod, load, pump, pit, day, boron } = facts;
     const [all, electric] = [count(core.power), count(secondary.electric)];
-    expect([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]).toEqual(SAMPLE_IDS);
-    expectWords((texts) => texts.start.experiments.heading, [`${SAMPLE_IDS.length} つの実験`], [`the ${SAMPLE_IDS.length} experiments`]);
+    expect([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]).toEqual(SAMPLE_IDS.pwr);
+    expectWords((texts) => texts.start.experiments.heading, [`${SAMPLE_IDS.pwr.length} つの実験`], [`the ${SAMPLE_IDS.pwr.length} experiments`]);
     expect(DEFINITION.schedule).toEqual([]);
     expectWords(look(0), ['反応度は 0 のまま', `出る熱 ${all} MW のうち`, `電気になるのは ${electric} MW`, `残りの ${WASTE} MW`], ['reactivity stays at 0', `the ${all} MW of heat`, `${electric} MW becomes electricity`, `The other ${WASTE} MW`]);
     const [out, drop, stop] = [SAMPLES['rod-out-1'], SAMPLES['load-drop-1'], SAMPLES['pump-stop-1']];
@@ -596,7 +597,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     const change = `${Math.round((1 - low / core.fuelHeatCapacity) * 100)}%`;
     expect(high / core.fuelHeatCapacity).toBeCloseTo(1.2, 12);
     // 結末が変わらないことは、samples.test.ts と、`npm run test:full`（TST-03・TST-07）で確かめている
-    expectWords(noteOf('about', 5), [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `${SAMPLE_IDS.length} つの実験の結末`], [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.length} experiments`]);
+    expectWords(noteOf('about', 5), [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `${SAMPLE_IDS.pwr.length} つの実験の結末`], [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.pwr.length} experiments`]);
   },
 };
 
@@ -671,7 +672,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     for (const language of BOTH) {
       const text = readme(language).replaceAll(/```[\s\S]*?```/g, '').replaceAll(/`src\/[a-z]+\/`/g, '').replaceAll('src/samples/', '');
       const rows = sectionOf(language, 2).split('\n').filter((line) => /^\| (?!実験 |Experiment )/.test(line));
-      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS.map((id) => TEXTS[language].samples[id]));
+      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS.pwr.map((id) => TEXTS[language].samples[id]));
       const names = [...text.matchAll(/`([^`/]+)`/g)].map(([, name]) => name!).filter((name) => name !== '?');
       expect(names.length).toBeGreaterThan(5);
       expect(names.filter((name) => !NAMES[language].has(name))).toEqual([]);
@@ -683,15 +684,15 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
   it('書いた数は、計算と決まりから求めた値と同じで、確かめていない数が無い', () => {
     const { rod, load, pump, pit, day, boron } = facts;
     const [all, electric, limit, records] = [count(core.power), count(secondary.electric), `${count(core.fuelLimit)} ℃`, count(DEFAULT_HISTORY_LIMIT)];
-    expect([FIGURES.length, SAMPLE_IDS.length, SLOW_SAMPLE_IDS.length, FAST_SAMPLE_IDS.length]).toEqual([3, 7, 3, 4]);
+    expect([FIGURES.length, SAMPLE_IDS.pwr.length, SLOW_SAMPLE_IDS.length, FAST_SAMPLE_IDS.length]).toEqual([3, 7, 3, 4]);
     // 表の並びも、終わりの 3 つが、キセノンとホウ素を計算する実験
-    expect(SAMPLE_IDS.slice(-SLOW_SAMPLE_IDS.length)).toEqual(SLOW_SAMPLE_IDS);
+    expect(SAMPLE_IDS.pwr.slice(-SLOW_SAMPLE_IDS.length)).toEqual(SLOW_SAMPLE_IDS);
     for (const id of ['load-drop-1', 'xenon-day-1'] as const) expect(SAMPLES[id].schedule[0]!.set.load).toBe(90);
     expect([SAMPLES['boron-dilute-1'].boron!.start, SAMPLES['boron-dilute-1'].schedule[0]!.set.boron]).toEqual([800, 790]);
     const lengths = (language: Language): readonly string[] => SECTION_LENGTHS.map((length) => TEXTS[language].controls.lengths[length]);
     const words: Readonly<Record<Language, readonly string[]>> = {
       ja: [
-        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `${SAMPLE_IDS.length} つの実験`,
+        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `${SAMPLE_IDS.pwr.length} つの実験`,
         `少し抜いて ${rod.end - rod.at} 秒後の画面`, `熱出力が ${rod.peak} で山`, '始めから 10 分の画面', '100% に戻るまで',
         `出る熱 ${all} MW と`, '反応度は 0 のまま', `電気になるのは ${electric} MW で、残りの ${WASTE} MW`, `熱出力は ${rod.peak} まで上がる`, `${rod.settled} に戻る`, '負荷を 90% に下げると', `熱出力も ${load.settled} まで`, `${pump.after} 秒後にスクラム`, `1 時間後にまだ ${pump.decay} MW の崩壊熱`,
         '炉心は 1 点と', `タービンが使う熱の ${EFFICIENCY}`, `反応度が ${core.delayedFraction} pcm に`, `平均の温度が ${limit}`, `遅発中性子の ${DELAYED_GROUPS.length} つの群`, `崩壊熱の ${DECAY_GROUPS.length} つの群`, '出力 0 で待つとき', 'Node.js 22.12 以上（23 と 25 を除く）',

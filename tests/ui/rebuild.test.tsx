@@ -1,14 +1,15 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createSession, inspect, type Plant, type SectionLength, type SessionOptions, type State } from '../../src/engine/pwr-only';
-import type { SampleId } from '../../src/samples';
+import type { PwrSampleId as SampleId } from '../../src/samples';
 import { plantOf, type Settings, STANDARD } from '../../src/share/experiment';
 import { TEXTS } from '../../src/text';
 import { createComparer } from '../../src/ui/model/compare';
-import { createPlayer, type Player } from '../../src/ui/model/player';
+import { createPlayer } from '../../src/ui/model/player';
 import { ComparePanel } from '../../src/ui/panels/ComparePanel';
 import { button, checkbox, choose, history, isOff, meter, pass, press, region, settle, show, slide, slider } from './page';
 import { frame, isBooked, setCalm, setCost } from './setup';
+import type { Player } from '../pwr';
 
 // 組み替え、標準と違う値、前と後（UI-10・UI-11、P18・P22。設計書 5.11）。画面の数を、エンジンから別に求めた値と比べる。
 
@@ -51,7 +52,7 @@ function rebuild(changed: { readonly doppler?: string; readonly moderator?: stri
 
 /** じかに計算した状態 */
 function stateOf(sample: SampleId, settings: Partial<Settings>, ...lengths: readonly SectionLength[]): { readonly plant: Plant; readonly state: State } {
-  const plant = plantOf(sample, { ...STANDARD, ...settings });
+  const plant = plantOf(sample, { ...STANDARD.pwr, ...settings });
   const session = createSession(plant);
   for (const length of lengths) session.step(length);
   return { plant, state: session.current.state };

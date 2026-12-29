@@ -2,12 +2,12 @@ import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { inspect, type Readings } from '../../src/engine/pwr-only';
 import { TEXTS } from '../../src/text';
-import type { Player } from '../../src/ui/model/player';
 import { widthOf } from '../../src/ui/panels/chart';
 import { choose, history as records, isOff, press, region, settle, show } from './page';
 import { go, play, written } from '../share-tools';
 import { setCalm } from './setup';
 import { across, bars, mount, number, plantFor, pointsOf, readerOf, text, textsIn, values, wave } from './stage';
+import type { Player } from '../pwr';
 
 // キセノンとホウ素を計算する実験の、図・値・前と後（UI-13・14、設計書 6.8）。
 // 画面の数と形を、再生の状態から、ここで別に求めた値と比べる。

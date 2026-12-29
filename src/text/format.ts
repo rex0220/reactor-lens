@@ -36,7 +36,8 @@ export const inCelsius = (kelvins: number): number => kelvins - KELVIN_AT_ZERO;
 export const celsius = (kelvins: number, n: number): string => `${fixed(inCelsius(kelvins), n)} ℃`;
 /** 温度の差。1 K の差は、1 ℃ の差 */
 export const difference = (kelvins: number, n: number): string => `${fixed(kelvins, n)} ℃`;
-export const pressure = (pascals: number): string => `${fixed(pascals / 1e6, 2)} MPa`;
+/** 圧力。沸騰水型は、わずかな動きが見えるように、3 桁で書く（7.8） */
+export const pressure = (pascals: number, n: 2 | 3 = 2): string => `${fixed(pascals / 1e6, n)} MPa`;
 /** 反応度の数だけ。単位は、図の見出しに書く */
 export const pcm = (rho: number): string => signed(rho * 1e5, 1);
 /** 反応度の図の数（P39）。10,000 pcm 以上なら、小数を書かない。欄を広げて、棒の場所を狭めないため */

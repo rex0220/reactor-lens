@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { advance, type Change, inspect, type Plant, type SectionLength, type SessionOptions, type State, stateAt } from '../src/engine/pwr-only';
-import type { SampleId } from '../src/samples';
+import type { Plant as AnyPlant, State as AnyState } from '../src/engine';
+import { advance, type Change, type Controls, inspect, type Plant, type SectionLength, type SessionOptions, type State, stateAt } from '../src/engine/pwr-only';
+import type { PwrSampleId as SampleId } from '../src/samples';
 import { plantOf, type Settings, STANDARD } from '../src/share/experiment';
 import { type Comparer, createComparer, hasMoved, type Rebuild, type Side, TABLE_SECONDS } from '../src/ui/model/compare';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer } from '../src/ui/model/player';
 import { randomNumbers } from './helpers';
+import type { Player } from './pwr';
 
 // 組み替えの前と後（UI-11、P22、1RA-03・1RB-05。設計書 5.11）。すべての刻みを計算し直した答えと比べる。
 
@@ -30,12 +32,12 @@ function go(player: Player, ...moves: readonly Move[]): Player {
   return player;
 }
 const start = (sample: SampleId, settings: Partial<Settings> = {}, options?: SessionOptions): Player => {
-  const player = createPlayer(plantOf(sample, { ...STANDARD, ...settings }), options);
+  const player = createPlayer(plantOf(sample, { ...STANDARD.pwr, ...settings }), options);
   player.setAnimated(false);
   return player;
 };
 const at = (seconds: number): number => Math.round(seconds * 200);
-const powerOf = (plant: Plant, state: State): number => inspect(plant, state).power;
+const powerOf = (plant: AnyPlant, state: AnyState): number => inspect(plant as Plant, state as State).power;
 
 /** 残っている記録から、すべての刻みの熱出力を `see` に渡しながら、時刻 `tick` の状態を求め直す。`upTo` は、いちばん新しい記録の番号 */
 function replay(player: Player, upTo: number, tick: number, see: (tick: number, power: number) => void): { readonly state: State; readonly base: number } {
@@ -134,7 +136,7 @@ describe('同じ時刻で比べる（UI-11）', () => {
     expect([earlier, player].map(({ latest }) => latest)).toEqual([4, 3]);
     const loads = (): number[] => {
       const { before, after } = compare(earlier, player);
-      return [before, after].map(({ state }) => state.controls.load);
+      return [before, after].map(({ state }) => (state.controls as Controls).load);
     };
     expect(loads()).toEqual([0.8, 0.6]);
     go(player, 'back');

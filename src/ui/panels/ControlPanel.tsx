@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { SECTION_LENGTHS } from '../../engine/pwr-only';
+import { SECTION_LENGTHS } from '../../engine';
 import type { Text } from '../../text';
 import { clock, fixed, shortClock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import { LANDMARKS } from '../model/landmarks';
-import { SPEEDS } from '../model/player';
+import { isBwr, type Player, SPEEDS } from '../model/player';
 import { BoronField } from './BoronField';
 import { Actions, Button, Segments } from './Button';
 import { KnobSlider } from './KnobSlider';
@@ -12,6 +12,65 @@ import { KnobSlider } from './KnobSlider';
 /** 文字を大きくして入らなければ、中で折り返す */
 const LABEL = 'flex max-w-full flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted';
 const CHECK = 'size-4 accent-accent disabled:cursor-not-allowed disabled:opacity-50';
+
+interface KnobsProps {
+  readonly act: PlayerHandle['act'];
+  readonly text: Text;
+  /** 長い計算の間で、押せないか */
+  readonly isLocked: boolean;
+  /** 押せないわけか、操作の説明。長い計算の途中なら、それを先に書く */
+  readonly noteFor: (own?: string) => string | undefined;
+}
+
+/** 入り切り */
+function Switch({ label, note, isOn, disabled, onSwitch }: { readonly label: string; readonly note: string | undefined; readonly isOn: boolean; readonly disabled: boolean; readonly onSwitch: (isOn: boolean) => void }) {
+  return (
+    <label className={LABEL} title={note}>
+      <input type="checkbox" checked={isOn} disabled={disabled} aria-description={note} onChange={({ target }) => onSwitch(target.checked)} className={CHECK} />
+      {label}
+    </label>
+  );
+}
+
+/** 加圧水型の操作（STP-07） */
+function PwrKnobs({ player, act, text, isLocked, noteFor }: KnobsProps & { readonly player: Player<'pwr'> }) {
+  const t = text.controls;
+  const { record, planned } = player;
+  const { scram } = record.state;
+  const knob = { player, act, disabled: isLocked, reason: noteFor() };
+  return (
+    <>
+      <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || scram !== null} reason={noteFor(scram === null ? undefined : t.scrammed)} />
+      <KnobSlider {...knob} name="load" label={t.load} step={1} />
+      <div className={LABEL}>
+        <Switch label={t.pump} note={noteFor()} isOn={planned.pump === true} disabled={isLocked} onSwitch={(pump) => act((p) => p.control({ pump }))} />
+        <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
+      </div>
+      <BoronField player={player} act={act} disabled={isLocked} reason={noteFor()} text={text} />
+    </>
+  );
+}
+
+/** 沸騰水型の操作（STP-15、7.8）。圧力の調整が入っている間は、弁を手で動かせない */
+function BwrKnobs({ player, act, text, isLocked, noteFor }: KnobsProps & { readonly player: Player<'bwr'> }) {
+  const { controls: t, bwr } = text;
+  const { names, short, regulator, regulatorNote, regulated, scrammedValve } = bwr.controls;
+  const { record, planned } = player;
+  const isScrammed = record.state.scram !== null;
+  const isRegulated = planned.regulator === true;
+  const scrammed = isScrammed ? t.scrammed : undefined;
+  const knob = { player, act, disabled: isLocked, reason: noteFor() };
+  return (
+    <>
+      <KnobSlider {...knob} name="rod" label={names.rod} step={0.5} disabled={isLocked || isScrammed} reason={noteFor(scrammed)} />
+      <KnobSlider {...knob} name="flow" label={short.flow} ariaLabel={names.flow} step={1} />
+      <div className={LABEL}>
+        <Switch label={regulator} note={noteFor(scrammed ?? regulatorNote)} isOn={isRegulated} disabled={isLocked || isScrammed} onSwitch={(isOn) => act((p) => p.regulate(isOn))} />
+        <KnobSlider {...knob} name="valve" label={short.valve} ariaLabel={names.valve} step={1} disabled={isLocked || isRegulated} reason={noteFor(isScrammed ? scrammedValve : isRegulated ? regulated : undefined)} />
+      </div>
+    </>
+  );
+}
 
 /** 操作（UI-02・STP-07）。時間の操作を先に、原子炉の操作を後に並べる。狭い窓では、主な 4 つのほかを畳む（5.6）。 */
 export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' | 'act'> & { readonly text: Text }) {
@@ -31,7 +90,8 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const historyText = t.historyText(clock(secondsAt(planned.position), text.time), fixed(planned.position, 0), fixed(latest, 0));
   const hasOne = oldest === latest;
   const historyNote = noteFor(hasOne ? t.single : undefined);
-  const knob = { player, act, disabled: isLocked, reason: noteFor() };
+  const knobs = { act, text, isLocked, noteFor };
+  const scramNote = isBwr(player) ? text.bwr.controls.scramNote : t.scramNote;
   const landmarks = LANDMARKS.map((key) => {
     const at = player.before(key);
     const [label, name] = t.landmarks[key] as [string, string];
@@ -95,21 +155,9 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
             {position}
           </span>
         </label>
-        <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || scram !== null} reason={noteFor(scram === null ? undefined : t.scrammed)} />
-        <KnobSlider {...knob} name="load" label={t.load} step={1} />
-        <div className={LABEL}>
-          <label className={LABEL} title={noteFor()}>
-            <input type="checkbox" checked={planned.pump} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ pump: target.checked }))} className={CHECK} />
-            {t.pump}
-          </label>
-          <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
-        </div>
-        <BoronField player={player} act={act} disabled={isLocked} reason={noteFor()} text={text} />
-        <label className={LABEL} title={noteFor()}>
-          <input type="checkbox" checked={planned.autoScram} disabled={isLocked} aria-description={noteFor()} onChange={({ target }) => act((p) => p.control({ autoScram: target.checked }))} className={CHECK} />
-          {t.autoScram}
-        </label>
-        <Button tone="danger" disabled={isLocked || scram !== null} note={noteFor(scram === null ? t.scramNote : t.scrammed)} onClick={() => act((p) => p.control({ scram: true }))}>
+        {isBwr(player) ? <BwrKnobs {...knobs} player={player} /> : <PwrKnobs {...knobs} player={player as Player<'pwr'>} />}
+        <Switch label={t.autoScram} note={noteFor()} isOn={planned.autoScram} disabled={isLocked} onSwitch={(autoScram) => act((p) => p.control({ autoScram }))} />
+        <Button tone="danger" disabled={isLocked || scram !== null} note={noteFor(scram === null ? scramNote : t.scrammed)} onClick={() => act((p) => p.control({ scram: true }))}>
           {t.scram}
         </Button>
       </div>

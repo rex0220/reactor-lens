@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import type { ReactorType } from '../../engine';
 import { type Comparer, createComparer } from '../model/compare';
-import { createDrift, type Drift } from '../model/plant';
+import { createDrift, type Drift } from '../model/drift';
 import type { Player, Shown } from '../model/player';
 import { createTeller, type Teller } from '../model/teller';
 
@@ -16,14 +17,14 @@ const TABLE_BUDGET = 6;
 /** 描画の間隔の上限（ミリ秒）。裏に回したタブに戻ったとき、空いた時間のぶんを一度に進めない */
 const LONGEST_GAP = 100;
 
-export interface PlayerHandle {
-  readonly player: Player;
+export interface PlayerHandle<T extends ReactorType = ReactorType> {
+  readonly player: Player<T>;
   /** いま出す解説 */
   readonly teller: Teller;
   /** 前と後の表。組み替える前の原子炉も、ここが持つ */
   readonly comparer: Comparer;
   /** 流れの印のずれ */
-  readonly drift: Drift;
+  readonly drift: Drift<T>;
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
   /** 別の再生に替える。速さと、できごとで止めるかは保つ。`earlier` は、組み替える前の原子炉 */
@@ -130,4 +131,4 @@ export function usePlayer(first: Player): PlayerHandle {
 }
 
 /** 図に見せる瞬間。変わるたびに、呼んだ部品だけを描き直す */
-export const useShown = ({ player, watch }: Pick<PlayerHandle, 'player' | 'watch'>): Shown => useSyncExternalStore(watch, () => player.shown);
+export const useShown = <T extends ReactorType>({ player, watch }: Pick<PlayerHandle<T>, 'player' | 'watch'>): Shown<T> => useSyncExternalStore(watch, () => player.shown);

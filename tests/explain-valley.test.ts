@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type HistoryRecord, inspect, type Plant, type State } from '../src/engine/pwr-only';
-import { type Digest, explain, joinDigests, type Story } from '../src/explain';
+import { explain, joinDigests } from '../src/explain';
 import { SAMPLES } from '../src/samples';
 import { tellStory, TEXTS } from '../src/text';
 import { createPlayer, type Speed } from '../src/ui/model/player';
@@ -9,6 +9,7 @@ import { type Json, plantOf, put, slowJson } from './helpers';
 import { jump, quickly } from './jump';
 import { counts, judge, readable } from './judge';
 import { checker, kindsOf, leadTo, quick, settle, stage, topicOf } from './story-tools';
+import type { Digest, Story } from './pwr';
 
 // 谷に入る・出る区間、臨界に戻る場合、打ち消し合いの分かれ目、操作だけの記録と、前の無い記録（UI-15。設計書 6.9、2RB-03・2RB-04）
 

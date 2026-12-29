@@ -3,15 +3,16 @@
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 // 型の `T` は、炉型の名前。省けば、どちらの炉型でもよい値になる。加圧水型だけを扱う所は、pwr-only.ts から読み込む。
 export type { Diagnostic } from './definition/types';
+export { BWR_CONTROL_RANGES, BWR_CORE_RANGES } from './definition/bwr-ranges';
 export { BORON_RANGE, CONTROL_RANGES, CORE_RANGES } from './definition/ranges';
 export { FORMAT, parsePlant, type ParseResult, VERSION } from './definition/parse';
 export type { Range } from './definition/shape';
 export { rodShare } from './constants';
-export type { Change, Controls, Energy, Glance, Plant, PlantDefinition, PlantEvent, RangeEnd, ReactorType, Readings, State } from './kinds';
+export type { Change, ChangeOf, Controls, ControlsOf, Energy, EnergyOf, EventOf, Glance, GlanceOf, Plant, PlantDefinition, PlantEvent, PlantOf, RangeEnd, RangeEndOf, ReactorType, Readings, ReadingsOf, State, StateOf } from './kinds';
 export type { Failure } from './reactor';
 export type { SlowState, XenonRates } from './slow';
 export type { Scram, ScramReason } from './state';
-export { initialState, inspect } from './reactors';
+export { initialState, inspect, skippedIn } from './reactors';
 export { advance, type Advance, isMajor, SECTION_LENGTHS, type SectionLength, type SectionRun, startSection, stateAt, type Watcher } from './section';
 export { type ControlResult, withControls } from './controls';
 export type { Cause, HistoryRecord } from './record';

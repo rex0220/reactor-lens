@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { inspect, type Plant, type Readings } from '../../engine/pwr-only';
+import { inspect, type Plant, type Readings } from '../../engine';
 import type { Span } from '../../share/look';
 import type { Text } from '../../text';
 import { barPcm, fixed, signed } from '../../text/format';
@@ -11,11 +11,14 @@ import { Chart, fontFor, middle, widthOf } from './chart';
 /** 上から並べる順。合計は、線で分ける。`rodsOut` は、棒を全部抜いたときの反応度で、合計には入らない（6.8） */
 const PARTS = ['rods', 'doppler', 'moderator', 'total'] as const;
 const SLOW_PARTS = ['rods', 'doppler', 'moderator', 'xenon', 'boron', 'total', 'rodsOut'] as const;
-type Part = (typeof SLOW_PARTS)[number];
+/** 沸騰水型。泡は、減速材と同じ場所に、同じ色で並べる（7.8） */
+const BWR_PARTS = ['rods', 'doppler', 'void', 'total'] as const;
+type Part = (typeof SLOW_PARTS)[number] | (typeof BWR_PARTS)[number];
 /** その原子炉の図に出す行 */
-const partsOf = ({ slow }: Plant): readonly Part[] => (slow === null ? PARTS : SLOW_PARTS);
-const valueOf = ({ reactivity, rodsOut }: Readings, part: Part): number => (part === 'rodsOut' ? rodsOut : reactivity[part]);
-const COLORS: Readonly<Record<Part, string>> = { rods: 'rods', doppler: 'doppler', moderator: 'moderator', xenon: 'xenon', boron: 'boron', total: 'ink', rodsOut: 'ink' };
+const partsOf = ({ type, slow }: Plant): readonly Part[] => (type === 'bwr' ? BWR_PARTS : slow === null ? PARTS : SLOW_PARTS);
+/** その行の反応度。その原子炉に無い行を読まないこと */
+const valueOf = (readings: Readings, part: Part): number => ({ ...readings.reactivity, rodsOut: readings.type === 'pwr' ? readings.rodsOut : 0 } as Readonly<Record<Part, number>>)[part];
+const COLORS: Readonly<Record<Part, string>> = { rods: 'rods', doppler: 'doppler', moderator: 'moderator', void: 'moderator', xenon: 'xenon', boron: 'boron', total: 'ink', rodsOut: 'ink' };
 /** 枠だけの棒の、枠の太さ。その 2 倍より短い棒は、枠では描けないので、塗る（2E-01） */
 const FRAME = 1.25;
 /** 即発臨界の線を引く、目盛りの幅（pcm）の下限 */
@@ -105,7 +108,8 @@ function Bars({ handle, span, isSmall, font, text, small, layoutFor }: Omit<Figu
 
 /** 反応度の内訳（UI-04・GEN-02）。始めの釣り合いからの変化を、0 を中心にした横の棒で示す。数字は、計測と同じときに書き直す（5.5）。 */
 export function ReactivityFigure({ handle, span, size, isSmall, text }: FigureProps) {
-  const { parts: names, heading } = text.reactivity;
+  const { heading } = text.reactivity;
+  const names: Readonly<Record<Part, string>> = { ...text.reactivity.parts, void: text.bwr.reactivity.void };
   const { plant, shown } = handle.player;
   const now = inspect(plant, shown.state);
   const parts = partsOf(plant);

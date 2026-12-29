@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { type Change, createSession, initialState, type Plant, type SectionLength, type SessionOptions, type State } from '../src/engine/pwr-only';
 import { plantOf } from '../src/share/experiment';
 import type { Before } from '../src/ui/model/before';
-import { createPlayer, KEY_SECONDS, type Player } from '../src/ui/model/player';
+import { createPlayer, KEY_SECONDS } from '../src/ui/model/player';
 import { randomNumbers } from './helpers';
+import type { Player } from './pwr';
 
 // 「操作の前」の記録と、初めの手の操作（UI-11、1RA-06。設計書 5.11）
 

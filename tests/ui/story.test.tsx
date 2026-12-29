@@ -18,7 +18,7 @@ function panel(name = '解説'): readonly string[] {
 }
 
 describe('解説の欄（UI-05）', () => {
-  it.each(SAMPLE_IDS)('%s: 見出し・段落・できごとを、日本語でも英語でも、そのまま出す', (id) => {
+  it.each(SAMPLE_IDS.pwr)('%s: 見出し・段落・できごとを、日本語でも英語でも、そのまま出す', (id) => {
     show();
     choose(id);
     const player = createPlayer(plantOf(SAMPLES[id]));

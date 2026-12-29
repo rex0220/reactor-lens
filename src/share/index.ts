@@ -1,19 +1,19 @@
-import { initialState, type Opening, type Plant, restoreState, SECTION_LENGTHS, type SectionLength, type State } from '../engine/pwr-only';
+import { initialState, type Opening, type Plant, type PlantOf, type ReactorType, restoreState, SECTION_LENGTHS, type SectionLength, type State, type StateOf } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
 import { buildPlant, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf, usualOf } from './experiment';
 import { FIGURES, FIRST_LENGTH, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from './look';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.12、SHR-01〜05）。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・7.10、SHR-01〜07）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
 /** URL で開くもの */
-export interface Shared {
+export interface Shared<T extends ReactorType = ReactorType> {
   readonly sample: SampleId;
   /** 組み替えた値を当てはめた原子炉 */
-  readonly plant: Plant;
+  readonly plant: PlantOf<T>;
   /** いまの状態と、直前の記録の状態 */
-  readonly opening: Pick<Opening, 'state' | 'before'>;
+  readonly opening: Pick<Opening<T>, 'state' | 'before'>;
   readonly look: Look;
   /** `Step` の 1 区間の長さ（秒） */
   readonly length: SectionLength;
@@ -33,8 +33,9 @@ export const MAX_LENGTH = 2000;
 const KEYS = ['v', 'e', 'set', 'now', 'last', 'fig', 'wave', 'span', 'tab', 'len'] as const;
 type Key = (typeof KEYS)[number];
 
+type Written = number | boolean | string;
 /** `String()` は、読み戻すとビットまで同じになる、いちばん短い十進で書く */
-const write = (value: number | boolean | string): string => String(typeof value === 'boolean' ? Number(value) : value);
+const write = (value: Written): string => String(typeof value === 'boolean' ? Number(value) : value);
 const readSwitch = (text: string | undefined): boolean | null => (text === '1' ? true : text === '0' ? false : null);
 /** 数を読む。同じ値の書き方を 1 通りにするため、書き戻して同じ文字になるものだけを読む */
 function readNumber(text = ''): number | null {
@@ -42,45 +43,82 @@ function readNumber(text = ''): number | null {
   return Number.isFinite(value) && String(value) === text ? value : null;
 }
 
+/** 加圧水型の状態の値。ヨウ素・キセノン・いまの濃度・目標の濃度は、計算する原子炉だけ */
+function pwrValues({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls }: StateOf<'pwr'>): readonly Written[] {
+  const { rod: target, pump, pumpSpeed, load: demand, autoScram, boron: goal } = controls;
+  return [tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', target, pump, pumpSpeed, demand, ...(slow === null || goal === null ? [] : [slow.iodine, slow.xenon, slow.boron, goal]), autoScram];
+}
+/** 沸騰水型の状態の値（7.10）。弁の目標は、圧力の調整にまかせているなら空 */
+function bwrValues({ tick, neutron, precursors, decay, fuel, void: share, pressure, boilingPressure, flow, valve, rod, scram, controls }: StateOf<'bwr'>): readonly Written[] {
+  const { rod: target, flow: demand, valve: opening, autoScram } = controls;
+  return [tick, neutron, ...precursors, ...decay, fuel, share, pressure, boilingPressure, flow, valve, rod, scram?.reason ?? '', scram?.tick ?? '', target, demand, opening ?? '', autoScram];
+}
 /**
- * 状態を `,` でつなぐ。スクラムしていなければ、理由と時刻は空。ヨウ素・キセノン・いまの濃度・目標の濃度は、計算する原子炉だけ。
+ * 状態を `,` でつなぐ。スクラムしていなければ、理由と時刻は空。
  * 終わりは、いつも 1 文字の自動スクラムにする。数で終わると、途中で切れた文字を、別の値として読んでしまう。済んだ予定の操作の数は、時刻から分かるので書かない
  */
-function writeState({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls }: State): string {
-  const { rod: target, pump, pumpSpeed, load: demand, autoScram, boron: goal } = controls;
-  const values = [tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', target, pump, pumpSpeed, demand, ...(slow === null || goal === null ? [] : [slow.iodine, slow.xenon, slow.boron, goal]), autoScram];
-  return values.map(write).join();
+const writeState = (state: State): string => (state.type === 'pwr' ? pwrValues(state) : bwrValues(state)).map(write).join();
+
+/** 先頭の値から、順に読む */
+interface Parts {
+  readonly text: () => string | undefined;
+  readonly number: () => number | null;
+  readonly numbers: (count: number) => readonly (number | null)[];
+  readonly isOn: () => boolean | null;
 }
-/** `writeState()` の書いたものを読む。値の数か書き方が違えば null。ありうる状態かどうかは、`restoreState()` が調べる */
-function readState(text: string, { kinetics, slow: isSlow }: Plant): object | null {
+/** スクラムの理由と時刻。両方が空なら、していない */
+function readScram({ text }: Parts): { readonly reason: string | null; readonly tick: number | null } | null {
+  const [reason, at] = [text(), text()];
+  return reason === '' && at === '' ? null : { reason: reason === '' ? null : (reason ?? null), tick: readNumber(at) };
+}
+/** 読んだ値。`all` に null があれば、書き方が違う */
+interface Read {
+  readonly state: object;
+  readonly all: readonly unknown[];
+}
+function readPwr(parts: Parts, isSlow: boolean): Read {
+  const { number, isOn } = parts;
+  const heat = { fuel: number(), water: number(), steamSide: number(), flow: number(), pressure: number(), boilingPressure: number(), reliefOpen: isOn(), rod: number(), load: number() };
+  const scram = readScram(parts);
+  const knobs = { rod: number(), pump: isOn(), pumpSpeed: number(), load: number() };
+  const slow = isSlow ? { iodine: number(), xenon: number(), boron: number() } : null;
+  const goal = isSlow ? { boron: number() } : {};
+  const controls = { ...knobs, ...goal, autoScram: isOn() };
+  return { state: { ...heat, scram, slow, controls }, all: [heat, scram, slow, controls].flatMap((each) => Object.values(each ?? {})) };
+}
+function readBwr(parts: Parts): Read {
+  const { text, number, isOn } = parts;
+  const heat = { fuel: number(), void: number(), pressure: number(), boilingPressure: number(), flow: number(), valve: number(), rod: number() };
+  const scram = readScram(parts);
+  const knobs = { rod: number(), flow: number() };
+  // 空のときだけ、圧力の調整にまかせる。読めない文字を、まかせたことにしない（3A-07）
+  const written = text();
+  const valve = written === '' ? null : readNumber(written);
+  const switches = { autoScram: isOn() };
+  return { state: { ...heat, scram, controls: { ...knobs, valve, ...switches } }, all: [...[heat, scram, knobs, switches].flatMap((each) => Object.values(each ?? {})), written === '' ? '' : valve] };
+}
+/** `writeState()` の書いたものを、`plant` の炉型の並びで読む。値の数か書き方が違えば null。ありうる状態かどうかは、`restoreState()` が調べる */
+function readState(text: string, { type, kinetics, slow }: Plant): object | null {
   const parts = text.split(',');
   const [delayed, heating] = [kinetics.whole.groups.length, kinetics.decayGroups.length];
-  if (parts.length !== 18 + delayed + heating + (isSlow ? 4 : 0)) return null;
-  const take = (count: number): (number | null)[] => parts.splice(0, count).map(readNumber);
-  const [tick, neutron] = take(2);
-  const [precursors, decay] = [take(delayed), take(heating)];
-  const [fuel, water, steamSide, flow, pressure, boilingPressure] = take(6);
-  const reliefOpen = readSwitch(parts.shift());
-  const [rod, load] = take(2);
-  const [reason, at] = parts.splice(0, 2);
-  const scram = reason === '' && at === '' ? {} : { reason: reason === '' ? null : reason, tick: readNumber(at) };
-  const autoScram = readSwitch(parts.pop());
-  const [target, pump, pumpSpeed, demand] = [readNumber(parts[0]), readSwitch(parts[1]), readNumber(parts[2]), readNumber(parts[3])];
-  const [iodine, xenon, boron, goal] = parts.slice(4).map(readNumber);
-  const controls = { rod: target, pump, pumpSpeed, load: demand, autoScram, ...(isSlow && { boron: goal }) };
-  const slow = isSlow ? { iodine, xenon, boron } : {};
-  const state = { tick, neutron, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load };
-  if ([...precursors, ...decay, ...[state, scram, controls, slow].flatMap((each) => Object.values(each))].includes(null)) return null;
-  return { ...state, precursors, decay, scram: 'reason' in scram ? scram : null, slow: isSlow ? slow : null, controls };
+  const own = type === 'bwr' ? 15 : 18 + (slow === null ? 0 : 4);
+  if (parts.length !== own + delayed + heating) return null;
+  const next = (): string | undefined => parts.shift();
+  const number = (): number | null => readNumber(next());
+  const from: Parts = { text: next, number, numbers: (count) => Array.from({ length: count }, number), isOn: () => readSwitch(next()) };
+  const first = { tick: number(), neutron: number() };
+  const [precursors, decay] = [from.numbers(delayed), from.numbers(heating)];
+  const { state, all } = type === 'bwr' ? readBwr(from) : readPwr(from, slow !== null);
+  return [first.tick, first.neutron, ...precursors, ...decay, ...all].includes(null) ? null : { ...first, precursors, decay, ...state };
 }
 
 const isSettingKey = (name: string): name is SettingKey => (SETTING_KEYS as readonly string[]).includes(name);
-/** `set` を読む。知らない名前、重なった名前、実験と同じ値は断る */
+/** `set` を読む。知らない名前、その炉型に無い名前、重なった名前、実験と同じ値は断る */
 function readSettings(text: string, usual: Settings): Settings | null {
   const changes = new Map<SettingKey, number | boolean>();
   for (const item of text.split(',')) {
     const [name = '', written, ...rest] = item.split(':');
-    if (!isSettingKey(name) || changes.has(name) || rest.length > 0) return null;
+    if (!isSettingKey(name) || usual[name] === undefined || changes.has(name) || rest.length > 0) return null;
     const value = typeof usual[name] === 'boolean' ? readSwitch(written) : readNumber(written);
     if (value === null || value === usual[name]) return null;
     changes.set(name, value);
@@ -94,17 +132,17 @@ function readChoice<T extends string | number>(text: string | undefined, choices
 }
 
 /** `#` の後ろに書く文字を作る。読んだときに断られる状態（時刻が大きすぎるときなど）なら null */
-export function encodeShare({ sample, plant, opening: { state, before = null }, look, length }: Shared): string | null {
-  if ([state, before].some((each) => each !== null && restoreState(plant, each) === null)) return null;
-  const settings = settingsOf(plant.definition);
+export function encodeShare<T extends ReactorType>({ sample, plant, opening: { state, before = null }, look, length }: Shared<T>): string | null {
+  if ([state, before].some((each) => each !== null && restoreState<T>(plant, each) === null)) return null;
+  const settings = settingsOf(plant);
   const now = writeState(state);
   const choose = <T extends string | number>(value: T, first: T): string => (value === first ? '' : String(value));
   /** 省けるものは空 */
   const values: Readonly<Record<Key, string>> = {
     v: VERSION,
     e: sample,
-    set: differing(usualOf(sample), settings).map((key) => `${key}:${write(settings[key])}`).join(),
-    now: before === null && now === writeState(initialState(plant)) ? '' : now,
+    set: differing(usualOf(sample), settings).map((key) => `${key}:${write(settings[key] as Written)}`).join(),
+    now: before === null && now === writeState(initialState<T>(plant)) ? '' : now,
     last: before === null ? '' : writeState(before),
     fig: choose(look.figure, FIRST_LOOK.figure),
     wave: choose(look.wave, FIRST_LOOK.wave),

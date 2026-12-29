@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
-import type { SampleId } from '../src/samples';
+import type { PwrSampleId as SampleId } from '../src/samples';
 import { createLines, pointOf, type Point, QUANTITIES, type Quantity, SLOW_QUANTITIES, TOLERANCE, valueAt } from '../src/ui/model/line';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { createPlayer } from '../src/ui/model/player';
 import { SAMPLES } from '../src/samples';
 import { FAST_SAMPLE_IDS, plantOf, randomNumbers, SLOW_SAMPLE_IDS } from './helpers';
+import type { Player } from './pwr';
 
 // 波形に残す点（UI-06、AD-25。設計書 5.8）。残した点を結んだ線を、0.1 秒ごとの状態を取り直した値と比べる。
 
@@ -71,9 +72,9 @@ function check(player: Player, position: number): void {
 }
 
 describe('波形に残す点（UI-06、AD-25）', () => {
-  it('許すずれは、設計書 5.8 の表のとおり（1C-07）', () => {
-    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）。中は、比と SI 単位
-    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6 });
+  it('許すずれは、設計書 5.8・7.8 の表のとおり（1C-07）', () => {
+    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）、泡の割合 0.02 ポイント、流量 0.05%（7.8）。中は、比と SI 単位
+    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6, void: 0.02 / 100, flow: 0.05 / 100 });
   });
 
   it.each([...PLANTS, ...SLOW_PLANTS])('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {

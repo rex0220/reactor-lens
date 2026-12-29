@@ -1,38 +1,59 @@
-import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type Readings, type State } from '../../engine/pwr-only';
+import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type PlantOf, type ReactorType, type Readings, type ReadingsOf, type State } from '../../engine';
 import { differing, type SettingKey, type Settings, settingsOf } from '../../share/experiment';
-import { COEFFICIENT_UNIT, settingText, type Text, writeNumber } from '../../text';
+import { COEFFICIENT_UNITS, endText, settingText, type Text, writeNumber } from '../../text';
 import { clock, fixed, inCelsius, signed, subtract } from '../../text/format';
 import { COMPARISONS, type ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Operation, Rebuild, Side } from '../model/compare';
 import { Button, Segments } from './Button';
 
-type Quantity = keyof Text['compare']['quantities'];
-interface Column {
+/** 並べる値 1 つ。`T` は炉型 */
+interface Column<T extends ReactorType = ReactorType> {
   readonly unit: string;
   readonly digits: number;
-  readonly of: (readings: Readings, plant: Plant) => number;
+  readonly of: (readings: ReadingsOf<T>, plant: PlantOf<T>) => number;
   /** キセノンとホウ素を計算する原子炉だけの値か */
   readonly isSlow?: boolean;
 }
-const pcm = (key: 'rods' | 'doppler' | 'moderator' | 'xenon' | 'boron'): Column => ({ unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity[key] * 1e5 });
+// 並べる値（5.11・7.8）。単位と桁は、計測の欄と解説にそろえる
 const POWER: Column = { unit: '%', digits: 1, of: ({ power }, { rated }) => (power / rated.power) * 100 };
-/** 並べる値（5.11）。単位と桁は、計測の欄と解説にそろえる */
-const QUANTITIES: Readonly<Record<Quantity, Column>> = {
+const ELECTRIC: Column = { unit: 'MWe', digits: 0, of: ({ electric }) => electric / 1e6 };
+const RODS: Column = { unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity.rods * 1e5 };
+const DOPPLER: Column = { unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity.doppler * 1e5 };
+const FUEL: Column = { unit: '℃', digits: 1, of: ({ fuel }) => inCelsius(fuel) };
+const FLOW: Column = { unit: '%', digits: 1, of: ({ flow }) => flow * 100 };
+const pressureOf = (digits: number): Column => ({ unit: 'MPa', digits, of: ({ pressure }) => pressure / 1e6 });
+const pcm = (key: 'moderator' | 'xenon' | 'boron'): Column<'pwr'> => ({ unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity[key] * 1e5 });
+const PWR: Readonly<Record<keyof Text['compare']['quantities'], Column<'pwr'>>> = {
   power: POWER,
-  electric: { unit: 'MWe', digits: 0, of: ({ electric }) => electric / 1e6 },
-  rods: pcm('rods'),
-  doppler: pcm('doppler'),
+  electric: ELECTRIC,
+  rods: RODS,
+  doppler: DOPPLER,
   moderator: pcm('moderator'),
   xenon: { ...pcm('xenon'), isSlow: true },
   boron: { ...pcm('boron'), isSlow: true },
   rodsOut: { unit: 'pcm', digits: 1, of: ({ rodsOut }) => rodsOut * 1e5, isSlow: true },
-  fuel: { unit: '℃', digits: 1, of: ({ fuel }) => inCelsius(fuel) },
+  fuel: FUEL,
   water: { unit: '℃', digits: 1, of: ({ water }) => inCelsius(water) },
-  pressure: { unit: 'MPa', digits: 2, of: ({ pressure }) => pressure / 1e6 },
+  pressure: pressureOf(2),
   margin: { unit: '℃', digits: 1, of: ({ boilingMargin }) => boilingMargin },
-  flow: { unit: '%', digits: 1, of: ({ flow }) => flow * 100 },
+  flow: FLOW,
 };
+type Named<T extends ReactorType> = readonly [name: string, column: Column<T>];
+const pwrColumns = ({ slow }: Plant, { compare: { quantities } }: Text): readonly Named<'pwr'>[] =>
+  (Object.keys(PWR) as (keyof typeof PWR)[]).filter((key) => slow !== null || !PWR[key].isSlow).map((key) => [quantities[key], PWR[key]]);
+const bwrColumns = ({ compare: { quantities: t }, bwr: { compare: b } }: Text): readonly Named<'bwr'>[] => [
+  [t.power, POWER],
+  [t.electric, ELECTRIC],
+  [t.rods, RODS],
+  [t.doppler, DOPPLER],
+  [b.voidReactivity, { unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity.void * 1e5 }],
+  [t.fuel, FUEL],
+  [b.pressure, pressureOf(3)],
+  [b.void, { unit: '%', digits: 1, of: (now) => now.void * 100 }],
+  [b.flow, FLOW],
+  [b.valve, { unit: '%', digits: 1, of: ({ valve }) => valve * 100 }],
+];
 
 /** 名前、前、後、差。差が数でなければ、空ける */
 type Row = readonly [name: string, before: string, after: string, change: string];
@@ -43,25 +64,22 @@ interface Moment {
 const timeOf = ({ ticksPerSecond }: Plant, tick: number, { time }: Text): string => clock(tick / ticksPerSecond, time);
 
 /** 2 つの数。反応度は、釣り合いからの変化なので、符号を付ける */
-function rowOf(name: string, { unit, digits }: Column, from: number, to: number, { compare: t }: Text, note?: string): Row {
+function rowOf(name: string, { unit, digits }: Pick<Column, 'unit' | 'digits'>, from: number, to: number, { compare: t }: Text, note?: string): Row {
   const write = unit === 'pcm' ? signed : fixed;
   return [t.named(name, note === undefined ? unit : `${unit}${t.joint}${note}`), write(from, digits), write(to, digits), subtract(from, to, digits)];
 }
-/** 2 つの瞬間の値 */
+/** 2 つの瞬間の値。どちらも、同じ炉型の原子炉 */
 function readingRows(before: Moment, after: Moment, text: Text): readonly Row[] {
   const [from, to] = [before, after].map(({ plant, state }) => inspect(plant, state)) as [Readings, Readings];
-  const keys = (Object.keys(QUANTITIES) as Quantity[]).filter((key) => after.plant.slow !== null || !QUANTITIES[key].isSlow);
-  return keys.map((key) => {
-    const quantity = QUANTITIES[key];
-    return rowOf(text.compare.quantities[key], quantity, quantity.of(from, before.plant), quantity.of(to, after.plant), text);
-  });
+  const columns = (after.plant.type === 'bwr' ? bwrColumns(text) : pwrColumns(after.plant, text)) as readonly Named<ReactorType>[];
+  return columns.map(([name, column]) => rowOf(name, column, column.of(from, before.plant), column.of(to, after.plant), text));
 }
 
 /** 組み替えた値 1 つ */
 function settingRow(key: SettingKey, from: Settings, to: Settings, text: Text): Row {
   const name = text.settings.names[key];
   if (key === 'decay' || key === 'auto') return [name, settingText(key, from, text), settingText(key, to, text), ''];
-  return [text.compare.named(name, COEFFICIENT_UNIT), writeNumber(from[key]), writeNumber(to[key]), ''];
+  return [text.compare.named(name, COEFFICIENT_UNITS[key]), writeNumber(from[key] as number), writeNumber(to[key] as number), ''];
 }
 
 interface TableProps {
@@ -126,7 +144,7 @@ function RebuildTable({ rebuild, text }: { readonly rebuild: Rebuild | null; rea
   const time = timeOf(after.plant, tick, text);
   /** 前と後を、同じ書き方で書く */
   const both = (name: string, write: (side: Side) => string): Row => [name, write(before), write(after), ''];
-  const [from, to] = [before, after].map(({ plant }) => settingsOf(plant.definition)) as [Settings, Settings];
+  const [from, to] = [before, after].map(({ plant }) => settingsOf(plant)) as [Settings, Settings];
   const changed = differing(from, to).map((key) => settingRow(key, from, to, text));
   const [power, ...rest] = readingRows(before, after, text) as [Row, ...Row[]];
   const rows: readonly Row[] = [
@@ -136,7 +154,7 @@ function RebuildTable({ rebuild, text }: { readonly rebuild: Rebuild | null; rea
     both(t.scram.name, ({ plant, state: { scram } }) => (scram === null ? t.scram.none : t.scram.at(timeOf(plant, scram.tick, text), events.scrams[scram.reason]))),
     both(t.end.name, ({ plant, state }) => {
       const { end } = inspect(plant, state);
-      return end === null ? t.end.none : events.ends[end];
+      return end === null ? t.end.none : endText(plant.type, end, text);
     }),
     ...rest,
   ];

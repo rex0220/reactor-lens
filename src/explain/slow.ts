@@ -1,7 +1,9 @@
 import type { Plant, PlantEvent, Readings, State, XenonRates } from '../engine/pwr-only';
-import { type Digest, written } from './digest';
+import { type Digest as AnyDigest, written } from './digest';
 import { type Part, PARTS } from './leg';
 import type { Topic, XenonPart } from './topics';
+
+type Digest = AnyDigest<'pwr'>;
 
 // キセノンとホウ素の話題（docs/architecture.md 6.9）。計算しない原子炉では、どれも空か null を返す。
 

@@ -1,4 +1,4 @@
-import type { Glance, Plant, Readings, State, XenonRates } from '../engine/pwr-only';
+import type { GlanceOf, Plant, PlantOf, Readings, ReadingsOf, ReactorType, StateOf, XenonRates } from '../engine';
 
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
 // 記録の値だけを比べると、途中の山や、反応度の符号の変わり目を見落とす（1B-02・1RB-01・1RB-05）。
@@ -14,18 +14,18 @@ export interface Band {
   readonly highReactivity: number;
 }
 /** 熱出力の、山の頂上か谷の底 */
-export interface Turn {
-  readonly at: Glance;
+export interface Turn<T extends ReactorType = ReactorType> {
+  readonly at: GlanceOf<T>;
   /** その時刻までと、その時刻からの幅 */
   readonly before: Band;
   readonly after: Band;
 }
-export interface Digest {
-  readonly first: Glance;
-  readonly last: Glance;
+export interface Digest<T extends ReactorType = ReactorType> {
+  readonly first: GlanceOf<T>;
+  readonly last: GlanceOf<T>;
   readonly all: Band;
-  readonly top: Turn;
-  readonly bottom: Turn;
+  readonly top: Turn<T>;
+  readonly bottom: Turn<T>;
   /** 落ち着いた条件が、続いて当てはまり始めた時刻（刻み）。いま当てはまっていなければ null */
   readonly calm: number | null;
   /** キセノンの増減の 4 つの内訳の、この間の和（6.9）。量は、定格で釣り合ったときを 1 とする。計算しない原子炉では null */
@@ -40,13 +40,13 @@ const addRates = (sum: XenonRates, rates: XenonRates, scale: number): XenonRates
 });
 const NO_FLOWS: XenonRates = Object.freeze({ fromIodine: 0, fromFission: 0, absorbed: 0, decayed: 0 });
 
-/** 熱のたまる所。正なら、そこに毎秒たまっていく熱（W）、負なら減っていく熱 */
+/** 熱のたまる所（加圧水型）。正なら、そこに毎秒たまっていく熱（W）、負なら減っていく熱 */
 export interface Stores {
   readonly fuel: number;
   readonly water: number;
   readonly steamSide: number;
 }
-export const storesOf = ({ power, fuelToWater, waterToSteam, turbine, dump }: Readings): Stores => ({
+export const storesOf = ({ power, fuelToWater, waterToSteam, turbine, dump }: ReadingsOf<'pwr'>): Stores => ({
   fuel: power - fuelToWater,
   water: fuelToWater - waterToSteam,
   steamSide: waterToSteam - turbine - dump,
@@ -56,11 +56,12 @@ export const storesOf = ({ power, fuelToWater, waterToSteam, turbine, dump }: Re
 const CALM = { reactivity: 0.1e-5, heat: 0.5e6, seconds: 10 } as const;
 /** まだ熱がたまるか減っていると書く大きさ（W）。落ち着いている条件の、裏返し */
 export const NOTABLE_STORE = CALM.heat;
-const isQuiet = (readings: Readings): boolean => Math.abs(readings.reactivity.total) < CALM.reactivity && Object.values(storesOf(readings)).every((rate) => Math.abs(rate) < CALM.heat);
+/** 沸騰水型の「落ち着いている」は、まだ判断しない（設計書 7.13 の 4 で足す） */
+const isQuiet = (readings: Readings): boolean => readings.type === 'pwr' && Math.abs(readings.reactivity.total) < CALM.reactivity && Object.values(storesOf(readings)).every((rate) => Math.abs(rate) < CALM.heat);
 /** 落ち着いた条件が、十分に長く続いているか */
-export const isCalm = ({ ticksPerSecond }: Plant, { calm, last }: Digest): boolean => calm !== null && last.tick - calm >= CALM.seconds * ticksPerSecond;
+export const isCalm = ({ ticksPerSecond }: Pick<Plant, 'ticksPerSecond'>, { calm, last }: Pick<Digest, 'calm' | 'last'>): boolean => calm !== null && last.tick - calm >= CALM.seconds * ticksPerSecond;
 
-const point = ({ power, reactivity: { total } }: Glance): Band => ({ low: power, high: power, lowReactivity: total, highReactivity: total });
+const point = ({ power, reactivity: { total } }: GlanceOf<ReactorType>): Band => ({ low: power, high: power, lowReactivity: total, highReactivity: total });
 const wider = (a: Band, b: Band): Band => ({
   low: Math.min(a.low, b.low),
   high: Math.max(a.high, b.high),
@@ -69,29 +70,29 @@ const wider = (a: Band, b: Band): Band => ({
 });
 
 /** 計算の途中を受け取って、要約を作る */
-export interface Digester {
+export interface Digester<T extends ReactorType = ReactorType> {
   /** 区間の初めと、すべての刻みで呼ぶ */
-  tick(now: Glance): void;
+  tick(now: GlanceOf<T>): void;
   /** 区間の初め、0.1 秒の目盛り、終わりで呼ぶ */
-  mark(tick: number, readings: Readings): void;
+  mark(tick: number, readings: ReadingsOf<T>): void;
   /** まだ何も受け取っていなければ null */
-  end(): Digest | null;
+  end(): Digest<T> | null;
 }
 /**
  * 状態 `from` からの区間の要約を始める。`calm` は、前の記録の要約から引き継ぐ。
  * 予定の操作が入る区間では引き継がない。何もしていない間だけを数えるため。
  */
-export function createDigester({ schedule, tickSeconds, slow }: Plant, from: State, calm: number | null): Digester {
+export function createDigester<T extends ReactorType>({ schedule, tickSeconds, slow }: PlantOf<T>, from: StateOf<T>, calm: number | null): Digester<T> {
   const due = schedule[from.applied];
   let since = due !== undefined && due.tick <= from.tick ? null : calm;
-  let first: Glance | null = null;
-  let last: Glance | null = null;
+  let first: GlanceOf<T> | null = null;
+  let last: GlanceOf<T> | null = null;
   let all: Band | null = null;
-  let top: Turn | null = null;
-  let bottom: Turn | null = null;
+  let top: Turn<T> | null = null;
+  let bottom: Turn<T> | null = null;
   let flows = slow && NO_FLOWS;
   let past: { readonly tick: number; readonly rates: XenonRates } | null = null;
-  const see = (turn: Turn | null, isNew: boolean, now: Glance, here: Band, whole: Band): Turn =>
+  const see = (turn: Turn<T> | null, isNew: boolean, now: GlanceOf<T>, here: Band, whole: Band): Turn<T> =>
     turn === null || isNew ? { at: now, before: whole, after: here } : { at: turn.at, before: turn.before, after: wider(turn.after, here) };
   return {
     tick(now) {
@@ -104,7 +105,7 @@ export function createDigester({ schedule, tickSeconds, slow }: Plant, from: Sta
     },
     mark(tick, readings) {
       since = isQuiet(readings) ? (since ?? tick) : null;
-      if (flows === null || readings.slow === null) return;
+      if (flows === null || readings.type !== 'pwr' || readings.slow === null) return;
       const { rates } = readings.slow;
       // 前に見たときからの和。その間の速さは、まっすぐ変わったとみなす（台形）
       const half = past === null ? 0 : ((tick - past.tick) * tickSeconds) / 2;
@@ -116,8 +117,8 @@ export function createDigester({ schedule, tickSeconds, slow }: Plant, from: Sta
 }
 
 /** 続いた 2 つの要約を、計算し直さずに 1 つにする。`Run` の間の解説で使う */
-export function joinDigests(a: Digest, b: Digest): Digest {
-  const join = (x: Turn, y: Turn, isLater: boolean): Turn => (isLater ? { ...y, before: wider(a.all, y.before) } : { ...x, after: wider(x.after, b.all) });
+export function joinDigests<T extends ReactorType>(a: Digest<T>, b: Digest<T>): Digest<T> {
+  const join = (x: Turn<T>, y: Turn<T>, isLater: boolean): Turn<T> => (isLater ? { ...y, before: wider(a.all, y.before) } : { ...x, after: wider(x.after, b.all) });
   return {
     first: a.first,
     last: b.last,

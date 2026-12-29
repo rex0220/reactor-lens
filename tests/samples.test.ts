@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, inspect, type PlantEvent, type Readings, type State } from '../src/engine/pwr-only';
 import { thermalPower } from '../src/engine/kinetics';
-import { type SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
+import { type PwrSampleId as SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { observeSlow } from './checks/slow-outcomes';
 import { FAST_SAMPLE_IDS, plantOf, put, SLOW_SAMPLE_IDS, slowItems, type SlowSampleId, standard } from './helpers';
 import { named, runTicks } from './run';
@@ -26,7 +26,7 @@ const celsius = (kelvin: number): number => kelvin - 273.15;
 const pcm = ({ reactivity }: Readings): number[] => [reactivity.rods, reactivity.doppler, reactivity.moderator].map((part) => Number((part * 1e5).toFixed(1)));
 
 it('選べる実験は 7 つで、キセノンとホウ素を計算する 3 つを、後に並べる（6.7）', () => {
-  expect(SAMPLE_IDS).toEqual([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]);
+  expect(SAMPLE_IDS.pwr).toEqual([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]);
 });
 
 describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => {
@@ -93,7 +93,7 @@ describe('4 つの実験（要件 7.1、設計書 3.8。標準の値）', () => 
     expect(highest.neutron * 100).toBeCloseTo(172, 0);
   });
 
-  it.each(SAMPLE_IDS)('%s: 1 刻みずつ進めるテストの道具は、advance() と同じ状態とできごとになる', (id) => {
+  it.each(SAMPLE_IDS.pwr)('%s: 1 刻みずつ進めるテストの道具は、advance() と同じ状態とできごとになる', (id) => {
     const plant = plantOf(SAMPLES[id]);
     let state: State = initialState(plant);
     const events: PlantEvent[] = [];

@@ -1,4 +1,4 @@
-import type { RangeEnd, ScramReason, SectionLength } from '../engine/pwr-only';
+import type { ControlsOf, RangeEndOf, ReactorType, ScramReason, SectionLength } from '../engine';
 import type { Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';
@@ -28,6 +28,8 @@ export const ja = {
   language: '言語',
   time: { hour: '時間', minute: '分', second: '秒' },
   sample: '実験',
+  /** 炉型の名前。`name` は画面のどこかにいつも出し、`group` は実験の一覧の見出し（UI-17） */
+  types: { pwr: { name: '加圧水型', group: '加圧水型' }, bwr: { name: '沸騰水型', group: '沸騰水型' } } satisfies Record<ReactorType, { readonly name: string; readonly group: string }>,
   samples: {
     'steady-1': '定格運転',
     'rod-out-1': '制御棒を少し抜く',
@@ -36,6 +38,10 @@ export const ja = {
     'xenon-pit-1': '止めた後のキセノン',
     'xenon-day-1': '負荷を下げて 1 日おく',
     'boron-dilute-1': 'ホウ素を薄める',
+    'bwr-steady-1': '定格運転',
+    'bwr-flow-1': '再循環の流量を下げる',
+    'bwr-valve-1': '圧力の調整を止める',
+    'bwr-void-1': '正のボイド係数',
   } satisfies Record<SampleId, string>,
   /** 続けて書く文の間 */
   gap: '',
@@ -135,7 +141,7 @@ export const ja = {
       pressure: (value: string) => `1 次系の圧力が、加圧器の安全弁が開く ${value} に届きました。安全弁の働きは計算していないので、ここで終わります。`,
       full: (value: string) => `加圧器の蒸気が、残り ${value} まで減りました。その先の圧力は、この計算では求められないので、ここで終わります。`,
       empty: (value: string) => `加圧器の水が、残り ${value} まで減りました。その先の圧力は、この計算では求められないので、ここで終わります。`,
-    } satisfies Record<RangeEnd, (value: string) => string>,
+    } satisfies Record<RangeEndOf<'pwr'>, (value: string) => string>,
     scram: {
       manual: '手動でスクラムしました。',
       scheduled: '予定の操作で、スクラムしました。',
@@ -295,7 +301,7 @@ export const ja = {
       pressure: '1 次系の圧力が、上限に届いた',
       full: '加圧器が、ほぼ水で満ちた',
       empty: '加圧器の水が、ほぼ無くなった',
-    } satisfies Record<RangeEnd, string>,
+    } satisfies Record<RangeEndOf<'pwr'>, string>,
   },
   stops: {
     atEnd: (reason: string) => `計算の範囲の端にいるので、これより先へは進めません（${reason}）。Step Back で戻るか、Reset でやり直してください。`,
@@ -309,7 +315,7 @@ export const ja = {
   },
   /** 組み替える値の名前と、入り切りの書き方 */
   settings: {
-    names: { doppler: 'ドップラーの係数', moderator: '減速材の係数', decay: '崩壊熱', auto: '自動スクラムの始めの値' } satisfies Record<SettingKey, string>,
+    names: { doppler: 'ドップラーの係数', moderator: '減速材の係数', void: 'ボイド係数', decay: '崩壊熱', auto: '自動スクラムの始めの値' } satisfies Record<SettingKey, string>,
     decay: { on: '有り', off: '無し' },
   },
   changes: {
@@ -490,5 +496,67 @@ export const ja = {
     planned: (change: string) => `${change} の予定`,
     plannedSkips: (names: string) => `（スクラムの後なので、${names}は入りません）`,
     older: (count: string) => `もっと古い ${count} 件も出す`,
+  },
+  /** 沸騰水型だけの文。ここに無いものは、上と同じ */
+  bwr: {
+    controls: {
+      /** 操作の名前。「圧力の調整」は、弁の開きを決めていないこと */
+      names: { rod: '制御棒', flow: '再循環の流量', valve: 'タービンの弁', autoScram: '自動スクラム' } satisfies Record<keyof ControlsOf<'bwr'>, string>,
+      regulator: '圧力の調整',
+      /** 操作の欄に見せる、短い名前。読み上げは、上の名前 */
+      short: { flow: '流量', valve: '弁' },
+      regulatorNote: '圧力に合わせて、タービンの弁を動かします。切ると、弁は、いまの開きで止まり、手で動かせます。',
+      /** 弁を動かせないわけ */
+      regulated: 'いまは、圧力の調整が動かしています。手で動かすには、「圧力の調整」を切ってください。',
+      scrammedValve: 'スクラムした後は、圧力の調整が弁を動かします。手では動かせません。Step Back で戻るか、Reset でやり直してください。',
+      scramNote: '全部の制御棒を下から入れて、核分裂を止めます。',
+      /** 標準と違う値に書く、弁の標準 */
+      free: '圧力の調整にまかせる',
+    },
+    events: {
+      flowArrived: '再循環の流量が目標に着いた',
+      valveArrived: 'タービンの弁が目標に着いた',
+      ends: {
+        prompt: '反応度が、即発臨界に届いた',
+        fuel: '燃料の平均の温度が、上限に届いた',
+        pressure: '原子炉の圧力が、上限に届いた',
+        depressurized: '原子炉の圧力が、下限に届いた',
+      } satisfies Record<RangeEndOf<'bwr'>, string>,
+    },
+    /** 標準と違う値に添える断り（UI-23） */
+    positive: 'ボイド係数は、ふつうの沸騰水型では負です。これは、ボイド係数を正にした、仮の原子炉です。',
+    plant: {
+      note: '部品の形、水面の高さ（水位は計算していない）、上ほど大きい泡は模式。泡の面積の合計が、泡の割合。水と蒸気と燃料の色は温度、白い印の長さは流れの大きさ。灰色の管は、温度を計算していない。',
+      pressure: '圧力',
+      void: '泡の割合',
+      pump: '再循環ポンプ',
+      valve: 'タービンの弁',
+      opening: (value: string) => `開き ${value}`,
+      /** 圧力の調整が切れている */
+      fixed: '固定',
+      bypass: '復水器への弁',
+    },
+    reactivity: { void: '泡', noSlow: '沸騰水型の実験では、キセノンを計算していません。' },
+    wave: { heat: '温度・圧力・泡', pressure: '原子炉の圧力', void: '泡の割合', flow: '再循環の流量' },
+    meters: { pressure: '原子炉の圧力', void: '泡の割合', fuelNote: (rated: string) => `定格 ${rated}` },
+    values: {
+      lostByBypass: '復水器への弁から逃げた熱',
+      lostByRelief: '逃がし弁から逃げた熱',
+      storedInSteam: '蒸気にたまった熱',
+      storedInWater: '水にたまった熱',
+      steamToWater: '蒸気から水へ',
+      bypass: '復水器への弁から',
+      relief: '逃がし弁から',
+      wasteNote: 'タービンが使う熱のうち電気にならないぶんと、復水器への弁から逃げる熱。復水器から海などへ捨てます。',
+      valve: 'タービンの弁の開き',
+      valveGoal: '圧力の調整の目標の開き',
+      valveGoalNote: 'いまの圧力から決まる、弁の開き。圧力の調整を切っている間は、弁は、これに従いません。',
+      flow: '再循環の流量',
+      exitQuality: '炉心の出口の、蒸気の割合（重さ）',
+      balancedVoid: '釣り合いの泡の割合',
+      balancedVoidNote: 'いまの熱・流量・圧力が続いたときに、泡の割合が落ち着く値。泡は、少し遅れて、この値に近づきます。',
+      trips: (power: string, high: string) => `自動スクラムの条件: 核分裂の出力が ${power} を超える。原子炉の圧力が ${high} を超える。`,
+    },
+    compare: { voidReactivity: '反応度: 泡', void: '泡の割合', pressure: '原子炉の圧力', flow: '再循環の流量', valve: 'タービンの弁の開き' },
   },
 };

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, createSession, type HistoryRecord, parsePlant, type Plant, type SectionLength, type Session, type State } from '../src/engine/pwr-only';
-import { type SampleId, SAMPLES } from '../src/samples';
-import { createPlayer, KEY_SECONDS, type KnobKey, LONG_SECONDS, type Player, RUN_LENGTHS, SPEEDS } from '../src/ui/model/player';
+import { type PwrSampleId as SampleId, SAMPLES } from '../src/samples';
+import { createPlayer, KEY_SECONDS, type KnobKey, LONG_SECONDS, RUN_LENGTHS, SPEEDS } from '../src/ui/model/player';
 import { changed, type Json, plantOf, randomNumbers } from './helpers';
+import type { Player } from './pwr';
 
 // 再生（UI-02・STP-05〜08。設計書 5.5、AD-24）。記録の列は、`createSession()` をじかに動かした列と、ビットまで比べる。
 

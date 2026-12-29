@@ -1,7 +1,8 @@
 // 共有 URL の書き方・検査・開いた履歴（SHR-01〜05、STP-10、設計書 5.12）
 import { describe, expect, it } from 'vitest';
+import type { State as AnyState } from '../src/engine';
 import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
-import { SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
+import { SAMPLE_IDS, type PwrSampleId as SampleId, SAMPLES } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH, type Shared, type ShareProblem } from '../src/share';
 import { plantOf, settingsOf } from '../src/share/experiment';
 import { FIGURES, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from '../src/share/look';
@@ -11,13 +12,17 @@ import { FAST_SAMPLE_IDS, randomNumbers } from './helpers';
 import { productRecords } from './records';
 import { checkReopen, go, opened, play, problem, read, settle, written } from './share-tools';
 
-/** 状態の中の、すべての値。文書の表の順に並べる（5.12） */
-const valuesOf = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls: c }: State): readonly unknown[] => [
+/** 状態の中の、すべての値。文書の表の順に並べる（5.12）。加圧水型だけ */
+const valuesOf = (state: AnyState): readonly unknown[] => {
+  if (state.type !== 'pwr') throw new Error('加圧水型の状態ではありません');
+  return pwrValues(state);
+};
+const pwrValues = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls: c }: State): readonly unknown[] => [
   tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', c.rod, c.pump, c.pumpSpeed, c.load,
   ...(slow === null ? [] : [slow.iodine, slow.xenon, slow.boron, c.boron]),
   c.autoScram,
 ];
-const isSame = (one: State, other: State): boolean => {
+const isSame = (one: AnyState, other: AnyState): boolean => {
   const [left, right] = [valuesOf(one), valuesOf(other)];
   return left.length === right.length && one.applied === other.applied && left.every((value, i) => Object.is(value, right[i]));
 };
@@ -43,7 +48,7 @@ describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
       if (!isSame(opening.state, state) || !isSame(opening.before!, before)) throw new Error(`違う状態: ${text}`);
       if (encodeShare(read(text)) !== text) throw new Error(`書き直すと違う: ${text}`);
       expect(rest).toEqual({ sample, look: shared.look, length: shared.length });
-      expect(settingsOf(found.definition)).toEqual(settingsOf(plant.definition));
+      expect(settingsOf(found)).toEqual(settingsOf(plant));
       if (text.includes('&set=')) seen.rebuilt += 1;
       if (state.decay.length === 0) seen.cold += 1;
       if (state.scram) seen.scram += 1;
@@ -80,7 +85,7 @@ describe('共有 URL の書き方（SHR-01、設計書 5.12）', () => {
   const listed = (each: State): string => valuesOf(each).map((value) => (typeof value === 'boolean' ? (value ? '1' : '0') : String(value))).join();
 
   it('初めの状態と、初めの見え方は書かない。組み替えたものだけを、決まった順に書く', () => {
-    for (const sample of SAMPLE_IDS) expect(written(sample, play(sample))).toBe(`v=1&e=${sample}`);
+    for (const sample of SAMPLE_IDS.pwr) expect(written(sample, play(sample))).toBe(`v=1&e=${sample}`);
     expect(written('rod-out-1', play('rod-out-1'), FIRST_LOOK, 60)).toBe('v=1&e=rod-out-1&len=60');
     expect(written('rod-out-1', play('rod-out-1', { auto: false, decay: false, moderator: -1.5, doppler: 0 }))).toBe('v=1&e=rod-out-1&set=doppler:0,moderator:-1.5,decay:0,auto:0');
     expect(written('steady-1', play('steady-1'), { figure: 'wave', wave: 'heat', span: 600, tab: 'compare' }, 0.1)).toBe('v=1&e=steady-1&fig=wave&wave=heat&span=600&tab=compare&len=0.1');
@@ -134,7 +139,7 @@ describe('共有 URL の書き方（SHR-01、設計書 5.12）', () => {
   it('記事の短い URL を開ける。鍵の順と、`set` の中の順は問わない', () => {
     const { sample, player, look, notice } = opened('len=60&e=rod-out-1&set=moderator:0,doppler:0&v=1');
     expect([sample, player.record.position, player.record.cause.kind, player.length, look, notice, player.openedAt]).toEqual(['rod-out-1', 0, 'initial', 60, FIRST_LOOK, null, null]);
-    expect(settingsOf(player.plant.definition)).toMatchObject({ doppler: 0, moderator: 0, decay: true });
+    expect(settingsOf(player.plant)).toMatchObject({ doppler: 0, moderator: 0, decay: true });
   });
   it('初めの状態と同じ `now` が書いてあっても、断らずに、始まりとして開く', () => {
     const { player } = opened(`v=1&e=steady-1&now=${listed(state('steady-1', 0))}`);
@@ -259,7 +264,7 @@ describe('共有 URL の検査（SHR-02）', () => {
 
 describe('共有 URL で開いた履歴（SHR-04、STP-10）', () => {
   it('その後を進めると、もとの履歴と、ビットまで同じになる。Reset は、定義の初めに戻る', () => {
-    for (const sample of SAMPLE_IDS) {
+    for (const sample of SAMPLE_IDS.pwr) {
       const player = go(play(sample, { doppler: -2 }), 1, 1, 1, 1, 1);
       const { player: other } = opened(written(sample, player));
       other.setAnimated(false);
@@ -271,7 +276,7 @@ describe('共有 URL で開いた履歴（SHR-04、STP-10）', () => {
       expect([other.record.state, other.record.cause.kind, other.openedAt, other.latest]).toEqual([initialState(player.plant), 'initial', null, 0]);
     }
   });
-  it.each(SAMPLE_IDS.filter((id) => SAMPLES[id].schedule.length > 0))('%s: 予定の操作の直前で開いて進めると、予定の操作が 1 回だけ入り、もとの履歴と同じになる（2F-02）', (sample) => {
+  it.each(SAMPLE_IDS.pwr.filter((id) => SAMPLES[id].schedule.length > 0))('%s: 予定の操作の直前で開いて進めると、予定の操作が 1 回だけ入り、もとの履歴と同じになる（2F-02）', (sample) => {
     const player = play(sample);
     player.nextEvent();
     settle(player);

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, type PlantEvent, type RangeEnd, type ScramReason, type Stop } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
-import { type Around, changeText, eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
+import { changeText, eventText, isLanguage, languageFor, stopText, TEXTS } from '../src/text';
 import { barPcm, celsius, clock, concentration, difference, fixed, knobPercent, megajoules, megawatts, percent, pressure, reactivity, shortClock, signed } from '../src/text/format';
 import { plantOf, standard } from './helpers';
+import type { Around } from './pwr';
 
 // 数値の書き方と、できごとの文（UI-05・07、GEN-04。設計書 5.9・5.10）
 
@@ -87,7 +88,7 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
     { kind: 'range-end', tick: 0, reason: 'boiling' },
   ];
   it('できごとの文', () => {
-    expect(EVENTS.map((event) => eventText(event, TEXTS.ja))).toEqual([
+    expect(EVENTS.map((event) => eventText('pwr', event, TEXTS.ja))).toEqual([
       '予定の操作: 制御棒 17.5%、負荷 90%、ポンプ 切、ポンプの回転 95%、自動スクラム 入',
       '予定の操作: 制御棒 17%、負荷 50%（スクラムの後なので、制御棒は入れていません）',
       '制御棒が目標に着いた',
@@ -96,24 +97,24 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
       'スクラム: 流量が低すぎる',
       '計算の範囲の端: 炉心の出口の水が、沸点に届いた',
     ]);
-    expect(eventText(EVENTS[1]!, TEXTS.en)).toBe('Scheduled operation: Rods 17%, Load 50% (not applied after the scram: Rods)');
+    expect(eventText('pwr', EVENTS[1]!, TEXTS.en)).toBe('Scheduled operation: Rods 17%, Load 50% (not applied after the scram: Rods)');
   });
 
   it('前の値があれば、「前 → 後」の形で書く。変わらない値には、矢印を書かない（UI-08、Q11）', () => {
     const before = { rod: 0.2, load: 1, pump: true, pumpSpeed: 1, autoScram: true };
     const change = { rod: 0.17, load: 1, pump: false, pumpSpeed: 0.95, autoScram: false } as const;
-    expect(changeText(change, TEXTS.ja, before)).toBe('制御棒 20% → 17%、負荷 100%、ポンプ 入 → 切、ポンプの回転 100% → 95%、自動スクラム 入 → 切');
-    expect(changeText(change, TEXTS.en, before)).toBe('Rods 20% → 17%, Load 100%, Pump on → off, Pump speed 100% → 95%, Auto scram on → off');
-    expect(changeText({ scram: true }, TEXTS.ja, before)).toBe('スクラム');
+    expect(changeText('pwr', change, TEXTS.ja, before)).toBe('制御棒 20% → 17%、負荷 100%、ポンプ 入 → 切、ポンプの回転 100% → 95%、自動スクラム 入 → 切');
+    expect(changeText('pwr', change, TEXTS.en, before)).toBe('Rods 20% → 17%, Load 100%, Pump on → off, Pump speed 100% → 95%, Auto scram on → off');
+    expect(changeText('pwr', { scram: true }, TEXTS.ja, before)).toBe('スクラム');
   });
 
   it('できごとに、そのときの値を添える。入れなかった操作は、変わったように書かない', () => {
     const plant = plantOf(standard());
     const state = { ...initialState(plant), neutron: 1.18, flow: 0.9, pressure: 16.5e6 };
     const around: Around = { plant, before: { ...state.controls, load: 0.9 }, state };
-    const scram = (reason: ScramReason): string => eventText({ kind: 'scram', tick: 0, reason }, TEXTS.ja, around);
+    const scram = (reason: ScramReason): string => eventText('pwr', { kind: 'scram', tick: 0, reason }, TEXTS.ja, around);
     expect((['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] as const).map(scram)).toEqual(['スクラム: 核分裂の出力が高すぎる（核分裂 118.0%）', 'スクラム: 圧力が高すぎる（16.50 MPa）', 'スクラム: 圧力が低すぎる（16.50 MPa）', 'スクラム: 流量が低すぎる（流量 90.0%）', 'スクラム: 手動']);
-    expect(EVENTS.slice(1).map((event) => eventText(event, TEXTS.ja, around))).toEqual([
+    expect(EVENTS.slice(1).map((event) => eventText('pwr', event, TEXTS.ja, around))).toEqual([
       '予定の操作: 制御棒 17%、負荷 90% → 50%（スクラムの後なので、制御棒は入れていません）',
       '制御棒が目標に着いた（20%）',
       '逃がし弁が開いた（16.50 MPa）',
@@ -135,14 +136,14 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
       { kind: 'cannot-compute', reason: 'not-finite' },
     ];
     for (const text of [TEXTS.ja, TEXTS.en]) {
-      const written = stops.map((stop) => stopText(stop, text, { slow: null }));
+      const written = stops.map((stop) => stopText(stop, text, { type: 'pwr', slow: null }));
       expect(written[0]).toBeNull();
       expect(new Set(written).size).toBe(stops.length);
       // 計算する実験では、目盛りの間隔だけが違う（P31）
       const slow = stops.map((stop) => stopText(stop, text, plantOf(SAMPLES['xenon-pit-1'])));
       expect(slow.filter((each, i) => each !== written[i])).toEqual([text.stops.slowMark]);
       expect([written[2], slow[2]].map((each) => each!.includes('24'))).toEqual([false, true]);
-      const reasons = (['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] satisfies ScramReason[]).map((reason) => eventText({ kind: 'scram', tick: 0, reason }, text));
+      const reasons = (['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] satisfies ScramReason[]).map((reason) => eventText('pwr', { kind: 'scram', tick: 0, reason }, text));
       expect(new Set(reasons).size).toBe(5);
     }
   });

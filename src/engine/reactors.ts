@@ -1,6 +1,6 @@
 // 炉型を見て、計算を選ぶ所（設計書 7.3、AD-38）
 import { BWR } from './bwr';
-import type { PlantOf, RangeEndOf, ReactorType, ReadingsOf, StateOf } from './kinds';
+import type { ChangeOf, PlantOf, RangeEndOf, ReactorType, ReadingsOf, StateOf } from './kinds';
 import { PWR } from './pwr';
 import type { Reactor } from './reactor';
 
@@ -24,3 +24,6 @@ export function inspect<T extends ReactorType>(plant: PlantOf<T>, state: StateOf
 
 /** 計算の範囲の端に届いているか（PHY-11・PHY-24）。届いていなければ `null` */
 export const rangeEnd = <T extends ReactorType>(plant: PlantOf<T>, state: StateOf<T>): RangeEndOf<T> | null => reactorOf<T>(plant).rangeEnd(plant, state);
+
+/** この状態で入れると、スクラムの後なので効かない、操作の項目（STP-08・STP-16） */
+export const skippedIn = <T extends ReactorType>(state: StateOf<T>, change: ChangeOf<T>): readonly string[] => (state.scram === null ? [] : reactorOf<T>(state).skippedIn(change));
