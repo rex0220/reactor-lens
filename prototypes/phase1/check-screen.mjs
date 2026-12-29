@@ -1,25 +1,34 @@
 // 製品の画面を、窓 38 通りで調べる（設計書 5.14・6.8・7.8、付録 C.7・C.17・C.23）。
-// 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-screen.mjs [何組目] [組の数] [文字の大きさ（%）] [写真を置く場所]
+// 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-screen.mjs [何組目] [組の数] [文字の大きさ（%）] [写真を置く場所]。組は、場面で分ける。6 組ずつ動かす
+// 場面は 1 度だけ作り、同じ場面のまま、窓の大きさだけを替えて調べる。写真は、その組の最後の場面で撮る
 // SCENES=谷,負荷を下げて 1 日 のように、場面も選べる
 import { launch } from './chrome.mjs';
 const SIZES = [[1920,1080],[1680,1050],[1440,900],[1366,768],[1366,650],[1280,800],[1280,720],[1280,600],[1200,600],[1199,680],[1180,820],[1024,768],[1024,680],[900,700],[820,1180],[768,1024],[768,680],[767,544],[767,543],[844,390],[740,360],[667,375],[640,360],[568,320],[480,544],[480,543],[480,320],[479,544],[430,932],[390,844],[390,667],[390,544],[360,740],[320,568],[320,544],[390,500],[360,480],[320,480]];
 const [part = 0, parts = 1, percent = 100] = process.argv.slice(2, 5).map(Number);
 // 直している間は、ONLY=320x480,1200x600 のように、窓を選べる
 const only = process.env.ONLY?.split(',');
+const sizes = SIZES.filter(([w, h]) => only?.includes(`${w}x${h}`) ?? true);
+const picked = process.env.SCENES?.split(',');
+// 前の場面の続きになる場面は、同じ組に入れる
+const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉']];
+const scenes = CHAINS.map((chain) => chain.filter((scene) => picked?.includes(scene) ?? true)).filter((chain) => chain.length > 0).filter((_, i) => i % parts === part).flat();
 const shots = process.argv[5];
 // 公開した版と比べるときは、その版のビルドを別のポートで出し、ADDRESS=http://localhost:4418/ のように選ぶ
 const address = process.env.ADDRESS ?? 'http://localhost:4417/';
-const probe = `(async () => {
-  const out = {}; let count = 0; const heights = {};
-  const add = (what, where) => { (out[what] ??= []).push(where); };
+const tools = `(() => {
+  const out = {}, heights = {}; let count = 0; // 見つかったものと高さは、窓ごとに分ける
+  const here = () => innerWidth + '×' + innerHeight;
+  const add = (what, where) => { ((out[here()] ??= {})[what] ??= []).push(where); };
   const big = ${percent} > 100, rem = ${percent} * 0.16;
   // 知らせが出ている間は、そのぶん（4rem）だけ、約束する高さが増える
   const isPromised = () => { const room = innerHeight - (one('.notice') ? 64 : 0); return !big && (innerWidth >= 1200 ? room >= 600 : innerWidth >= 768 && room >= 680); };
   const box = (e) => e.getBoundingClientRect();
   const one = (s) => document.querySelector(s);
   const hit = (a, b, m = 1) => a.left < b.right - m && b.left < a.right - m && a.top < b.bottom - m && b.top < a.bottom - m;
+  // 図は、大きさの知らせを受けてから描き直す。縦横の比が、いまの大きさと合うまで待つ
+  const isFitted = () => [...document.querySelectorAll('svg[role=img]')].every((e) => { const r = e.getBoundingClientRect(), [, , w, h] = e.getAttribute('viewBox').split(' ').map(Number); return r.width === 0 || Math.abs(w / h / (r.width / r.height) - 1) < 0.01; });
   const drawn = async () => { // 並びが 2 回続けて同じになるまで待つ
-    let before = ''; for (let i = 0; i < 20; i += 1) { await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); const now = [...document.querySelectorAll('.figure svg, .figure .absolute, .story')].map((e) => JSON.stringify(e.getBoundingClientRect()) + e.getAttribute('viewBox')).join(); if (now === before) return; before = now; }
+    let before = ''; for (let i = 0; i < 20; i += 1) { await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); const now = [...document.querySelectorAll('.figure svg, .figure .absolute, .story')].map((e) => JSON.stringify(e.getBoundingClientRect()) + e.getAttribute('viewBox')).join(); if (now === before && isFitted()) return; before = now; }
     add('並びが落ち着かない', innerWidth + '');
   };
   const controls = () => [...one('.controls').querySelectorAll('button')];
@@ -92,23 +101,33 @@ const probe = `(async () => {
   const tick = async (name) => { labels().find((e) => e.textContent.startsWith(name) && e.querySelector('input[type=checkbox]')).querySelector('input').click(); await new Promise((ok) => setTimeout(ok, 50)); await drawn(); };
   const SLOW = ['谷', '負荷を下げて 1 日', 'ホウ素'];
   const goal = async (value) => { const e = one('.controls input[inputmode=numeric]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 400)); await drawn(); };
-  const picked = ${JSON.stringify(process.env.SCENES?.split(',') ?? null)};
   const clipboard = (value) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
   const copy = async () => { one('header button').click(); await new Promise((ok) => setTimeout(ok, 100)); await drawn(); };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
-  for (const [turn, [scene, go]] of Object.entries(SCENES).entries()) {
-    if (picked && !picked.includes(scene)) continue;
+  const resized = async (w, h) => { for (let i = 0; i < 100 && (innerWidth !== w || innerHeight !== h); i += 1) await new Promise((ok) => requestAnimationFrame(ok)); if (innerWidth !== w || innerHeight !== h) throw new Error('窓が替わらない ' + w + '×' + h); };
+  let scene = '', turn = 0, lang = 'ja', fig = 0, isSlow = false, isBwr = false;
+  /** 場面を作る。図の数を返す */
+  const start = async (name) => {
+    [scene, turn] = [name, Object.keys(SCENES).indexOf(name)];
     one('button[lang=ja]').click(); await drawn(); // 前の場面は、英語で終わっている
-    await go();
-    const isSlow = one('.page.slow') !== null;
-    const isBwr = one('select').value.startsWith('bwr'); // 英語では字が長く、幅 1280 だけ 3 段になる（付録 C.23）
+    await SCENES[name]();
+    isSlow = one('.page.slow') !== null;
+    isBwr = one('select').value.startsWith('bwr'); // 英語では字が長く、幅 1280 だけ 3 段になる（付録 C.23）
     if (isSlow !== SLOW.includes(scene)) add('計算する実験かどうかが違う', scene);
-    // 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。横軸の長さと値の欄は、場面と図ごとに替える
-    for (const lang of ['ja', 'en']) for (const fig of isSlow ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
-      one('button[lang=' + lang + ']').click(); await drawn();
-      segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-      if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2][turn]].click(); await drawn(); }
-      segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
+    return isSlow ? 5 : 4;
+  };
+  /** 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。横軸の長さと値の欄は、場面と図ごとに替える */
+  const show = async (language, figure) => {
+    [lang, fig] = [language, figure];
+    one('button[lang=' + lang + ']').click(); await drawn();
+    segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
+    if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2][turn]].click(); await drawn(); }
+    segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
+  };
+  /** いまの場面を、窓の大きさを替えて調べる。狭い窓では、畳んだ欄を開いた所も */
+  const check = async (w, h) => {
+    await resized(w, h);
+    for (const open of innerWidth < 48 * rem ? [false, true] : [false]) {
       const more = one('button[aria-expanded]');
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
       await drawn(); count += 1;
@@ -132,22 +151,33 @@ const probe = `(async () => {
       for (const svg of document.querySelectorAll('svg')) { const r = box(svg); if (r.width === 0) continue; const texts = [...svg.querySelectorAll('text')]; const boxes = texts.map(box);
         for (const t of texts) if (parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a < 11.99) add('図の文字が小さい', at);
         boxes.forEach((b, i) => { if (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 2) add('図の文字がはみ出す', at + ' ' + texts[i].textContent); boxes.slice(i + 1).forEach((c, j) => { if (hit(b, c, 2.5)) add('図の文字が重なる', at + ' ' + texts[i].textContent + ' × ' + texts[i + 1 + j].textContent); }); }); }
-      if (['定格', '谷', '沸騰水型'].includes(scene) && fig === 0 && lang === 'ja' && !open) heights[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
+      if (['定格', '谷', '沸騰水型'].includes(scene) && fig === 0 && lang === 'ja' && !open) (heights[here()] ??= {})[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
     }
-  }
-  one('button[lang=ja]').click(); segments(['大きく見る図', 'Large figure']).children[2].click(); await drawn();
-  return { count, heights, out: Object.entries(out).map(([k, v]) => [k, v.length, v.slice(0, 3)]) };
+  };
+  const result = () => ({ count, heights, out: Object.fromEntries(Object.entries(out).map(([at, each]) => [at, Object.entries(each).map(([k, v]) => [k, v.length, v.slice(0, 3)])])) });
+  window.tools = { names: Object.keys(SCENES), start, show, check, resized, result };
 })()`;
-const page = await launch({ text: (16 * percent) / 100 }); let total = 0, bad = 0;
+const began = performance.now();
+const page = await launch({ text: (16 * percent) / 100 });
 // 途中を見せずに、すぐ着かせる
 await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-for (const [i, [w, h]] of SIZES.entries()) {
-  if (only ? !only.includes(`${w}x${h}`) : i % parts !== part) continue;
-  await page.size(w, h); await page.open(address);
-  if (await page.run('parseFloat(getComputedStyle(document.documentElement).fontSize)') !== (16 * percent) / 100) throw new Error('文字の大きさが変わっていません');
-  const { count, heights, out } = await page.run(probe); total += count;
-  console.log(`${w}×${h} ${JSON.stringify(heights)}`);
-  for (const [k, n, v] of out) { bad += n; console.log(`   ${k}: ${n} 例 ${v.join(' | ')}`); }
-  if (shots) await page.shot(`${shots}/screen-${percent}-${w}x${h}.png`);
+const sized = async (w, h) => { await page.size(w, h); await page.run(`tools.resized(${w}, ${h})`); };
+await page.size(1280, 800); await page.open(address);
+if (await page.run('parseFloat(getComputedStyle(document.documentElement).fontSize)') !== (16 * percent) / 100) throw new Error('文字の大きさが変わっていません');
+await page.run(tools);
+if (JSON.stringify(await page.run('tools.names')) !== JSON.stringify(CHAINS.flat())) throw new Error('場面の一覧が合いません');
+for (const scene of scenes) {
+  await sized(1280, 800);
+  const figures = await page.run(`tools.start('${scene}')`);
+  for (const lang of ['ja', 'en']) for (let fig = 0; fig < figures; fig += 1) {
+    await page.run(`tools.show('${lang}', ${fig})`);
+    for (const [w, h] of sizes) { await page.size(w, h); await page.run(`tools.check(${w}, ${h})`); }
+  }
 }
-console.log(`${total} 通り、見つかったもの ${bad}`, page.errors); await page.close();
+const { count, heights, out } = await page.run('tools.result()'); let bad = 0;
+for (const at of new Set([...sizes.map((size) => size.join('×')), ...Object.keys(out)])) {
+  console.log(`${at} ${JSON.stringify(heights[at] ?? {})}`);
+  for (const [k, n, v] of out[at] ?? []) { bad += n; console.log(`   ${k}: ${n} 例 ${v.join(' | ')}`); }
+}
+if (shots) { await page.run("tools.show('ja', 2)"); for (const [w, h] of sizes) { await sized(w, h); await page.shot(`${shots}/screen-${percent}-${w}x${h}.png`); } }
+console.log(`文字 ${percent}%、${scenes.join('・')}: ${count} 通り、見つかったもの ${bad}。${Math.round((performance.now() - began) / 1000)} 秒`, page.errors); await page.close();
