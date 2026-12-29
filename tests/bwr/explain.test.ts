@@ -133,7 +133,7 @@ describe('見どころ（UI-22、3B-03）', () => {
 
 describe('ボイド係数が正で、ずれが育っていくとき（3D-01・3F-01、P69）', () => {
   type Move = Parameters<ReturnType<typeof stage>['control']>[0];
-  /** `moves` を 0.1 秒おきに行い、1 秒ずつ進めて、「落ち着いている」と書いた時刻と、そのときからの熱出力の動きを集める */
+  /** `moves` を 0.1 秒おきに行い、1 秒ずつ進めて、「落ち着いている」と書いた時刻と、そのときからの熱出力の動きを集める。書いたかは `end` 秒まで、熱出力の動きは、その 60 秒後まで見る（3S-02） */
   const follow = (coefficient: number, moves: readonly Move[], end: number) => {
     const at = stage(bwr(['core.void', coefficient]));
     for (const [i, move] of moves.entries()) {
@@ -143,10 +143,10 @@ describe('ボイド係数が正で、ずれが育っていくとき（3D-01・3F
     const power = (): number => inspect(at.player.plant as BwrPlant, at.player.record.state as StateOf<'bwr'>).power / 3e7;
     const calms: { readonly at: number; readonly power: number }[] = [];
     let drift = 0;
-    while (at.seconds() < end && at.player.record.state.scram === null) {
+    while (at.seconds() < end + 60 && at.player.record.state.scram === null) {
       const story = at.step(1);
       for (const calm of calms) if (at.seconds() - calm.at <= 60) drift = Math.max(drift, Math.abs(power() - calm.power));
-      if (kindsOf(story).includes('calm')) calms.push({ at: at.seconds(), power: power() });
+      if (at.seconds() <= end && kindsOf(story).includes('calm')) calms.push({ at: at.seconds(), power: power() });
     }
     return { times: calms.map((calm) => calm.at), drift, scram: at.player.record.state.scram };
   };
@@ -169,8 +169,8 @@ describe('ボイド係数が正で、ずれが育っていくとき（3D-01・3F
   ] as const)('%s を、0.1 秒ごとに 1%% ずつ往復させた、小さいずれから育つときも、途中で書かない（3F-01）', (_, moves) => {
     for (const coefficient of [40, 60, 80, 100]) {
       const { times, drift, scram } = follow(coefficient, moves, 200);
-      expect([coefficient, drift < 0.05]).toEqual([coefficient, true]);
-      if (coefficient === 100) expect([times, scram?.reason ?? null]).toEqual([[], moves.length === 5 ? 'power' : null]);
+      expect([coefficient, times.length > 0, drift < 0.05]).toEqual([coefficient, coefficient < 80, true]);
+      if (coefficient === 100) expect(scram?.reason ?? null).toBe(moves.length === 5 ? 'power' : null);
     }
   });
   it('いまの反応度か、いまの増え方が 60 秒続いたときの反応度が、0.05 pcm 以上なら、数え直す。係数が 0 以下なら、数え直さない', () => {
