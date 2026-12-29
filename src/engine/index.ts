@@ -7,6 +7,8 @@ export { BWR_CONTROL_RANGES, BWR_CORE_RANGES } from './definition/bwr-ranges';
 export { BORON_RANGE, CONTROL_RANGES, CORE_RANGES } from './definition/ranges';
 export { FORMAT, parsePlant, type ParseResult, VERSION } from './definition/parse';
 export type { Range } from './definition/shape';
+/** 釣り合ったときの泡の割合。解説が、泡の割合の動きを、熱・流量・圧力に分けるのに使う（AD-46） */
+export { balancedVoid } from './bwr/void';
 export { rodShare } from './constants';
 export type { Change, ChangeOf, Controls, ControlsOf, Energy, EnergyOf, EventOf, Glance, GlanceOf, Plant, PlantDefinition, PlantEvent, PlantOf, RangeEnd, RangeEndOf, ReactorType, Readings, ReadingsOf, State, StateOf } from './kinds';
 export type { Failure } from './reactor';

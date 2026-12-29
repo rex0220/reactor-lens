@@ -1,7 +1,8 @@
-import type { EventOf, HistoryRecord, PlantOf, ReactorType } from '../engine';
+import type { EventOf, HistoryRecord, Plant, PlantOf, ReactorType, Readings } from '../engine';
 import type { Digest } from './digest';
 import type { Happened } from './happenings';
-import type { Headline, Story } from './topics';
+import type { Course } from './leg';
+import type { HeatTopic, Headline, PowerTopic, ReliefTopic, Story } from './topics';
 
 // どちらの炉型の解説にも使うもの（docs/architecture.md 5.9・7.9）。
 
@@ -20,6 +21,8 @@ export interface Told<T extends ReactorType = ReactorType> {
 export const TOPICS = 3;
 /** 並べるできごとの数の上限 */
 export const EVENTS = 3;
+/** 熱の行き先に書く大きさ。定格の 0.1%（3 MW） */
+export const NOTABLE = 0.001;
 
 /** 見出しに書く順 */
 const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out'] as const satisfies readonly EventOf<ReactorType>['kind'][];
@@ -44,6 +47,23 @@ export const isChange = <T extends ReactorType>({ what }: Pick<Happened<T>, 'wha
 export function plannedNext<T extends ReactorType>({ schedule }: PlantOf<T>, { state }: HistoryRecord<T>): Happened<T> | null {
   const [next] = schedule;
   return next === undefined ? null : ({ what: { kind: 'scheduled', tick: next.tick, change: next.change, skipped: [] }, before: state.controls, state } as unknown as Happened<T>);
+}
+
+/** 逃がし弁が、開いたか閉じたか。`isOpen` は、いま開いているか */
+export function reliefTopics<T extends ReactorType>(happened: readonly Happened<T>[], isOpen: boolean): readonly ReliefTopic[] {
+  const count = (kind: 'relief-open' | 'relief-close'): number => happened.filter(({ what }) => what.kind === kind).length;
+  const [opened, closed] = [count('relief-open'), count('relief-close')];
+  return opened + closed === 0 ? [] : [{ kind: 'relief', opened, closed, isOpen }];
+}
+/** 熱出力と反応度の動き。途中に山か谷があれば、2 つに分ける */
+export function powerTopics<T extends ReactorType>({ extreme, legs }: Course<T>): readonly PowerTopic<T>[] {
+  if (extreme === null) return [{ kind: 'power', leg: legs[0], extreme, half: null }];
+  return [{ kind: 'power', leg: legs[0], extreme, half: 'before' }, { kind: 'power', leg: legs[1], extreme, half: 'after' }];
+}
+/** 止まった後の熱。`fission` が `NOTABLE` に届かなければ、書かない */
+export function heatTopic({ rated, kinetics }: Plant, { power, decayPower }: Pick<Readings, 'power' | 'decayPower'>): HeatTopic {
+  const fission = power - decayPower;
+  return { kind: 'heat', power, share: power / rated.power, fission: fission >= NOTABLE * rated.power ? fission : null, decay: kinetics.decayGroups.length === 0 ? null : decayPower };
 }
 
 /** 話題と、話題に書いていないできごとから、解説を作る */

@@ -1,10 +1,12 @@
 import type { ControlsOf, RangeEndOf, ReactorType, ScramReason, SectionLength } from '../engine';
-import type { Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
+import type { BwrPending, BwrPlace, Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';
 import type { ShareProblem } from '../share';
 import type { Figure, Span, Tab, Wave } from '../share/look';
-import type { DestinationWords, LegWords, OffsetWords, ReliefWords, XenonWords } from './story';
+import type { BwrDestinationWords, BwrReliefWords, PressureWords, ReasonWords } from './bwr-story';
+import type { DestinationWords, OffsetWords, ReliefWords, XenonWords } from './story';
+import type { LegWords } from './story-parts';
 
 // 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -16,7 +18,24 @@ const along = (from: string, to: string): string => (from === to ? to : `${from}
 /** 熱の行き先と、たまる所 */
 const PLACES = { turbine: 'タービン', dump: '2 次系の弁', fuel: '燃料', water: '1 次系の水', steamSide: '2 次側' } satisfies Record<Place, string>;
 const GOING: Readonly<Record<Place, string>> = { turbine: 'タービン', dump: '2 次系の弁', fuel: '燃料にたまる', water: '1 次系の水にたまる', steamSide: '2 次側にたまる' };
-const COMPARED: Readonly<Record<Compared, string>> = { power: '熱出力', fuel: '燃料', water: '1 次系の水' };
+const COMPARED: Readonly<Record<Compared, string>> = { power: '熱出力', fuel: '燃料', water: '1 次系の水', void: '泡の割合' };
+/** 沸騰水型の、熱の行き先と、たまる所 */
+const BWR_PLACES = { turbine: 'タービン', bypass: '復水器', relief: '逃がし弁', fuel: '燃料', steam: '原子炉の蒸気', water: '原子炉の水' } satisfies Record<BwrPlace, string>;
+const BWR_GOING: Readonly<Record<BwrPlace, string>> = { ...BWR_PLACES, fuel: '燃料にたまる', steam: '原子炉の蒸気にたまる', water: '原子炉の水にたまる' };
+/** 泡の割合を動かしたわけ。後ろに「ため」か「分」が付く */
+function reasonIn({ cause, way, flow: [from, to] }: ReasonWords): string {
+  const grew = way > 0 ? '増えた' : '減った';
+  switch (cause) {
+    case 'heat':
+      return `燃料から水に伝わる熱が${way === 0 ? '動いた' : grew}`;
+    case 'flow':
+      return `再循環の流量が${way === 0 ? '動いた' : ` ${from} から ${to} に${grew}`}`;
+    case 'pressure':
+      return `圧力が${way === 0 ? '動いた' : way > 0 ? '上がった' : '下がった'}`;
+    case 'late':
+      return '少し前までの変化が遅れて出た';
+  }
+}
 /** キセノンの増減の内訳と、温度で反応度を動かすもの */
 const FLOWS = { fromIodine: 'ヨウ素から', fromFission: '核分裂から直接', absorbed: '中性子を吸って', decayed: '自然に壊れて' } satisfies Record<XenonPart, string>;
 const raised = (isRaising: boolean): string => (isRaising ? '増やし' : '減らし');
@@ -556,6 +575,55 @@ export const ja = {
       balancedVoid: '釣り合いの泡の割合',
       balancedVoidNote: 'いまの熱・流量・圧力が続いたときに、泡の割合が落ち着く値。泡は、少し遅れて、この値に近づきます。',
       trips: (power: string, high: string) => `自動スクラムの条件: 核分裂の出力が ${power} を超える。原子炉の圧力が ${high} を超える。`,
+    },
+    /** 解説。加圧水型と同じ言い回しで足りるものは、上の `story` を使う */
+    story: {
+      ends: {
+        pressure: (value: string) => `原子炉の圧力が ${value} になり、安全弁が開く圧力に届きました。安全弁の働きは計算していないので、ここで終わります。`,
+        depressurized: (value: string) => `原子炉の圧力が ${value} まで下がりました。水と蒸気の性質の式を確かめた範囲から外れるので、ここで終わります。`,
+      } satisfies Record<Exclude<RangeEndOf<'bwr'>, 'prompt' | 'fuel'>, (value: string) => string>,
+      highPressure: (limit: string, value: string | null) => `原子炉の圧力${among(value)}が ${limit} を超えたので、自動スクラムが働きました。`,
+      rods: {
+        entering: (rod: string) => `全部の制御棒が、下から入り始めました。いまの位置は、挿入 ${rod} です。`,
+        entered: '全部の制御棒が、下から入り切りました。',
+      },
+      relief: ({ opened, closed, isOpen, open }: BwrReliefWords) => {
+        if (opened + closed > 2) return `逃がし弁が ${opened} 回開きました。原子炉の圧力が ${open} を超えると開き始め、圧力が高いほど大きく開きます。いまは${isOpen ? '開いて' : '閉じて'}います。`;
+        if (closed === 0) return `原子炉の圧力が ${open} を超えて、逃がし弁が開き始めました。圧力が高いほど大きく開き、${open} まで下がると閉じます。`;
+        if (opened === 0) return `原子炉の圧力が ${open} まで下がって、逃がし弁が閉じました。`;
+        return isOpen ? `逃がし弁はいったん閉じましたが、原子炉の圧力がまた ${open} を超えて、開き始めました。` : `原子炉の圧力が ${open} を超えて逃がし弁が開き、${open} まで下がって閉じました。`;
+      },
+      pendings: { rods: '棒の位置と反応度', flow: '再循環の流量', valve: 'タービンの弁の開き' } satisfies Record<BwrPending, string>,
+      held: (valve: string) => `タービンの弁を、いまの開き（${valve}）で止めました。`,
+      cause: (from: string, to: string, isUp: boolean) => `泡の割合が ${from} から ${to} に${isUp ? '増え' : '減り'}ました。`,
+      pressure: ({ isUp, from, to, isExplained, isRelieving }: PressureWords) =>
+        `${isExplained ? `炉心で出る蒸気が、弁${isRelieving ? 'と逃がし弁' : ''}から出ていく蒸気より${isUp ? '多かった' : '少なかった'}ので、` : ''}原子炉の圧力は ${from} から ${to} に${isUp ? '上' : '下'}がりました。`,
+      bubbles: (isUp: boolean, from: string, to: string) => `泡の割合は ${from} から ${to} に${isUp ? '増え' : '減り'}ました。`,
+      /** 書いた桁で足すと、最後の 1 桁が、泡の割合の差とずれることがある（P41） */
+      reasons: {
+        main: (words: ReasonWords) => `主に、${reasonIn(words)}ためです（丸めた内訳で ${words.change} ポイント）。`,
+        also: (words: ReasonWords) => `${reasonIn(words)}分も、泡を${raised(words.isRaising)}ました（${words.change} ポイント）。`,
+        against: (words: ReasonWords) => `${reasonIn(words)}分は、逆に、泡を${raised(words.isRaising)}ました（${words.change} ポイント）。`,
+      },
+      effect: (isUp: boolean, isRaising: boolean, change: string) => `泡が${isUp ? '増えた' : '減った'}分は、反応度を ${change} pcm ${raised(isRaising)}ました。`,
+      noEffect: 'ボイド係数が 0 なので、泡が変わっても、反応度は変わりません。',
+      /** スクラムの後の、蒸気の行き先 */
+      routes: {
+        turbine: (valve: string) => `弁の開きは ${valve} で、蒸気は、まだタービンへ流れています。`,
+        bypass: (valve: string) => `弁の開きは ${valve} で、蒸気は、タービンを通さずに、復水器へ流しています。`,
+        closed: (valve: string) => `弁の開きは ${valve} で、蒸気は、ほとんど出ていっていません。`,
+      },
+      going: (list: readonly BwrDestinationWords[]) => `いまの熱の行き先は、${list.map(({ place, heat }) => `${BWR_GOING[place]} ${heat}`).join('、')} です。`,
+      coming: (list: readonly BwrDestinationWords[]) => `${list.map(({ place, heat }) => `${BWR_PLACES[place]}にたまっていた熱が ${heat}`).join('、')} 出ています。`,
+      places: { fuel: BWR_PLACES.fuel, steam: BWR_PLACES.steam, water: BWR_PLACES.water },
+      balanceWithRelief: (power: string, turbine: string, relief: string) => `出る熱の ${power} MW と、出ていく熱（タービン ${turbine} MW、逃がし弁 ${relief} MW）が、釣り合っています。`,
+      lessons: {
+        /** `isRaising` は、泡が反応度を増やしたか。燃料は、その逆 */
+        flow: (isRaising: boolean) => `制御棒は始めと同じ位置のまま、再循環の流量で、熱出力が変わりました。泡が${raised(isRaising)}た反応度を、燃料が${isRaising ? '温まって' : '冷えて'}打ち消しています。`,
+        rods: '始めと違うのは、制御棒の位置だけです。加圧水型と違い、タービンの弁が圧力に合わせて動くので、熱出力は、始めの大きさに戻りきりません。',
+      },
+      /** ボイド係数が正になりうるしくみ（UI-23） */
+      mechanism: '水は、中性子を遅くする一方で、少し吸いもするので、水のほかに中性子を遅くするものがあれば、泡が増えて水が減ったときに、吸われる分が減り、係数が正になることがあります。',
     },
     compare: { voidReactivity: '反応度: 泡', void: '泡の割合', pressure: '原子炉の圧力', flow: '再循環の流量', valve: 'タービンの弁の開き' },
   },

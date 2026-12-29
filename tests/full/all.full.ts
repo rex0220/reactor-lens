@@ -3,6 +3,7 @@ import { expect, inject, it } from 'vitest';
 import { COMBINATIONS, SLOW_SAMPLE_IDS } from '../helpers';
 import { type BwrCaseName, bwrIndexes, checkBwrOutcomes } from '../checks/bwr-outcomes';
 import { checkBwrRandom } from '../checks/bwr-random';
+import { checkBwrCase, checkBwrStories, STORY_CASES } from '../checks/bwr-stories';
 import { checkCorners, CORNERS } from '../checks/corners';
 import { checkOutcomes } from '../checks/outcomes';
 import { checkPrompt, PROMPT_TRIALS } from '../checks/prompt';
@@ -46,6 +47,8 @@ const CHECKS = {
   'TST-12 係数 −100': outcomesOf('係数 −100'),
   'TST-12 係数 +10': outcomesOf('係数 +10'),
   'TST-13 沸騰水型のでたらめな操作': (part) => checkBwrRandom(part + 1, 50),
+  'UI-22 圧力と泡の解説、21 の操作': (part) => checkBwrCase(STORY_CASES[part]!),
+  'UI-22 圧力と泡の解説、でたらめな操作': (part) => checkBwrStories(part + 1, 5),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

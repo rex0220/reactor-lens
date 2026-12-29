@@ -27,7 +27,7 @@ const bandOf = (list: readonly Glance[]): Band => {
   return { low: Math.min(...powers), high: Math.max(...powers), lowReactivity: Math.min(...totals), highReactivity: Math.max(...totals) };
 };
 /** すべてを並べて数え上げた答え。同じ高さなら、早いほう */
-function counted(list: readonly Glance[]): Omit<Digest, 'calm' | 'flows'> {
+function counted(list: readonly Glance[]): Omit<Digest, 'calm' | 'flows' | 'voids'> {
   const powers = list.map(({ power }) => power);
   const turnAt = (index: number) => ({ at: list[index] as Glance, before: bandOf(list.slice(0, index + 1)), after: bandOf(list.slice(index)) });
   return { first: list[0] as Glance, last: list.at(-1) as Glance, all: bandOf(list), top: turnAt(powers.indexOf(Math.max(...powers))), bottom: turnAt(powers.indexOf(Math.min(...powers))) };
@@ -47,7 +47,7 @@ describe('書いた桁の数字（1RB-07・1E-01）', () => {
 
 describe('区間の要約（AD-28・AD-29）', () => {
   it('書いた桁の数字は、画面と同じく、0 から離れるほうへ丸める', () => {
-    expect([1.04, 1.05, 1.06, -1.04, -1.05, -1.06, -0.04, 0].map(written)).toEqual([10, 11, 11, -10, -11, -11, 0, 0]);
+    expect([1.04, 1.05, 1.06, -1.04, -1.05, -1.06, -0.04, 0].map((value) => written(value))).toEqual([10, 11, 11, -10, -11, -11, 0, 0]);
   });
 
   it('山と谷と、そこまで・そこからの幅が、数え上げた答えと同じ。2 つをつなげても同じ', () => {
@@ -56,7 +56,7 @@ describe('区間の要約（AD-28・AD-29）', () => {
       // 同じ値が何度も出るように、少ない種類から選ぶ
       const list = Array.from({ length: 2 + Math.floor(random() * 12) }, (_, tick) => glance(tick, 97 + Math.floor(random() * 6), [Math.floor(random() * 9) - 4, 0, 0]));
       const whole = digestOf(list);
-      expect(whole).toEqual({ ...counted(list), calm: null, flows: null });
+      expect(whole).toEqual({ ...counted(list), calm: null, flows: null, voids: null });
       const cut = 1 + Math.floor(random() * (list.length - 1));
       // 後の区間は、前の区間の終わりから始まる
       expect(joinDigests(digestOf(list.slice(0, cut)), digestOf(list.slice(cut - 1)))).toEqual(whole);
@@ -71,7 +71,7 @@ describe('区間の要約（AD-28・AD-29）', () => {
     const digestFor = (marks: readonly (readonly [tick: number, scale: number])[]): Digest => {
       const digester = createDigester(slow, from, null);
       digester.tick(glance(0, 100, [0, 0, 0]));
-      for (const [tick, scale] of marks) digester.mark(tick, rates(scale));
+      for (const [tick, scale] of marks) digester.mark({ ...from, tick }, rates(scale));
       return digester.end() as Digest;
     };
     const flowsOf = (seconds: number) => ({ fromIodine: 4 * seconds, fromFission: 3 * seconds, absorbed: 2 * seconds, decayed: seconds });

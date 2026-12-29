@@ -1,21 +1,23 @@
-import type { Glance, Plant } from '../engine/pwr-only';
-import { type Band, type Digest as AnyDigest, written } from './digest';
-
-type Digest = AnyDigest<'pwr'>;
+import type { Glance, GlanceOf, Plant, PlantOf, ReactorType } from '../engine';
+import { type Band, type Digest, written } from './digest';
 
 // 熱出力がどう動き、それを反応度で説明できるか（docs/architecture.md 5.9、AD-28）。
 // 理由は、値がそのとおりのときだけ書く。当てはまらなければ、値だけを書く。
 
-/** 反応度の内訳。キセノンとホウ素は、計算しない原子炉では 0 のままなので、選ばれない（6.9） */
+/** 反応度の内訳（加圧水型）。キセノンとホウ素は、計算しない原子炉では 0 のままなので、選ばれない（6.9） */
 export const PARTS = ['rods', 'doppler', 'moderator', 'xenon', 'boron'] as const;
 export type Part = (typeof PARTS)[number];
+/** 反応度の内訳（沸騰水型） */
+export type BwrPart = 'rods' | 'doppler' | 'void';
+/** 炉型ごとの、反応度の内訳 */
+export type PartOf<T extends ReactorType> = { readonly pwr: Part; readonly bwr: BwrPart }[T];
 
 /** 反応度を、いちばん動かしたもの */
-export interface Mover {
-  readonly part: Part;
+export interface Mover<P extends Part | BwrPart = Part> {
+  readonly part: P;
   /** 反応度の差（比）。反応度の合計と同じ向き */
   readonly change: number;
-  /** わけになる値の前と後。制御棒なら挿入率、ドップラーなら燃料、減速材なら 1 次系の温度（K）、キセノンなら量、ホウ素なら濃度（ppm） */
+  /** わけになる値の前と後。制御棒なら挿入率、ドップラーなら燃料、減速材なら 1 次系の温度（K）、キセノンなら量、ホウ素なら濃度（ppm）、泡なら泡の割合 */
   readonly from: number;
   readonly to: number;
 }
@@ -26,25 +28,35 @@ export interface Mover {
 export type Reason = 'sign' | 'still' | 'through' | 'same' | 'facts';
 
 /** 2 つの時刻の間の、熱出力（定格を 1 とする）と反応度の動き */
-export interface Leg {
+export interface Leg<P extends Part | BwrPart = Part> {
   readonly reason: Reason;
   /** 熱出力が、書いた桁で上がったら 1、下がったら −1 */
   readonly move: -1 | 0 | 1;
   readonly power: readonly [from: number, to: number];
   readonly reactivity: readonly [from: number, to: number];
   /** 反応度の合計が、書いた桁で動いていなければ null */
-  readonly mover: Mover | null;
+  readonly mover: Mover<P> | null;
 }
 
 const pcm = (reactivity: number): number => written(reactivity * 1e5);
 const signOf = (value: number): -1 | 0 | 1 => (value > 0 ? 1 : value < 0 ? -1 : 0);
 
-function moverOf(from: Glance, to: Glance): Mover | null {
+/** 反応度の内訳の動きを、並べる */
+const MOVES: { readonly [T in ReactorType]: (from: GlanceOf<T>, to: GlanceOf<T>) => readonly Mover<PartOf<T>>[] } = {
+  pwr(from, to) {
+    const slowOf = (key: 'xenon' | 'boron'): readonly [number, number] => [from.slow?.[key] ?? 0, to.slow?.[key] ?? 0];
+    const causes = { rods: [from.rod, to.rod], doppler: [from.fuel, to.fuel], moderator: [from.water, to.water], xenon: slowOf('xenon'), boron: slowOf('boron') } as const;
+    return PARTS.map((part) => ({ part, change: to.reactivity[part] - from.reactivity[part], from: causes[part][0], to: causes[part][1] }));
+  },
+  bwr(from, to) {
+    const causes = { rods: 'rod', doppler: 'fuel', void: 'void' } as const;
+    return (['rods', 'doppler', 'void'] as const).map((part) => ({ part, change: to.reactivity[part] - from.reactivity[part], from: from[causes[part]], to: to[causes[part]] }));
+  },
+};
+export function moverOf<T extends ReactorType>(type: T, from: GlanceOf<T>, to: GlanceOf<T>): Mover<PartOf<T>> | null {
   const way = signOf(pcm(to.reactivity.total) - pcm(from.reactivity.total));
   if (way === 0) return null;
-  const slowOf = (key: 'xenon' | 'boron'): readonly [number, number] => [from.slow?.[key] ?? 0, to.slow?.[key] ?? 0];
-  const causes = { rods: [from.rod, to.rod], doppler: [from.fuel, to.fuel], moderator: [from.water, to.water], xenon: slowOf('xenon'), boron: slowOf('boron') } as const;
-  const [main] = PARTS.map((part) => ({ part, change: to.reactivity[part] - from.reactivity[part], from: causes[part][0], to: causes[part][1] }))
+  const [main] = [...MOVES[type](from, to)]
     .filter(({ change }) => signOf(pcm(change)) === way)
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   return main ?? null;
@@ -58,7 +70,7 @@ function isFissionLed({ rated, kinetics }: Plant, from: Glance, to: Glance): boo
 }
 
 /** `seen` は、その間の、すべての刻みの幅。`isStopped` は、スクラムの後か */
-function legOf(plant: Plant, from: Glance, to: Glance, seen: Band, isStopped: boolean): Leg {
+function legOf<T extends ReactorType>(plant: PlantOf<T>, from: GlanceOf<T>, to: GlanceOf<T>, seen: Band, isStopped: boolean): Leg<PartOf<T>> {
   const { rated } = plant;
   const percent = (watts: number): number => written((watts / rated.power) * 100);
   const [before, after] = [percent(from.power), percent(to.power)];
@@ -83,7 +95,7 @@ function legOf(plant: Plant, from: Glance, to: Glance, seen: Band, isStopped: bo
     move,
     power: [from.power / rated.power, to.power / rated.power],
     reactivity: [from.reactivity.total, to.reactivity.total],
-    mover: moverOf(from, to),
+    mover: moverOf<T>(plant.type, from, to),
   };
 }
 
@@ -94,17 +106,17 @@ export interface Extreme {
   readonly power: number;
 }
 /** 区間の動き。途中に山か谷があれば、そこまでと、そこからに分ける。両方あれば、前と後から遠いほうで分ける */
-export type Course = { readonly extreme: null; readonly legs: readonly [Leg] } | { readonly extreme: Extreme; readonly legs: readonly [Leg, Leg] };
+export type Course<T extends ReactorType> = { readonly extreme: null; readonly legs: readonly [Leg<PartOf<T>>] } | { readonly extreme: Extreme; readonly legs: readonly [Leg<PartOf<T>>, Leg<PartOf<T>>] };
 
-export function courseOf(plant: Plant, { first, last, all, top, bottom }: Digest, isStopped = false): Course {
+export function courseOf<T extends ReactorType>(plant: PlantOf<T>, { first, last, all, top, bottom }: Digest<T>, isStopped = false): Course<T> {
   const percent = ({ power }: Glance): number => written((power / plant.rated.power) * 100);
   const [before, after] = [percent(first), percent(last)];
   const over = percent(top.at) - Math.max(before, after);
   const under = Math.min(before, after) - percent(bottom.at);
-  if (over <= 0 && under <= 0) return { extreme: null, legs: [legOf(plant, first, last, all, isStopped)] };
+  if (over <= 0 && under <= 0) return { extreme: null, legs: [legOf<T>(plant, first, last, all, isStopped)] };
   const [kind, turn] = over >= under ? (['peak', top] as const) : (['trough', bottom] as const);
   return {
     extreme: { kind, tick: turn.at.tick, power: turn.at.power / plant.rated.power },
-    legs: [legOf(plant, first, turn.at, turn.before, isStopped), legOf(plant, turn.at, last, turn.after, isStopped)],
+    legs: [legOf<T>(plant, first, turn.at, turn.before, isStopped), legOf<T>(plant, turn.at, last, turn.after, isStopped)],
   };
 }

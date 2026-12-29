@@ -34,7 +34,7 @@ export function createDigests<T extends ReactorType>(plant: PlantOf<T>, current:
       digester = createDigester<T>(plant, from, null); // 落ち着いた条件は、開いた所から数える
     },
     tick: (glance) => now().tick(glance),
-    mark: (state) => now().mark(state.tick, inspect<T>(plant, state)),
+    mark: (state) => now().mark(state, inspect<T>(plant, state)),
     attach(record, oldest) {
       const digest = digester?.end();
       // いちばん古い記録は「始まり」に作り替えられていて、戻れない区間の要約を持たせない（1RA-04）

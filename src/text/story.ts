@@ -1,10 +1,12 @@
-import type { ChangeOf, RangeEndOf, ReactorType, ReadingsOf, ScramReason } from '../engine';
-import type { BwrTopic, Destination, Drive, Extreme, Happened, Leg, Mover, Pending, Story as AnyStory, Topic, XenonPart } from '../explain';
-import { changeText, eventText } from './events';
+import type { RangeEndOf, ReadingsOf, ScramReason } from '../engine';
+import type { Destination, Drive, Pending, Story as AnyStory, Topic, XenonPart } from '../explain';
+import { tellBwr } from './bwr-story';
+import { eventText } from './events';
 import * as f from './format';
 import type { Text } from './index';
+import { amountsOf, digitsFor, happenedText, megawatts, tellShared, unless } from './story-parts';
 
-// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9）。言い回しは、言語ごとの辞書が持つ。
+// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9）。言い回しは、言語ごとの辞書が持つ。沸騰水型の話題は bwr-story.ts。
 
 type Story = AnyStory<'pwr'>;
 type Readings = ReadingsOf<'pwr'>;
@@ -18,12 +20,6 @@ export interface ToldStory {
   readonly events: string | null;
 }
 
-/** 熱出力と反応度の動きに書くこと。反応度は、数だけ。`way` は、熱出力の動いた向き */
-export interface LegWords {
-  readonly way: 'up' | 'down';
-  readonly power: readonly [from: string, to: string];
-  readonly reactivity: readonly [from: string, to: string];
-}
 /** 逃がし弁に書くこと。`open` と `close` は、開く圧力と閉じる圧力 */
 export interface ReliefWords {
   readonly opened: number;
@@ -57,10 +53,6 @@ export interface OffsetWords {
   readonly water: readonly [from: string, to: string];
 }
 
-const megawatts = (watts: number, n = 0): string => f.fixed(watts / 1e6, n);
-/** 値が、条件と同じ数字になるなら書かない */
-const unless = (value: string, limit: string): string | null => (value === limit ? null : value);
-
 function endText({ plant }: Story, reason: RangeEnd, readings: Readings, { story: { ends: t } }: Text): string {
   const { water, steam } = plant.pressurizer;
   const values: Record<RangeEnd, string> = {
@@ -91,47 +83,6 @@ function scramText({ plant: { trips } }: Story, { reason, isScheduled, value, dr
   return `${cause()}${gap}${written === share(0) ? t.falling : written === share(1) ? t.fallen : t.partly(written)}`;
 }
 
-/** 起きたこと 1 つ。`plant` の時刻で、いつかも書く */
-function happenedText<T extends ReactorType>({ plant }: AnyStory<T>, { what, before, state }: Happened<T>, text: Text, isTimed: boolean): string {
-  const told = what.kind === 'control' ? text.history.control(changeText<T>(plant.type, what.change, text, before)) : eventText<T>(plant.type, what, text, { plant, before, state });
-  return isTimed ? text.story.at(told, f.clock(what.tick / plant.ticksPerSecond, text.time)) : told;
-}
-
-/** キセノンの量の書き方。0.01 より小さい動きは、1 桁細かく書く。3 桁では、内訳の差が見えないため */
-const amountsOf = (from: number, to: number): ((value: number) => string) => (value) => f.fixed(value, digitsFor(from, to));
-const digitsFor = (from: number, to: number): 3 | 4 => (Math.abs(to - from) < 0.01 ? 4 : 3);
-function moverText({ part, change, from, to }: Mover, text: Text): string {
-  const { story: t, reactivity, gap } = text;
-  const amount = amountsOf(from, to);
-  const writers: Record<Mover['part'], (value: number) => string> = {
-    rods: (value) => f.percent(value, 1),
-    doppler: (value) => f.celsius(value, 1),
-    moderator: (value) => f.celsius(value, 1),
-    xenon: amount,
-    boron: (value) => `${f.concentration(value)} ppm`,
-  };
-  const write = writers[part];
-  const main = t.mover(change > 0, reactivity.parts[part], f.reactivity(change));
-  return write(from) === write(to) ? main : `${main}${gap}${t.causes[part](write(from), write(to), to > from)}`;
-}
-function legText({ reason, move, power, reactivity, mover }: Leg, text: Text): string {
-  const { story: t, gap } = text;
-  const words: LegWords = { way: move < 0 ? 'down' : 'up', power: [f.percent(power[0], 1), f.percent(power[1], 1)], reactivity: [f.pcm(reactivity[0]), f.pcm(reactivity[1])] };
-  return [t.legs[reason](words), ...(mover === null ? [] : [moverText(mover, text)])].join(gap);
-}
-function powerText({ plant }: Story, leg: Leg, extreme: Extreme | null, half: 'before' | 'after' | null, text: Text): string {
-  const { story: t, gap } = text;
-  const told = legText(leg, text);
-  if (extreme === null) return told;
-  if (half === 'after') return t.after(told);
-  return `${t.extreme[extreme.kind](f.clock(extreme.tick / plant.ticksPerSecond, text.time), f.percent(extreme.power, 1))}${gap}${t.before(told)}`;
-}
-
-function heatText({ plant }: Story, { power, share, fission, decay }: Extract<Topic, { kind: 'heat' }>, { story: { heat: t } }: Text): string {
-  const [total, ofRated] = [megawatts(power), f.percent(share, 1)];
-  if (decay === null) return fission === null ? t.none(total) : t.fissionOnly(total, ofRated);
-  return fission === null ? t.decayOnly(megawatts(decay), f.percent(decay / plant.rated.power, 1)) : t.both(total, ofRated, megawatts(fission), megawatts(decay));
-}
 function coolingText(drive: Drive, flow: number, destinations: readonly Destination[], isFaint: boolean, { story: { cooling: t }, gap }: Text): string {
   const words = (isPart: (heat: number) => boolean): readonly DestinationWords[] =>
     destinations.filter(({ heat }) => isPart(heat)).map(({ place, heat }) => ({ place, heat: `${megawatts(Math.abs(heat), isFaint ? 1 : 0)} MW` }));
@@ -225,12 +176,8 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
       return t.relief({ ...topic, open: f.pressure(plant.pressurizer.reliefOpen), close: f.pressure(plant.pressurizer.reliefClose) });
     case 'pending':
       return t.pending(topic.what.map((what: Pending) => t.pendings[what]));
-    case 'heat':
-      return heatText(story, topic, text);
     case 'cooling':
       return coolingText(topic.drive, topic.flow, topic.destinations, topic.isFaint, text);
-    case 'power':
-      return powerText(story, topic.leg, topic.extreme, topic.half, text);
     case 'calm':
       return calmText(topic.readings, topic.share, text);
     case 'since':
@@ -251,28 +198,6 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
       return tellShared<'pwr'>(story, topic, text);
   }
 }
-/** どちらの炉型でも書く話題 */
-function tellShared<T extends ReactorType>(story: AnyStory<T>, topic: Extract<Topic | BwrTopic, { kind: 'changed' | 'auto-scram' | 'standing' | 'planned' | 'guide' }>, text: Text): string {
-  const { story: t, gap } = text;
-  const { plant, headline } = story;
-  switch (topic.kind) {
-    case 'changed':
-      // 操作だけの記録では、時刻は見出しにある
-      return `${t.sentence((topic.changes as readonly Happened<T>[]).map((change) => happenedText(story, change, text, headline.kind === 'section')))}${topic.isIdle ? `${gap}${t.idleLoad}` : ''}`;
-    case 'auto-scram':
-      return topic.isOn ? t.autoScram.on : t.autoScram.off;
-    case 'standing':
-      return t.standing(f.percent(topic.power, 1), f.pcm(topic.reactivity));
-    case 'planned': {
-      const { what, before } = topic.next as Happened<T>;
-      const change = ('change' in what ? what.change : {}) as ChangeOf<T>;
-      return t.planned(f.clock(what.tick / plant.ticksPerSecond, text.time), changeText<T>(plant.type, change, text, before));
-    }
-    case 'guide':
-      return t.guide(text.controls.step, text.controls.run);
-  }
-}
-
 function tellHeadline({ headline, plant: { type, ticksPerSecond } }: AnyStory, text: Text): string {
   const { story: t } = text;
   const time = (tick: number): string => f.clock(tick / ticksPerSecond, text.time);
@@ -286,7 +211,7 @@ export function tellStory(story: AnyStory, text: Text): ToldStory {
   const { others, omitted } = story;
   return {
     headline: tellHeadline(story, text),
-    topics: isBwr(story) ? story.topics.map((topic) => tellShared(story, topic, text)) : (story as Story).topics.map((topic) => tellTopic(story as Story, topic, text)),
+    topics: isBwr(story) ? story.topics.map((topic) => tellBwr(story, topic, text)) : (story as Story).topics.map((topic) => tellTopic(story as Story, topic, text)),
     events: others.length === 0 ? null : text.story.events(others.map((one) => happenedText(story, one, text, true)), omitted === 0 ? null : f.fixed(omitted, 0)),
   };
 }

@@ -1,10 +1,11 @@
 import type { GlanceOf, Plant, PlantOf, Readings, ReadingsOf, ReactorType, StateOf, XenonRates } from '../engine';
+import { joinShares, type VoidShares, watchVoids } from './voids';
 
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
 // 記録の値だけを比べると、途中の山や、反応度の符号の変わり目を見落とす（1B-02・1RB-01・1RB-05）。
 
-/** 画面に書く桁（0.1）での値を、10 倍した整数。上がった・下がった・同じは、書いた数字どうしで決める（1RB-07）。丸め方は、書くとき（src/text/format.ts の `fixed`）と同じ */
-export const written = (value: number): number => Math.round(Number(value.toFixed(1)) * 10) || 0;
+/** 画面に書く桁（小数 n 桁。ふつうは 0.1）での値を、整数にしたもの。上がった・下がった・同じは、書いた数字どうしで決める（1RB-07）。丸め方は、書くとき（src/text/format.ts の `fixed`）と同じ */
+export const written = (value: number, n: 1 | 2 | 3 = 1): number => Math.round(Number(value.toFixed(n)) * 10 ** n) || 0;
 
 /** ある間の、熱出力（W）と反応度の幅 */
 export interface Band {
@@ -30,6 +31,8 @@ export interface Digest<T extends ReactorType = ReactorType> {
   readonly calm: number | null;
   /** キセノンの増減の 4 つの内訳の、この間の和（6.9）。量は、定格で釣り合ったときを 1 とする。計算しない原子炉では null */
   readonly flows: XenonRates | null;
+  /** 泡の割合の動きの内訳（7.9）。加圧水型では null */
+  readonly voids: VoidShares | null;
 }
 /** `scale` 倍した `rates` を足す */
 const addRates = (sum: XenonRates, rates: XenonRates, scale: number): XenonRates => ({
@@ -52,12 +55,30 @@ export const storesOf = ({ power, fuelToWater, waterToSteam, turbine, dump }: Re
   steamSide: waterToSteam - turbine - dump,
 });
 
+/** 熱のたまる所（沸騰水型）。蒸気が押し縮められると、熱は水へ移る */
+export interface BwrStores {
+  readonly fuel: number;
+  readonly steam: number;
+  readonly water: number;
+}
+export const bwrStoresOf = ({ power, fuelToWater, turbine, bypass, relief, steamToWater }: ReadingsOf<'bwr'>): BwrStores => ({
+  fuel: power - fuelToWater,
+  steam: fuelToWater - turbine - bypass - relief - steamToWater,
+  water: steamToWater,
+});
+
 /** 「落ち着いている」の条件（1B-04・1RB-03、付録 D.1）。反応度の大きさ、熱の出入りの差（W）、続く長さ（秒） */
 const CALM = { reactivity: 0.1e-5, heat: 0.5e6, seconds: 10 } as const;
 /** まだ熱がたまるか減っていると書く大きさ（W）。落ち着いている条件の、裏返し */
 export const NOTABLE_STORE = CALM.heat;
-/** 沸騰水型の「落ち着いている」は、まだ判断しない（設計書 7.13 の 4 で足す） */
-const isQuiet = (readings: Readings): boolean => readings.type === 'pwr' && Math.abs(readings.reactivity.total) < CALM.reactivity && Object.values(storesOf(readings)).every((rate) => Math.abs(rate) < CALM.heat);
+const isQuiet = (readings: Readings): boolean =>
+  Math.abs(readings.reactivity.total) < CALM.reactivity && Object.values(readings.type === 'bwr' ? bwrStoresOf(readings) : storesOf(readings)).every((rate) => Math.abs(rate) < CALM.heat);
+/** 流量・棒・手で決めた弁が、目標に着いているか（7.9）。加圧水型では、条件にしない */
+function isArrived(state: StateOf<ReactorType>): boolean {
+  if (state.type !== 'bwr') return true;
+  const { rod, flow, valve, controls } = state;
+  return rod === controls.rod && flow === controls.flow && (controls.valve === null || valve === controls.valve);
+}
 /** 落ち着いた条件が、十分に長く続いているか */
 export const isCalm = ({ ticksPerSecond }: Pick<Plant, 'ticksPerSecond'>, { calm, last }: Pick<Digest, 'calm' | 'last'>): boolean => calm !== null && last.tick - calm >= CALM.seconds * ticksPerSecond;
 
@@ -74,7 +95,7 @@ export interface Digester<T extends ReactorType = ReactorType> {
   /** 区間の初めと、すべての刻みで呼ぶ */
   tick(now: GlanceOf<T>): void;
   /** 区間の初め、0.1 秒の目盛り、終わりで呼ぶ */
-  mark(tick: number, readings: ReadingsOf<T>): void;
+  mark(state: StateOf<T>, readings: ReadingsOf<T>): void;
   /** まだ何も受け取っていなければ null */
   end(): Digest<T> | null;
 }
@@ -82,7 +103,8 @@ export interface Digester<T extends ReactorType = ReactorType> {
  * 状態 `from` からの区間の要約を始める。`calm` は、前の記録の要約から引き継ぐ。
  * 予定の操作が入る区間では引き継がない。何もしていない間だけを数えるため。
  */
-export function createDigester<T extends ReactorType>({ schedule, tickSeconds, slow }: PlantOf<T>, from: StateOf<T>, calm: number | null): Digester<T> {
+export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: StateOf<T>, calm: number | null): Digester<T> {
+  const { schedule, tickSeconds, slow } = plant;
   const due = schedule[from.applied];
   let since = due !== undefined && due.tick <= from.tick ? null : calm;
   let first: GlanceOf<T> | null = null;
@@ -92,6 +114,7 @@ export function createDigester<T extends ReactorType>({ schedule, tickSeconds, s
   let bottom: Turn<T> | null = null;
   let flows = slow && NO_FLOWS;
   let past: { readonly tick: number; readonly rates: XenonRates } | null = null;
+  const voids = watchVoids<T>(plant);
   const see = (turn: Turn<T> | null, isNew: boolean, now: GlanceOf<T>, here: Band, whole: Band): Turn<T> =>
     turn === null || isNew ? { at: now, before: whole, after: here } : { at: turn.at, before: turn.before, after: wider(turn.after, here) };
   return {
@@ -99,12 +122,14 @@ export function createDigester<T extends ReactorType>({ schedule, tickSeconds, s
       const here = point(now);
       first ??= now;
       last = now;
+      voids?.tick(now);
       all = all === null ? here : wider(all, here);
       top = see(top, top !== null && now.power > top.at.power, now, here, all);
       bottom = see(bottom, bottom !== null && now.power < bottom.at.power, now, here, all);
     },
-    mark(tick, readings) {
-      since = isQuiet(readings) ? (since ?? tick) : null;
+    mark(state, readings) {
+      const { tick } = state;
+      since = isQuiet(readings) && isArrived(state) ? (since ?? tick) : null;
       if (flows === null || readings.type !== 'pwr' || readings.slow === null) return;
       const { rates } = readings.slow;
       // 前に見たときからの和。その間の速さは、まっすぐ変わったとみなす（台形）
@@ -112,7 +137,7 @@ export function createDigester<T extends ReactorType>({ schedule, tickSeconds, s
       if (past !== null) flows = addRates(addRates(flows, past.rates, half), rates, half);
       past = { tick, rates };
     },
-    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows })),
+    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows, voids: voids === null ? null : voids.end() })),
   };
 }
 
@@ -127,5 +152,6 @@ export function joinDigests<T extends ReactorType>(a: Digest<T>, b: Digest<T>): 
     bottom: join(a.bottom, b.bottom, b.bottom.at.power < a.bottom.at.power),
     calm: b.calm,
     flows: a.flows && b.flows && addRates(a.flows, b.flows, 1),
+    voids: a.voids && b.voids && joinShares(a.voids, b.voids),
   };
 }

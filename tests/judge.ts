@@ -1,15 +1,17 @@
 import { expect } from 'vitest';
+import type { GlanceOf, ReactorType } from '../src/engine';
 import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
-import type { Leg, Story, Topic } from '../src/explain';
+import type { Extreme, Leg, PartOf, PowerTopic, Story as AnyStory, Topic } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
 import { isLedByFission, judgeSlow, type SlowCounts, slowCounts } from './judge-slow';
+import type { Story } from './pwr';
 
 // 解説に書いたことを、すべての刻みの値と、別に比べる（UI-05・GEN-04。設計書 5.9、AD-28）。
 
 /** 書いた桁（0.1）の数字。画面と同じ書き方で丸める。書式は、作るのが遅いので、使い回す */
 const { format } = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, useGrouping: false });
-const digit = (value: number): number => Number(format(value));
-const pcm = (reactivity: number): number => digit(reactivity * 1e5);
+export const digit = (value: number): number => Number(format(value));
+export const pcm = (reactivity: number): number => digit(reactivity * 1e5);
 
 /** 途中で終わらなければ、どの記録の区間よりも先まで行く長さ */
 const LONGEST = Math.max(...SECTION_LENGTHS) as SectionLength;
@@ -105,24 +107,10 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
   claim(last.tick === state.tick, '計算し直し');
 
   const told = topics.flatMap((topic) => (topic.kind === 'power' ? [topic] : []));
-  const [highest, lowest] = [powers.reduce((a, b) => Math.max(a, b)), powers.reduce((a, b) => Math.min(a, b))];
-  const outside = { peak: digit(highest - Math.max(percent(first), percent(last))), trough: digit(Math.min(percent(first), percent(last)) - lowest) };
-  if (told.length > 0) {
-    const { extreme } = told[0]!;
-    claim(extreme !== null || (outside.peak <= 0 && outside.trough <= 0), '山か谷を書いていない');
-    if (extreme !== null) {
-      const at = glances.find(({ tick }) => tick === extreme.tick) as Glance;
-      claim(percent(at) === (extreme.kind === 'peak' ? highest : lowest) && digit(extreme.power * 100) === percent(at), '山か谷の値');
-      claim(outside[extreme.kind] === Math.max(outside.peak, outside.trough) && outside[extreme.kind] > 0, '山と谷の選び方');
-    }
-    told.forEach(({ leg, half }, i) => {
-      sum.reasons[leg.reason] += 1;
-      claim(half === (extreme === null ? null : i === 0 ? 'before' : 'after'), 'そこまでと、その後');
-      const inside = extreme === null ? glances : glances.filter(({ tick }) => (half === 'before' ? tick <= extreme.tick : tick >= extreme.tick));
-      judgeLeg(leg, inside, percent, claim);
-      if (state.scram !== null && !['same', 'facts'].includes(leg.reason)) claim(isLedByFission(plant, inside[0] as Glance, inside.at(-1) as Glance), '止まった後の、熱出力の動きのわけ');
-    });
-  }
+  const outside = judgeCourse<'pwr'>(told, glances, percent, movesOf, claim, (leg, inside) => {
+    sum.reasons[leg.reason] += 1;
+    if (state.scram !== null && !['same', 'facts'].includes(leg.reason)) claim(isLedByFission(plant, inside[0] as Glance, inside.at(-1) as Glance), '止まった後の、熱出力の動きのわけ');
+  });
 
   for (const topic of topics) {
     if (topic.kind === 'unsettled') {
@@ -159,8 +147,8 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
 const NAMES = /[12] (?=次系|次側|区間|点|時間に)/g;
 /** 文の中の数字を、並べ替えて返す。符号も含める */
 const numbersIn = (written: string): string[] => (written.replace(NAMES, '').match(/[+−±]?\d(?:[\d,]*\d)?(?:\.\d+)?/g) ?? []).sort();
-/** 2 つの言語の文を調べる（UI-05・GEN-04）。抜けた値や、違う数字があれば例外 */
-export function readable(story: Story): void {
+/** 2 つの言語の文を調べる（UI-05・GEN-04・REL-05）。抜けた値、違う数字、使わない言葉があれば例外 */
+export function readable(story: AnyStory): void {
   const [ja, en] = [tellStory(story, TEXTS.ja), tellStory(story, TEXTS.en)];
   const linesOf = ({ headline, topics, events }: typeof ja): string[] => [headline, ...topics, ...(events === null ? [] : [events])];
   const [mine, theirs] = [linesOf(ja), linesOf(en)];
@@ -171,13 +159,54 @@ export function readable(story: Story): void {
   mine.forEach((written, i) => {
     const other = theirs[i] as string;
     if ([written, other].some((line) => line.trim() !== line || line === '' || /undefined|NaN|null|\[object|Infinity| {2}|。。|\.\.|（）|\(\)/.test(line))) fail('文が崩れている');
+    if ([written, other].some((line) => /モデル|見本|初めて|唯一|first ever|the only/i.test(line))) fail('使わない言葉がある');
     if (/[ぁ-んァ-ヶ一-龠。、「」（）]/.test(other)) fail('英語の文に、日本語が残っている');
     if (numbersIn(written).join() !== numbersIn(other).join()) fail(`数字が違う（${numbersIn(written).join(' ')} と ${numbersIn(other).join(' ')}）`);
   });
 }
 
-function judgeLeg({ reason, move, power, reactivity, mover }: Leg, inside: readonly Glance[], percent: (glance: Glance) => number, claim: (isTrue: boolean, what: string) => void): void {
-  const [a, b] = [inside[0] as Glance, inside.at(-1) as Glance];
+/** 反応度の内訳ごとの、動いた分と、わけになる値の前と後 */
+export type Moves = Readonly<Record<string, readonly [change: number, from: unknown, to: unknown]>>;
+const movesOf = (a: Glance, b: Glance): Moves => {
+  const change = (part: 'rods' | 'doppler' | 'moderator' | 'xenon' | 'boron'): number => b.reactivity[part] - a.reactivity[part];
+  return { rods: [change('rods'), a.rod, b.rod], doppler: [change('doppler'), a.fuel, b.fuel], moderator: [change('moderator'), a.water, b.water], xenon: [change('xenon'), a.slow?.xenon, b.slow?.xenon], boron: [change('boron'), a.slow?.boron, b.slow?.boron] };
+};
+type Claim = (isTrue: boolean, what: string) => void;
+
+/** 前と後から、山と谷がはみ出した大きさ（書いた桁） */
+export interface Outside {
+  readonly peak: number;
+  readonly trough: number;
+}
+/** 熱出力と反応度の動き。山か谷の選び方と、わけを調べる。`percent` は、書いた桁の熱出力 */
+export function judgeCourse<T extends ReactorType>(told: readonly PowerTopic<T>[], glances: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, moves: (a: GlanceOf<T>, b: GlanceOf<T>) => Moves, claim: Claim, watch: (leg: AnyLeg, inside: readonly GlanceOf<T>[]) => void = () => {}): Outside {
+  const powers = glances.map(percent);
+  const [first, last] = [powers[0] as number, powers.at(-1) as number];
+  const [highest, lowest] = [powers.reduce((a, b) => Math.max(a, b)), powers.reduce((a, b) => Math.min(a, b))];
+  const outside = { peak: digit(highest - Math.max(first, last)), trough: digit(Math.min(first, last) - lowest) };
+  if (told.length === 0) return outside;
+  const { extreme } = told[0]!;
+  claim(extreme !== null || (outside.peak <= 0 && outside.trough <= 0), '山か谷を書いていない');
+  if (extreme !== null) judgeExtreme(extreme, glances, percent, outside, claim);
+  told.forEach(({ leg, half }, i) => {
+    claim(half === (extreme === null ? null : i === 0 ? 'before' : 'after'), 'そこまでと、その後');
+    const inside = extreme === null ? glances : glances.filter(({ tick }) => (half === 'before' ? tick <= extreme.tick : tick >= extreme.tick));
+    judgeLeg<T>(leg, inside, percent, moves, claim);
+    watch(leg, inside);
+  });
+  return outside;
+}
+/** 山か谷の値と、選び方 */
+export function judgeExtreme<T extends ReactorType>({ kind, tick, power }: Extreme, glances: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, outside: Outside, claim: Claim): void {
+  const at = percent(glances.find((glance) => glance.tick === tick) as GlanceOf<T>);
+  const all = glances.map(percent);
+  claim(at === all.reduce((a, b) => (kind === 'peak' ? Math.max(a, b) : Math.min(a, b))) && digit(power * 100) === at, '山か谷の値');
+  claim(outside[kind] === Math.max(outside.peak, outside.trough) && outside[kind] > 0, '山と谷の選び方');
+}
+
+type AnyLeg = Leg<PartOf<ReactorType>>;
+function judgeLeg<T extends ReactorType>({ reason, move, power, reactivity, mover }: AnyLeg, inside: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, moves: (a: GlanceOf<T>, b: GlanceOf<T>) => Moves, claim: Claim): void {
+  const [a, b] = [inside[0] as GlanceOf<T>, inside.at(-1) as GlanceOf<T>];
   claim(digit(power[0] * 100) === percent(a) && digit(power[1] * 100) === percent(b) && reactivity[0] === a.reactivity.total && reactivity[1] === b.reactivity.total, '前と後の値');
   claim(Math.sign(percent(b) - percent(a)) === move, '上がり下がり');
   const rho = inside.map(({ reactivity: { total } }) => pcm(total));
@@ -187,12 +216,14 @@ function judgeLeg({ reason, move, power, reactivity, mover }: Leg, inside: reado
   if (reason === 'still') claim(end < 0 && end > start, '反応度はまだ逆の符号');
   if (reason === 'through') claim(start < 0 && end >= 0, '反応度が符号を越えた');
   if (reason === 'same') claim(move === 0, '熱出力は同じ');
-  const way = Math.sign(rho.at(-1)! - rho[0]!);
-  const parts = ['rods', 'doppler', 'moderator', 'xenon', 'boron'] as const;
-  if (mover === null) return claim(way === 0 || parts.every((part) => Math.sign(pcm(b.reactivity[part] - a.reactivity[part])) !== way), '反応度を動かしたものを書いていない');
-  const change = (part: (typeof parts)[number]): number => b.reactivity[part] - a.reactivity[part];
-  claim(way !== 0 && Math.sign(mover.change) === way && mover.change === change(mover.part), '反応度を動かしたものの向き');
-  claim(parts.every((part) => change(part) * way <= mover.change * way), 'いちばん動かしたもの');
-  const causes = { rods: [a.rod, b.rod], doppler: [a.fuel, b.fuel], moderator: [a.water, b.water], xenon: [a.slow?.xenon, b.slow?.xenon], boron: [a.slow?.boron, b.slow?.boron] } as const;
-  expect([mover.from, mover.to]).toEqual(causes[mover.part]);
+  judgeMover(mover, moves(a, b), Math.sign(rho.at(-1)! - rho[0]!), claim);
+}
+/** 反応度を、いちばん動かしたもの。`way` は、反応度の合計の、書いた数字の向き */
+function judgeMover(mover: AnyLeg['mover'], moves: Moves, way: number, claim: Claim): void {
+  const all = Object.values(moves);
+  if (mover === null) return claim(way === 0 || all.every(([change]) => Math.sign(pcm(change)) !== way), '反応度を動かしたものを書いていない');
+  const [change, from, to] = moves[mover.part] as Moves[string];
+  claim(way !== 0 && Math.sign(mover.change) === way && mover.change === change, '反応度を動かしたものの向き');
+  claim(all.every(([other]) => other * way <= mover.change * way), 'いちばん動かしたもの');
+  expect([mover.from, mover.to]).toEqual([from, to]);
 }

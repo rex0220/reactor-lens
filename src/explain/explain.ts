@@ -1,11 +1,11 @@
 import type { ReactorType } from '../engine';
-import { type HistoryRecord, inspect, type Plant, type PlantEvent, type Readings, type State } from '../engine/pwr-only';
+import { type HistoryRecord, inspect, type Plant, type Readings, type State } from '../engine/pwr-only';
 import { explainBwr } from './bwr';
 import { type Digest as AnyDigest, isCalm, NOTABLE_STORE, storesOf, written } from './digest';
 import { happenedIn, type Happened as AnyHappened } from './happenings';
-import { type Course, courseOf } from './leg';
+import { courseOf } from './leg';
 import { backTopics, isStill, offsetTopics, rodsOutTopic, xenonTopics } from './slow';
-import { EVENTS, hasPassed, isChange, plannedNext, storyOf, type Told, TOPICS } from './story';
+import { EVENTS, hasPassed, heatTopic, isChange, NOTABLE, plannedNext, powerTopics, reliefTopics, storyOf, type Told, TOPICS } from './story';
 import type { Destination, Difference, Drive, Pending, Story, Topic } from './topics';
 
 type Digest = AnyDigest<'pwr'>;
@@ -13,8 +13,6 @@ type Happened = AnyHappened<'pwr'>;
 
 // 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.9）。沸騰水型は、bwr.ts で選ぶ。
 
-/** 熱の行き先に書く大きさ。定格の 0.1%（3 MW） */
-const NOTABLE = 0.001;
 /** 水が浮く力が、こすれの力のこの割合より小さければ、勢いで流れているとみなす（1B-05） */
 const CARRIED = 0.8;
 
@@ -28,11 +26,6 @@ function scramTopics(happened: readonly Happened[], { dropped }: Readings): read
     return [{ kind: 'scram', reason, isScheduled, value: values[reason], dropped: dropped ?? 0 }];
   }
   return [];
-}
-function reliefTopics(happened: readonly Happened[], { reliefOpen: isOpen }: State): readonly Topic[] {
-  const count = (kind: PlantEvent['kind']): number => happened.filter(({ what }) => what.kind === kind).length;
-  const [opened, closed] = [count('relief-open'), count('relief-close')];
-  return opened + closed === 0 ? [] : [{ kind: 'relief', opened, closed, isOpen }];
 }
 function changeTopics(happened: readonly Happened[]): readonly Topic[] {
   const changes = happened.filter(isChange<'pwr'>).slice(-EVENTS);
@@ -52,10 +45,9 @@ function pendingTopics(happened: readonly Happened[], { controls, scram }: State
 }
 
 /** 止まった後の、熱と冷やし方（1B-05） */
-function shutdownTopics({ rated, kinetics }: Plant, { controls }: State, readings: Readings): readonly [heat: Topic, cooling: Topic] {
-  const { power, decayPower, turbine, dump, flow, forces } = readings;
-  const notable = NOTABLE * rated.power;
-  const fission = power - decayPower;
+function shutdownTopics(plant: Plant, { controls }: State, readings: Readings): readonly [heat: Topic, cooling: Topic] {
+  const { turbine, dump, flow, forces } = readings;
+  const notable = NOTABLE * plant.rated.power;
   const drive = (): Drive => {
     if (controls.pump) return 'pump';
     if (written(flow * 100) === 0) return 'faint';
@@ -68,7 +60,7 @@ function shutdownTopics({ rated, kinetics }: Plant, { controls }: State, reading
   const isFaint = large.length === 0;
   const destinations = isFaint ? all.slice(0, 1).filter(({ heat }) => written(heat / 1e6) !== 0) : large;
   return [
-    { kind: 'heat', power, share: power / rated.power, fission: fission >= notable ? fission : null, decay: kinetics.decayGroups.length === 0 ? null : decayPower },
+    heatTopic(plant, readings),
     { kind: 'cooling', drive: drive(), flow, destinations, isFaint },
   ];
 }
@@ -108,15 +100,10 @@ function sinceTopics({ start, rated, slow }: Plant, { controls, slow: now }: Sta
   return [{ kind: 'since', differences, power: share, reactivity, lesson: lessonFor() }];
 }
 
-/** 熱出力と反応度の動き。途中に山か谷があれば、2 つに分ける */
-function powerTopics({ extreme, legs }: Course): readonly Topic[] {
-  if (extreme === null) return [{ kind: 'power', leg: legs[0], extreme, half: null }];
-  return [{ kind: 'power', leg: legs[0], extreme, half: 'before' }, { kind: 'power', leg: legs[1], extreme, half: 'after' }];
-}
 /** 運転中の、熱出力と反応度の動きと、熱のたまる所。落ち着いていれば、始めとの違い */
 function runningTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null): readonly Topic[] {
   if (digest === null) return standingTopics(plant, readings);
-  const course = courseOf(plant, digest);
+  const course = courseOf<'pwr'>(plant, digest);
   if (course.extreme === null && course.legs[0].reason === 'same' && isCalm(plant, digest) && isStill(plant, state, readings)) return [calmTopic(plant, readings), ...sinceTopics(plant, state, readings)];
   return [...powerTopics(course), ...unsettledTopics(readings)];
 }
@@ -128,7 +115,7 @@ function sectionTopics(plant: Plant, state: State, readings: Readings, digest: D
     return offset.length > 0 ? [...offset, ...xenon, ...sinceTopics(plant, state, readings)] : [...runningTopics(plant, state, readings, digest), ...xenon];
   }
   const back = backTopics(plant, readings, digest, NOTABLE * plant.rated.power);
-  if (back.length > 0) return [...back, ...(digest === null ? [] : powerTopics(courseOf(plant, digest, true))), ...xenon];
+  if (back.length > 0) return [...back, ...(digest === null ? [] : powerTopics(courseOf<'pwr'>(plant, digest, true))), ...xenon];
   const [heat, cooling] = shutdownTopics(plant, state, readings);
   const [crossing = null] = happened.flatMap(({ what }) => (what.kind === 'rods-out' ? [what] : [])).slice(-1);
   if (crossing !== null) return [rodsOutTopic(readings, crossing), ...xenon, heat];
@@ -175,7 +162,7 @@ function explainPwr(told: Told<'pwr'>): Story<'pwr'> {
   const urgent: readonly Topic[] = [
     ...(readings.end === null ? [] : [{ kind: 'end', reason: readings.end, readings } as const]),
     ...scramTopics(happened, readings),
-    ...reliefTopics(happened, state),
+    ...reliefTopics(happened, state.reliefOpen),
     ...changeTopics(happened),
   ];
   const usual = before === null ? firstTopics(plant, last, readings) : hasPassed(told) ? sectionTopics(plant, state, readings, digest, happened) : pendingTopics(happened, state);

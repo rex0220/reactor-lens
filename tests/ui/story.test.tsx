@@ -1,12 +1,13 @@
 import { within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_IDS, SAMPLES } from '../../src/samples';
+import type { ReactorType } from '../../src/engine';
+import { SAMPLE_IDS } from '../../src/samples';
 import { tellStory, TEXTS } from '../../src/text';
 import { createPlayer } from '../../src/ui/model/player';
 import { createTeller } from '../../src/ui/model/teller';
-import { plantOf } from '../helpers';
 import { choose, history, pass, press, reason, region, settle, show, slide } from './page';
 import { setCost } from './setup';
+import { plantFor } from './stage';
 
 // 解説の欄（UI-05・UI-12。設計書 5.9）。文そのものは story.test.ts、書き換える時刻は teller.test.ts で調べる。
 
@@ -18,12 +19,12 @@ function panel(name = '解説'): readonly string[] {
 }
 
 describe('解説の欄（UI-05）', () => {
-  it.each(SAMPLE_IDS.pwr)('%s: 見出し・段落・できごとを、日本語でも英語でも、そのまま出す', (id) => {
+  it.each([...SAMPLE_IDS.pwr, ...SAMPLE_IDS.bwr])('%s: 見出し・段落・できごとを、日本語でも英語でも、そのまま出す', (id) => {
     show();
     choose(id);
-    const player = createPlayer(plantOf(SAMPLES[id]));
+    const player = createPlayer<ReactorType>(plantFor(id));
     player.setAnimated(false);
-    const teller = createTeller(player);
+    const teller = createTeller<ReactorType>(player);
     const check = (): void => {
       for (const [language, button, name] of [['en', 'English', 'What happened'], ['ja', '日本語', '解説']] as const) {
         press(button);

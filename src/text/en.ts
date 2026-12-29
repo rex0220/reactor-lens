@@ -1,4 +1,5 @@
-import type { Compared, Pending, Place, XenonPart } from '../explain';
+import type { BwrPlace, Compared, Pending, Place, XenonPart } from '../explain';
+import type { ReasonWords } from './bwr-story';
 import type { Text } from './index';
 
 // 英語の文。形は ja.ts と同じ。
@@ -9,7 +10,28 @@ const along = (from: string, to: string): string => (from === to ? to : `${from}
 const series = (list: readonly string[]): string => (list.length < 2 ? list.join() : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const PLACES = { turbine: 'the turbine', dump: 'the dump valve', fuel: 'the fuel', water: 'the primary water', steamSide: 'the secondary side' } satisfies Record<Place, string>;
 const GOING: Readonly<Record<Place, string>> = { ...PLACES, fuel: 'storage in the fuel', water: 'storage in the primary water', steamSide: 'storage in the secondary side' };
-const COMPARED: Readonly<Record<Compared, string>> = { power: 'thermal power', fuel: 'the fuel', water: 'the primary water' };
+const COMPARED: Readonly<Record<Compared, string>> = { power: 'thermal power', fuel: 'the fuel', water: 'the primary water', void: 'the void fraction' };
+const BWR_PLACES = { turbine: 'the turbine', bypass: 'the condenser', relief: 'the relief valve', fuel: 'the fuel', steam: 'the reactor steam', water: 'the reactor water' } satisfies Record<BwrPlace, string>;
+const BWR_GOING: Readonly<Record<BwrPlace, string>> = { ...BWR_PLACES, fuel: 'storage in the fuel', steam: 'storage in the reactor steam', water: 'storage in the reactor water' };
+/** 泡の割合を動かしたわけ。`because` の後に続く形 */
+function clauseOf({ cause, way, flow: [from, to] }: ReasonWords): string {
+  switch (cause) {
+    case 'heat':
+      return way === 0 ? 'the heat from the fuel to the water changed' : `${way > 0 ? 'more' : 'less'} heat went from the fuel to the water`;
+    case 'flow':
+      return `the recirculation flow ${way === 0 ? 'changed' : `${way > 0 ? 'rose' : 'fell'} from ${from} to ${to}`}`;
+    case 'pressure':
+      return `the pressure ${way === 0 ? 'changed' : way > 0 ? 'rose' : 'fell'}`;
+    case 'late':
+      return 'earlier changes showed up late';
+  }
+}
+/** 同じわけの、主語になる形 */
+function subjectOf({ cause, way, flow: [from, to] }: ReasonWords): string {
+  const move = way === 0 ? 'change' : way > 0 ? 'rise' : 'fall';
+  if (cause === 'late') return 'Earlier changes, showing up late,';
+  return `The ${move} in ${{ heat: 'heat from the fuel to the water', flow: `recirculation flow${way === 0 ? '' : ` from ${from} to ${to}`}`, pressure: 'pressure' }[cause]}`;
+}
 /** 文の中での、反応度の内訳の名前 */
 const inner = (part: string): string => (part === 'Doppler' ? part : `${part === 'Xenon' || part === 'Boron' ? '' : 'the '}${part.toLowerCase()}`);
 const PENDINGS: Record<Pending, string> = { rods: 'the rod position and the reactivity', load: 'the turbine load', flow: 'the primary flow', boron: 'the boron concentration and its reactivity' };
@@ -519,6 +541,47 @@ export const en: Text = {
       balancedVoid: 'Void fraction in balance',
       balancedVoidNote: 'Where the void fraction would settle if the heat, flow and pressure stayed as they are now. The bubbles follow it with a short delay.',
       trips: (power, high) => `Automatic scram: fission power over ${power}; reactor pressure over ${high}.`,
+    },
+    story: {
+      ends: {
+        pressure: (value) => `The reactor pressure reached ${value}, high enough to open the safety valves. They are not calculated, so the calculation ends here.`,
+        depressurized: (value) => `The reactor pressure fell to ${value}. The formulas for water and steam were not checked this low, so the calculation ends here.`,
+      },
+      highPressure: (limit, value) => `The reactor pressure${among(value)} went over ${limit}, and the automatic scram acted.`,
+      rods: { entering: (rod) => `All the control rods have started to go in from below. They are ${rod} in now.`, entered: 'All the control rods have gone all the way in from below.' },
+      relief: ({ opened, closed, isOpen, open }) => {
+        if (opened + closed > 2) return `The relief valve opened ${opened} ${opened === 1 ? 'time' : 'times'}. It starts to open when the reactor pressure goes over ${open}, and opens wider as the pressure rises. It is ${isOpen ? 'open' : 'closed'} now.`;
+        if (closed === 0) return `The reactor pressure went over ${open} and the relief valve started to open. It opens wider as the pressure rises, and closes when it falls to ${open}.`;
+        if (opened === 0) return `The reactor pressure fell to ${open} and the relief valve closed.`;
+        return isOpen ? `The relief valve closed, but the reactor pressure went over ${open} again and it started to open.` : `The reactor pressure went over ${open} and the relief valve opened. It closed when the pressure fell to ${open}.`;
+      },
+      pendings: { rods: PENDINGS.rods, flow: 'the recirculation flow', valve: 'the turbine valve opening' },
+      held: (valve) => `The turbine valve stays where it is now (${valve} open).`,
+      cause: (from, to, isUp) => `The void fraction ${isUp ? 'rose' : 'fell'} from ${from} to ${to}.`,
+      pressure: ({ isUp, from, to, isExplained, isRelieving }) =>
+        `${isExplained ? `The core made ${isUp ? 'more' : 'less'} steam than went out through the ${isRelieving ? 'turbine valve and the relief valve' : 'turbine valve'}, so the` : 'The'} reactor pressure ${isUp ? 'rose' : 'fell'} from ${from} to ${to}.`,
+      bubbles: (isUp, from, to) => `The void fraction ${isUp ? 'rose' : 'fell'} from ${from} to ${to}.`,
+      reasons: {
+        main: (words) => `This is mainly because ${clauseOf(words)} (${words.change} points, rounded).`,
+        also: (words) => `${subjectOf(words)} also ${raised(words.isRaising)} it (${words.change} points).`,
+        against: (words) => `${subjectOf(words)} ${raised(words.isRaising)} it instead (${words.change} points).`,
+      },
+      effect: (isUp, isRaising, change) => `${isUp ? 'More' : 'Fewer'} voids ${raised(isRaising)} reactivity by ${change} pcm.`,
+      noEffect: 'The void coefficient is 0, so a change in voids does not move reactivity.',
+      routes: {
+        turbine: (valve) => `The turbine valve is ${valve} open, and steam still goes to the turbine.`,
+        bypass: (valve) => `The valve is ${valve} open, and steam goes to the condenser without passing through the turbine.`,
+        closed: (valve) => `The valve is ${valve} open, and hardly any steam goes out.`,
+      },
+      going: (list) => `Heat now goes to ${series(list.map(({ place, heat }) => `${BWR_GOING[place]} (${heat})`))}.`,
+      coming: (list) => `Stored heat is coming out of ${series(list.map(({ place, heat }) => `${BWR_PLACES[place]} (${heat})`))}.`,
+      places: { fuel: BWR_PLACES.fuel, steam: BWR_PLACES.steam, water: BWR_PLACES.water },
+      balanceWithRelief: (power, turbine, relief) => `The heat made, ${power} MW, balances the heat going out (turbine ${turbine} MW, relief valve ${relief} MW).`,
+      lessons: {
+        flow: (isRaising) => `The rods are where they were at the start, yet the recirculation flow has changed thermal power. The voids ${raised(isRaising)} reactivity, and ${isRaising ? 'warmer' : 'cooler'} fuel cancels that out.`,
+        rods: 'Only the rod position differs from the start. Unlike in a pressurized water reactor, the turbine valve follows the pressure, so thermal power does not come all the way back to where it started.',
+      },
+      mechanism: 'Water slows neutrons down but also absorbs some of them, so if something besides water does the slowing, fewer neutrons are absorbed when bubbles take the place of water, and the coefficient can turn positive.',
     },
     compare: { voidReactivity: 'Reactivity: voids', void: 'Void fraction', pressure: 'Reactor pressure', flow: 'Recirculation flow', valve: 'Turbine valve opening' },
   },

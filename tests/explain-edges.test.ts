@@ -37,7 +37,7 @@ const glance = (tick: number, { power = 100, neutron = power, parts = {}, total 
 function digestOf(...list: readonly Given[]): Digest {
   const digester = createDigester(plant, initialState(plant), null);
   list.forEach((each, tick) => digester.tick(glance(tick, each)));
-  digester.mark(0, now);
+  digester.mark(initialState(plant), now);
   return digester.end() as Digest;
 }
 /** 反応度を、1 時間に `pace` pcm の速さで動かしているキセノン */

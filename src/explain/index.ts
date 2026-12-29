@@ -2,6 +2,7 @@
 export { createDigester, type Digest, type Digester, joinDigests } from './digest';
 export { explain } from './explain';
 export { type Happened, happenedIn, type Happening, happeningsOf } from './happenings';
-export type { Extreme, Leg, Mover, Part, Reason } from './leg';
+export type { BwrPart, Extreme, Leg, Mover, Part, PartOf, Reason } from './leg';
 export type { Told } from './story';
-export type { BwrTopic, Compared, Destination, Difference, Drive, Headline, Pending, Place, Story, Topic, XenonPart } from './topics';
+export type { BwrPending, BwrPlace, BwrScramReason, BwrTopic, Compared, Destination, Difference, Drive, HeatTopic, Headline, Pending, Place, PowerTopic, Story, Topic, VoidReason, XenonPart } from './topics';
+export type { VoidCause } from './voids';

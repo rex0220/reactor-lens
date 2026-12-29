@@ -1,6 +1,7 @@
 import type { EventOf, PlantOf, RangeEndOf, ReactorType, ReadingsOf, ScramReason, XenonRates } from '../engine';
 import type { Happened } from './happenings';
-import type { Extreme, Leg, Part } from './leg';
+import type { Extreme, Leg, Part, PartOf } from './leg';
+import type { VoidCause } from './voids';
 
 type Readings = ReadingsOf<'pwr'>;
 
@@ -24,8 +25,8 @@ export interface Destination {
   readonly place: Place;
   readonly heat: number;
 }
-/** 始めと比べる値。熱出力は比、温度は K */
-export type Compared = 'power' | 'fuel' | 'water';
+/** 始めと比べる値。熱出力と泡の割合は比、温度は K。水は加圧水型、泡は沸騰水型だけ */
+export type Compared = 'power' | 'fuel' | 'water' | 'void';
 export interface Difference {
   readonly key: Compared;
   readonly from: number;
@@ -33,6 +34,26 @@ export interface Difference {
 }
 /** キセノンの増減の内訳 */
 export type XenonPart = keyof XenonRates;
+
+/** 逃がし弁が開いた回数と、閉じた回数 */
+export interface ReliefTopic {
+  readonly kind: 'relief';
+  readonly opened: number;
+  readonly closed: number;
+  readonly isOpen: boolean;
+}
+/** 止まった後の熱（W）。崩壊熱を無しにしてあれば、`decay` は null */
+export interface HeatTopic {
+  readonly kind: 'heat';
+  readonly power: number;
+  readonly share: number;
+  readonly fission: number | null;
+  readonly decay: number | null;
+}
+/** 熱出力と反応度の動き。`extreme` があれば、`half` は、そこまでか、そこからか */
+export type PowerTopic<T extends ReactorType> =
+  | { readonly kind: 'power'; readonly leg: Leg<PartOf<T>>; readonly extreme: null; readonly half: null }
+  | { readonly kind: 'power'; readonly leg: Leg<PartOf<T>>; readonly extreme: Extreme; readonly half: 'before' | 'after' };
 
 /** どちらの炉型でも書く話題 */
 type SharedTopic<T extends ReactorType> =
@@ -43,7 +64,10 @@ type SharedTopic<T extends ReactorType> =
   | { readonly kind: 'standing'; readonly power: number; readonly reactivity: number }
   /** 次の予定の操作 */
   | { readonly kind: 'planned'; readonly next: Happened<T> }
-  | { readonly kind: 'guide' };
+  | { readonly kind: 'guide' }
+  | ReliefTopic
+  | HeatTopic
+  | PowerTopic<T>;
 /** 加圧水型の話題 */
 export type Topic =
   | SharedTopic<'pwr'>
@@ -51,17 +75,10 @@ export type Topic =
   | { readonly kind: 'end'; readonly reason: RangeEndOf<'pwr'>; readonly readings: Readings }
   /** `value` は、条件に使う値（核分裂の出力か流量の比、圧力）。`dropped` は、いままでに入った反応度の割合 */
   | { readonly kind: 'scram'; readonly reason: ScramReason; readonly isScheduled: boolean; readonly value: number | null; readonly dropped: number }
-  /** 開いた回数と、閉じた回数 */
-  | { readonly kind: 'relief'; readonly opened: number; readonly closed: number; readonly isOpen: boolean }
   /** 操作だけの記録で、まだ変わっていないもの */
   | { readonly kind: 'pending'; readonly what: readonly Pending[] }
-  /** 止まった後の熱（W）。崩壊熱を無しにしてあれば、`decay` は null */
-  | { readonly kind: 'heat'; readonly power: number; readonly share: number; readonly fission: number | null; readonly decay: number | null }
   /** 止まった後の冷やし方。`isFaint` は、どの行き先も小さいので、いちばん大きいものだけを細かく書く */
   | { readonly kind: 'cooling'; readonly drive: Drive; readonly flow: number; readonly destinations: readonly Destination[]; readonly isFaint: boolean }
-  /** 熱出力と反応度の動き。`extreme` があれば、`half` は、そこまでか、そこからか */
-  | { readonly kind: 'power'; readonly leg: Leg; readonly extreme: null; readonly half: null }
-  | { readonly kind: 'power'; readonly leg: Leg; readonly extreme: Extreme; readonly half: 'before' | 'after' }
   /** 落ち着いている */
   | { readonly kind: 'calm'; readonly readings: Readings; readonly share: number }
   /** 落ち着いた所の、始めとの違い。`lesson` は、いまの操作の値と熱出力で決まる、見どころ */
@@ -91,8 +108,49 @@ export type Topic =
       readonly to: number;
       readonly raised: readonly { readonly part: Part; readonly reactivity: number }[];
     };
-/** 沸騰水型の話題 */
-export type BwrTopic = SharedTopic<'bwr'>;
+
+type BwrReadings = ReadingsOf<'bwr'>;
+/** 操作の後、まだ変わっていないもの（沸騰水型） */
+export type BwrPending = 'rods' | 'flow' | 'valve';
+/** 熱の行き先とたまる所（沸騰水型）。`bypass` は、復水器への弁 */
+export type BwrPlace = 'turbine' | 'bypass' | 'relief' | 'fuel' | 'steam' | 'water';
+/** 泡の割合を動かしたわけ 1 つ。`change` は、泡の割合を動かした分（比）。`way` は、わけになった量の、書いた数字の向き。`change` の向きと合わなければ 0 */
+export interface VoidReason {
+  readonly cause: VoidCause;
+  readonly change: number;
+  readonly way: -1 | 0 | 1;
+}
+/** 沸騰水型の話題（7.9） */
+export type BwrTopic =
+  | SharedTopic<'bwr'>
+  | { readonly kind: 'end'; readonly reason: RangeEndOf<'bwr'>; readonly pressure: number }
+  /** `rod` は、いまの棒の位置 */
+  | { readonly kind: 'scram'; readonly reason: BwrScramReason; readonly isScheduled: boolean; readonly value: number | null; readonly rod: number }
+  /** 操作だけの記録で、まだ変わっていないもの */
+  | { readonly kind: 'pending'; readonly what: readonly BwrPending[] }
+  /** 圧力の調整を切って、弁を、いまの開きで止めた */
+  | { readonly kind: 'held'; readonly valve: number }
+  /** 圧力と泡（UI-22）。書いた桁で変わったものだけを書く。両方とも null にはならない */
+  | {
+      readonly kind: 'voids';
+      /** `isGaining` は、炉心で出る蒸気のほうが、出ていく蒸気より多いか。圧力の向きと合わなければ null */
+      readonly pressure: { readonly from: number; readonly to: number; readonly isGaining: boolean | null; readonly isRelieving: boolean } | null;
+      /** `reasons` は、いちばん大きいわけから。`reactivity` は、泡が動かした反応度。ボイド係数が 0 なら 'none'、書いた桁で動かなければ null */
+      readonly bubbles: { readonly from: number; readonly to: number; readonly flow: readonly [from: number, to: number]; readonly reasons: readonly VoidReason[]; readonly reactivity: number | 'none' | null } | null;
+    }
+  /** 熱出力に山か谷があるのに、段落が 1 つしか残っていないとき。わけは書かない */
+  | { readonly kind: 'bend'; readonly extreme: Extreme; readonly power: readonly [from: number, to: number]; readonly reactivity: readonly [from: number, to: number] }
+  /** スクラムの後の、蒸気の行き先。`isFaint` は、どの行き先も小さいので、いちばん大きいものだけを細かく書く */
+  | { readonly kind: 'steam'; readonly route: 'turbine' | 'bypass' | 'closed'; readonly valve: number; readonly destinations: readonly { readonly place: BwrPlace; readonly heat: number }[]; readonly isFaint: boolean }
+  /** 落ち着いている */
+  | { readonly kind: 'calm'; readonly readings: BwrReadings; readonly share: number }
+  /** 落ち着いた所の、始めとの違い */
+  | { readonly kind: 'since'; readonly differences: readonly Difference[]; readonly reactivity: BwrReadings['reactivity']; readonly lesson: 'flow' | 'rods' | null }
+  | { readonly kind: 'unsettled'; readonly place: 'fuel' | 'steam' | 'water'; readonly rate: number }
+  /** ボイド係数を正にした、仮の原子炉の断り（UI-23） */
+  | { readonly kind: 'positive' };
+/** スクラムのわけ（沸騰水型） */
+export type BwrScramReason = Extract<EventOf<'bwr'>, { kind: 'scram' }>['reason'];
 
 export interface Story<T extends ReactorType = ReactorType> {
   readonly plant: PlantOf<T>;

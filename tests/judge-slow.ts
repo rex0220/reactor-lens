@@ -1,5 +1,6 @@
 import { type Glance, type HistoryRecord, inspect, type Plant, type PlantEvent, type State } from '../src/engine/pwr-only';
-import type { Story, Topic } from '../src/explain';
+import type { Topic } from '../src/explain';
+import type { Story } from './pwr';
 
 // キセノンとホウ素の話題と、書く順を、すべての刻みの値と別に比べる（UI-15。設計書 6.9）。
 // 製品の src/explain/slow.ts を使わずに、同じ決まりを、反応度は pcm で、別の式で書く。
