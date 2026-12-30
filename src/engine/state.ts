@@ -1,5 +1,5 @@
 // 加圧水型の、状態と操作、範囲の端とスクラムの条件の判断（PHY-10・PHY-11・STP-07。設計書 3.4、AD-06・AD-17）
-import { boilingPoint, PRESSURE_LIMIT, rodShare, VOLUME_LIMIT } from './constants';
+import { boilingPoint, HOT_POWER, PRESSURE_LIMIT, rodShare, VOLUME_LIMIT } from './constants';
 import type { Change, Plant } from './definition/compile';
 import { type ReactivityParts, reactivityParts, totalReactivity } from './kinetics';
 import { type PressureState, steamVolume, waterVolume } from './pressurizer';
@@ -19,7 +19,7 @@ export interface Controls {
   readonly boron: number | null;
 }
 
-export type TripReason = 'power' | 'high-pressure' | 'low-pressure' | 'low-flow';
+export type TripReason = 'startup-power' | 'power' | 'high-pressure' | 'low-pressure' | 'low-flow';
 export type ScramReason = TripReason | 'manual';
 
 export interface Scram {
@@ -51,7 +51,7 @@ export interface State extends Thermal, PressureState {
 
 /** 釣り合った初めの状態（DEF-04）。遅発中性子と崩壊熱の群も、始めの出力に釣り合わせる */
 export function initialState({ start, kinetics, rated, slow }: Plant): State {
-  const { power, rod, autoScram, fuel, water, steamSide, flow } = start;
+  const { power, load, rod, autoScram, fuel, water, steamSide, flow } = start;
   return Object.freeze({
     type: 'pwr',
     tick: 0,
@@ -66,11 +66,11 @@ export function initialState({ start, kinetics, rated, slow }: Plant): State {
     boilingPressure: rated.pressure,
     reliefOpen: false,
     rod,
-    load: power,
+    load,
     scram: null,
     slow: slow && slow.start, // 凍結してある
     applied: 0,
-    controls: Object.freeze({ rod, pump: true, pumpSpeed: 1, load: power, autoScram, boron: slow && slow.start.boron }),
+    controls: Object.freeze({ rod, pump: true, pumpSpeed: 1, load, autoScram, boron: slow && slow.start.boron }),
   });
 }
 
@@ -91,8 +91,17 @@ export const currentReactivity = (plant: Plant, state: State): ReactivityParts =
  * 棒を全部抜いたときの反応度（PHY-16）。スクラムで落ちた棒も、抜いたものとする。
  * 0 以上なら、棒を抜けば臨界にできる。負なら、全部抜いても臨界に届かない。
  */
-export function rodsOut({ reactivity, start }: Plant, parts: ReactivityParts): number {
-  return totalReactivity({ ...parts, rods: reactivity.rodWorth * rodShare(start.rod) });
+export function rodsOut({ reactivity }: Plant, parts: ReactivityParts): number {
+  return totalReactivity({ ...parts, rods: reactivity.rodWorth * rodShare(reactivity.zeroRod) });
+}
+
+/** 起動の段。臨界の手前、臨界を越えた、熱が出ている（設計書 8.4） */
+export type StartupStage = 'below' | 'rising' | 'hot';
+/** 起動の原子炉の、いまの段。起動の原子炉でなければ `null` */
+export function stageOf(plant: Plant, state: State): StartupStage | null {
+  if (!plant.startup) return null;
+  if (state.neutron >= HOT_POWER) return 'hot';
+  return totalReactivity(currentReactivity(plant, state)) < 0 ? 'below' : 'rising';
 }
 
 /** 沸騰までの余裕（K）。圧力から求めた沸点と、炉心の出口の温度の差 */
@@ -118,8 +127,9 @@ export interface Trip<Reason, Reactor, Values> {
   readonly reason: Reason;
   readonly excess: (plant: Reactor, state: Values) => number;
 }
-/** 自動スクラムの条件（PHY-10）。同じ時刻に越えたら、上のものを理由にする */
+/** 自動スクラムの条件（PHY-10・PHY-29）。同じ時刻に越えたら、上のものを理由にする */
 const TRIPS: readonly Trip<TripReason, Plant, Watched>[] = [
+  { reason: 'startup-power', excess: ({ trips }, { neutron }) => (trips.startupPower === null ? -1 : neutron - trips.startupPower) },
   { reason: 'power', excess: ({ trips }, { neutron }) => neutron - trips.power },
   { reason: 'high-pressure', excess: ({ trips }, { pressure }) => pressure - trips.highPressure },
   { reason: 'low-pressure', excess: ({ trips }, { pressure }) => trips.lowPressure - pressure },

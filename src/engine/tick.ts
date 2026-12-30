@@ -5,7 +5,7 @@ import { advanceDecay, advanceNeutrons, decayHeat, reactivityParts, thermalPower
 import { advancePressure } from './pressurizer';
 import type { Failure, TickResult } from './reactor';
 import { advanceSlow, slowReactivity } from './slow';
-import { currentReactivity, firstTrip, type RangeEnd, rangeEnd, rodsOut, type ScramReason, type State } from './state';
+import { currentReactivity, firstTrip, type RangeEnd, rangeEnd, rodsOut, type ScramReason, stageOf, type State } from './state';
 import { heatFlows, moveThermal, pumpHead, type Thermal, thermalRates } from './thermal';
 
 /** できごと（STP-09）。`tick` は、起きた時刻。始めからの刻みの数で、端数がある */
@@ -17,6 +17,8 @@ export type PlantEvent =
   | { readonly kind: 'boron-arrived'; readonly tick: number }
   | { readonly kind: 'relief-open'; readonly tick: number }
   | { readonly kind: 'relief-close'; readonly tick: number }
+  /** 臨界に届いた（STP-18）。起動の原子炉で、熱が出る前に、反応度が負から 0 以上に変わった */
+  | { readonly kind: 'critical'; readonly tick: number }
   | { readonly kind: 'scram'; readonly tick: number; readonly reason: ScramReason }
   /** スクラムの後、棒を全部抜いたときの反応度が、0 をまたいだ（STP-13）。`isEnough` が真なら、臨界に届くようになった */
   | { readonly kind: 'rods-out'; readonly tick: number; readonly isEnough: boolean }
@@ -38,7 +40,7 @@ export function toward(value: number, target: number, reach: number): number {
   return value < target ? value + reach : value - reach;
 }
 
-/** 0 をまたいだ時刻（刻みの初めを 0、終わりを 1 とする）と、向き。0 は「届く」とする。またいでいなければ `null`（AD-33） */
+/** 反応度が 0 をまたいだ時刻（刻みの初めを 0、終わりを 1 とする）と、向き。0 は「届く」とする。またいでいなければ `null`（AD-33） */
 function crossing(from: number, to: number): { at: number; isEnough: boolean } | null {
   return from >= 0 === to >= 0 ? null : { at: from / (from - to), isEnough: to >= 0 };
 }
@@ -107,12 +109,15 @@ export function advanceTick(plant: Plant, state: State): TickResult<'pwr'> | Fai
   const arrived = !scram && state.rod !== controls.rod && next.rod === controls.rod;
   const boronAt = slow && slow.arrivedAt;
   const crossed = scram && slow ? crossing(rodsOut(plant, currentReactivity(plant, state)), rodsOut(plant, currentReactivity(plant, next))) : null;
+  // 熱が出た後に、落ち着いていく途中で 0 をまたいだときは、出さない（AD-51）
+  const reached = !scram && stageOf(plant, state) === 'below' ? crossing(totalReactivity(currentReactivity(plant, state)), totalReactivity(currentReactivity(plant, next))) : null;
   const end = rangeEnd(plant, next);
-  if (!arrived && boronAt === null && switchedAt === null && !trip && !crossed && !end) return { state: next, events: NO_EVENTS, heats };
+  if (!arrived && boronAt === null && switchedAt === null && !reached && !trip && !crossed && !end) return { state: next, events: NO_EVENTS, heats };
   const events: PlantEvent[] = [];
   if (arrived) events.push({ kind: 'rod-arrived', tick: state.tick + Math.min(trip ? trip.at : 1, Math.abs(controls.rod - state.rod) / rodReach) });
   if (boronAt !== null) events.push({ kind: 'boron-arrived', tick: state.tick + boronAt });
   if (switchedAt !== null) events.push({ kind: reliefOpen ? 'relief-open' : 'relief-close', tick: state.tick + switchedAt });
+  if (reached) events.push({ kind: 'critical', tick: state.tick + Math.min(trip ? trip.at : 1, reached.at) });
   if (trip) events.push({ kind: 'scram', tick: state.tick + trip.at, reason: trip.reason });
   if (crossed) events.push({ kind: 'rods-out', tick: state.tick + crossed.at, isEnough: crossed.isEnough });
   if (end) events.push({ kind: 'range-end', tick: next.tick, reason: end });

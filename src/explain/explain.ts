@@ -21,7 +21,7 @@ function scramTopics(happened: readonly Happened[], { dropped }: Readings): read
     if (what.kind !== 'scram') continue;
     const { reason, tick } = what;
     const { neutron, flow, pressure } = state;
-    const values = { power: neutron, 'low-flow': flow, 'high-pressure': pressure, 'low-pressure': pressure, manual: null };
+    const values = { power: neutron, 'startup-power': neutron, 'low-flow': flow, 'high-pressure': pressure, 'low-pressure': pressure, manual: null };
     const isScheduled = happened.some(({ what: other }) => other.kind === 'scheduled' && other.tick === tick && other.change.scram === true);
     return [{ kind: 'scram', reason, isScheduled, value: values[reason], dropped: dropped ?? 0 }];
   }
@@ -141,6 +141,7 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
       return topics.some((topic) => topic.kind === 'rods-out' && topic.crossing === what);
     case 'rod-arrived':
     case 'boron-arrived':
+    case 'critical':
       return false;
   }
 }

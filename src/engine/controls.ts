@@ -1,7 +1,7 @@
-// 手の操作（STP-07・STP-08・STP-15・STP-16。設計書 3.6・3.7・7.5）
+// 手の操作（STP-07・STP-08・STP-15〜STP-17。設計書 3.6・3.7・7.5・8.5）
 import { deepFreeze } from './definition/compile';
-import type { ChangeOf, ReactorType, StateOf } from './kinds';
-import { reactorOf } from './reactors';
+import type { ChangeOf, PlantOf, ReactorType, StateOf } from './kinds';
+import { checkPair, reactorOf } from './reactors';
 
 export type ControlResult<T extends ReactorType = ReactorType> =
   /** `change` は、実際に変わった項目だけ */
@@ -12,10 +12,11 @@ export type ControlResult<T extends ReactorType = ReactorType> =
 
 /**
  * 操作の値を変える。時間は進まない。スクラムの後に、効かない操作を含む変更は、ほかの項目があっても、全体を受け付けない。
- * 知らない項目、型か範囲の違う値、`scram` とほかの操作の組、計算しない実験でのホウ素は、呼ぶ側の誤りなので例外にする。
+ * 知らない項目、型か範囲の違う値、`scram` とほかの操作の組、計算しない実験でのホウ素、起動の実験での 10% を超える負荷は、呼ぶ側の誤りなので例外にする。
  */
-export function withControls<T extends ReactorType>(state: StateOf<T>, change: ChangeOf<T>): ControlResult<T> {
-  const { accepts, misuseOf, isRefused, applyChange } = reactorOf<T>(state);
+export function withControls<T extends ReactorType>(plant: PlantOf<T>, state: StateOf<T>, change: ChangeOf<T>): ControlResult<T> {
+  checkPair(plant, state);
+  const { accepts, misuseOf, isRefused, applyChange } = reactorOf<T>(plant);
   const given = Object.entries(change)
     .filter(([, value]) => value !== undefined)
     .map(([name, value]): [string, unknown] => [name, value === 0 ? 0 : value]); // -0 は 0 にそろえる
@@ -23,7 +24,7 @@ export function withControls<T extends ReactorType>(state: StateOf<T>, change: C
     if (!Object.hasOwn(accepts, name) || !accepts[name]?.(value)) throw new RangeError(`操作 ${name} に使えない値です: ${String(value)}`);
   }
   if (change.scram && given.length > 1) throw new RangeError('scram は、ほかの操作と一緒に渡せません');
-  const misuse = misuseOf(state, change);
+  const misuse = misuseOf(plant, change);
   if (misuse !== null) throw new RangeError(misuse);
   if (state.scram && isRefused(change)) return { kind: 'refused', reason: 'scrammed' };
 

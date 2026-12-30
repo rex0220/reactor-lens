@@ -39,7 +39,7 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
         decayGroups: expect.objectContaining({ length: 9 }) as Plant['kinetics']['decayGroups'],
         promptShare: expect.closeTo(0.93229, 12) as number,
       },
-      reactivity: { doppler: -2.5e-5, moderator: -2e-4, rodWorth: 0.04, scramWorth: 0.04526, rodRate: 1 / 190 },
+      reactivity: { doppler: -2.5e-5, moderator: -2e-4, rodWorth: 0.04, scramWorth: 0.04526, zeroRod: 0.2, rodRate: 1 / 190 },
       heat: {
         fuelCapacity: 36e6,
         waterCapacity: 1.25e9,
@@ -53,11 +53,12 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
       flow: { coastdown: 10, buoyancy: 0.011 },
       pressurizer: { water: 24.6, steam: 21.4, expansion: 0.936, spray: 0.2, heater: 0.0152, reliefFlow: 0.49, reliefOpen: 16.2e6, reliefClose: expect.closeTo(16.06e6, 6) as number },
       secondary: { loadRate: 0.2, dumpFrom: 565.15, dumpSlope: 375e6, dumpMax: 3.6e9 },
-      trips: { power: 1.18, highPressure: 16.55e6, lowPressure: 12.96e6, flow: 0.9 },
+      trips: { power: 1.18, startupPower: null, highPressure: 16.55e6, lowPressure: 12.96e6, flow: 0.9 },
       fuelLimit: 1773.15,
-      start: { power: 1, rod: 0.2, autoScram: true, fuel: expect.closeTo(923.15, 9) as number, water: 581.15, steamSide: expect.closeTo(548.15, 9) as number, flow: 1 },
+      start: { power: 1, rod: 0.2, load: 1, autoScram: true, fuel: expect.closeTo(923.15, 9) as number, water: 581.15, steamSide: expect.closeTo(548.15, 9) as number, flow: 1 },
       schedule: [{ tick: 2000, change: { rod: 0.17 } }],
       slow: null,
+      startup: null,
     });
   });
 

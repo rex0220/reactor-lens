@@ -154,6 +154,7 @@ export const en: Text = {
       scheduled: 'A scheduled operation scrammed the reactor.',
       trips: {
         power: (limit, value) => `Fission power${among(value)} went over ${limit}, and the automatic scram acted.`,
+        'startup-power': (limit, value) => `Fission power${among(value)} went over ${limit}, the limit during startup, and the automatic scram acted.`,
         'high-pressure': (limit, value) => `The primary pressure${among(value)} went over ${limit}, and the automatic scram acted.`,
         'low-pressure': (limit, value) => `The primary pressure${among(value)} went under ${limit}, and the automatic scram acted.`,
         'low-flow': (limit, value) => `The primary flow${among(value)} went under ${limit}, and the automatic scram acted.`,
@@ -283,10 +284,12 @@ export const en: Text = {
     rodsOut: { enough: 'Pulling out all the rods can now make the reactor critical', short: 'Even with all the rods out, the reactor can no longer become critical' },
     reliefOpen: 'The relief valve opened',
     reliefClose: 'The relief valve closed',
+    critical: 'The reactor reached criticality',
     scram: (reason) => `Scram: ${reason}`,
     rangeEnd: (reason) => `End of the calculated range: ${reason}`,
     scrams: {
       power: 'fission power too high',
+      'startup-power': 'fission power over the startup limit',
       'high-pressure': 'pressure too high',
       'low-pressure': 'pressure too low',
       'low-flow': 'flow too low',

@@ -16,7 +16,7 @@ export type Advance<T extends ReactorType = ReactorType> =
   | { readonly kind: 'cannot-compute'; readonly reason: Failure };
 
 /** 大きなできごと。区間は、ここで終わる（STP-02） */
-export const isMajor = ({ kind }: PlantEvent): boolean => kind === 'scram' || kind === 'relief-open' || kind === 'rods-out' || kind === 'range-end';
+export const isMajor = ({ kind }: PlantEvent): boolean => kind === 'scram' || kind === 'critical' || kind === 'relief-open' || kind === 'rods-out' || kind === 'range-end';
 
 /** 時刻が来ている予定の操作を入れる（AD-15）。スクラムの後で入れなかった項目も、できごとに書く（STP-08）。 */
 export function applySchedule<T extends ReactorType>(plant: PlantOf<T>, state: StateOf<T>): { state: StateOf<T>; events: EventOf<T>[] } {

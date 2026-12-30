@@ -1,9 +1,9 @@
 // @ts-check
-// 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・SHR-07、docs/architecture.md 7.12 の 3B-13・3RB-07）。
+// 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・DEF-16・SHR-07・SHR-08、docs/architecture.md 7.12 の 3B-13・3RB-07、8.12）。
 //
-// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.1.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
-// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、文を直していない版とだけ、初めの 1 回だけ開いて比べる（下の HELP_CHANGED）。
-// 比べるもの: 実験を選ぶ欄と炉型の名前を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
+// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.2.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
+// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、文を直していない版とだけ、初めの 1 回だけ開いて比べる（下の `BEFORE_BWR`）。
+// 比べるもの: 実験を選ぶ欄（v1.1.0 までの版では、炉型の名前も）を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
 // タグの無い所（GitHub の浅い写し）では動かない。
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -12,10 +12,11 @@ import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { loaderOf } from './runs.mjs';
 
-const tag = process.argv[2] ?? 'v1.1.0';
+const tag = process.argv[2] ?? 'v1.2.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
-/** 案内の文が、いまと違う版。v1.2.0 で、沸騰水型のことを足し、加圧水型だけの話にそう書いたので、比べない（7.11）。いまの文は tests/help.test.ts で確かめる */
-const HELP_CHANGED = ['v1.0.0', 'v1.1.0'];
+/** 沸騰水型を足す前の版。図に添えた炉型の名前が無い。案内の文も、いまと違う。v1.2.0 で、沸騰水型のことを足し、加圧水型だけの話にそう書いたので、比べない（7.11）。いまの文は tests/help.test.ts で確かめる */
+const BEFORE_BWR = ['v1.0.0', 'v1.1.0'];
+const isBefore = BEFORE_BWR.includes(tag);
 
 // 画面のコードが使う、ブラウザーの名前を置く
 const window = /** @type {any} */ (new Window({ url: 'https://lens.test/', width: 1280, height: 900 }));
@@ -54,21 +55,20 @@ function settle() {
     });
   }
 }
-/** 大きい図の説明に添えた、炉型の名前の数。いまのコードだけにある */
+/** 大きい図の説明に添えた、炉型の名前の数。前の版と比べるときは、いまのコードだけにある */
 let typeNames = 0;
 /**
- * 画面の HTML。違ってよい 2 つは、除く（7.12）。実験を選ぶ欄は、選んでいる実験だけを残し、大きい図の説明に添えた、炉型の名前は消す。
+ * 画面の HTML。違ってよいものは、除く（7.12）。実験を選ぶ欄は、選んでいる実験だけを残す。沸騰水型を足す前の版と比べるときは、大きい図の説明に添えた、炉型の名前も消す。
  * 自動で付く ID は、描いた回数で変わるので、出てきた順の番号にする。
  */
 function read() {
   const ids = new Map();
   const { value } = /** @type {HTMLSelectElement} */ (document.querySelector('header select'));
-  const page = document.body.innerHTML
-    .replace(/<label[^>]*>(?:(?!<\/label>)[^])*<\/select><\/label>/, `［${value}］`)
-    .replace(/<span aria-hidden="true" class="[^"]* md:hidden">(?:加圧水型|PWR)<\/span>/g, () => {
-      typeNames += 1;
-      return '';
-    });
+  const all = document.body.innerHTML.replace(/<label[^>]*>(?:(?!<\/label>)[^])*<\/select><\/label>/, `［${value}］`);
+  const page = !isBefore ? all : all.replace(/<span aria-hidden="true" class="[^"]* md:hidden">(?:加圧水型|PWR)<\/span>/g, () => {
+    typeNames += 1;
+    return '';
+  });
   return page.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
 }
 const click = (/** @type {Element} */ element) => {
@@ -133,7 +133,7 @@ try {
     if (index % parts !== part) continue;
     opened += 1;
     for (const language of ['ja', 'en']) {
-      const [old, now] = [Old, Now].map((App) => visit(App, url, language, opened === 1 && !HELP_CHANGED.includes(tag)));
+      const [old, now] = [Old, Now].map((App) => visit(App, url, language, opened === 1 && !isBefore));
       if (old.length !== now.length) found.push(`${index} ${language}: 画面の数 ${old.length} → ${now.length}`);
       old.forEach((page, i) => {
         screens += 1;
@@ -147,5 +147,6 @@ try {
 }
 for (const line of found.slice(0, 10)) console.error(line);
 console.log(`${tag} の画面と比べました（${process.arch}、${part}/${parts}）。URL ${opened} 個、画面 ${screens} 枚。違い ${found.length} 枚`);
-if (typeNames !== screens) console.error(`炉型の名前の数が合いません: ${typeNames} / ${screens}`);
-process.exit(found.length === 0 && screens > opened * 2 && typeNames === screens ? 0 : 1);
+const isCounted = !isBefore || typeNames === screens;
+if (!isCounted) console.error(`炉型の名前の数が合いません: ${typeNames} / ${screens}`);
+process.exit(found.length === 0 && screens > opened * 2 && isCounted ? 0 : 1);

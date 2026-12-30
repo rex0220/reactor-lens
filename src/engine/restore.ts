@@ -12,7 +12,7 @@ import { markAfter, SECTION_LENGTHS, startSection, type Watcher } from './sectio
 /** 時刻の上限（刻み）。約 158 年 */
 export const LAST_TICK = 1e12;
 
-/** スクラムのわけと時刻。`reasons` は、その炉型にあるわけ。どちらかが外れたら `undefined` */
+/** スクラムのわけと時刻。`reasons` は、その原子炉にあるわけ。どちらかが外れたら `undefined` */
 function readScram(value: unknown, tick: number, reasons: readonly unknown[]): { readonly reason: unknown; readonly tick: number } | null | undefined {
   if (value === null) return null;
   const { reason, tick: at } = fieldsOf(value);
@@ -27,14 +27,15 @@ const isFiniteAll = (value: unknown): boolean => (typeof value === 'object' && v
  * 次の 1 刻みを計算できることまでを確かめる。その先がずっと計算できるとは限らない（AD-27）。
  */
 export function restoreState<T extends ReactorType>(plant: PlantOf<T>, value: unknown): StateOf<T> | null {
-  const { limits, reasons, read, isWithinReach } = reactorOf<T>(plant).restorer;
+  const { limitsOf, read, isWithinReach } = reactorOf<T>(plant).restorer;
+  const limits = limitsOf(plant);
   const given = fieldsOf(value);
   const { type = plant.type, tick, neutron } = given; // 炉型は、共有 URL には書かない。実験で決まる
   if (type !== plant.type) return null;
   if (!Number.isSafeInteger(tick) || !isWithin(tick, 0, LAST_TICK)) return null;
   const precursors = readGroups(given.precursors, DELAYED_GROUPS.length, limits.group);
   const decay = readGroups(given.decay, plant.kinetics.decayGroups.length, limits.group);
-  const scram = readScram(given.scram, tick, reasons) as StateOf<T>['scram'] | undefined;
+  const scram = readScram(given.scram, tick, limits.reasons) as StateOf<T>['scram'] | undefined;
   if (!precursors || !decay || scram === undefined || !isPositive(neutron, limits.neutron)) return null;
   const applied = plant.schedule.filter((due) => due.tick < tick).length;
   const state = read(plant, given, { tick, neutron, precursors, decay, scram, applied });
@@ -84,7 +85,7 @@ function changeBetween<T extends ReactorType>(before: StateOf<T>, state: StateOf
  */
 export function connect<T extends ReactorType>(plant: PlantOf<T>, before: StateOf<T>, state: StateOf<T>, watcher?: Watcher<T>): Added<T> | null {
   if (state.tick === before.tick) {
-    const made = withControls<T>(before, changeBetween<T>(before, state));
+    const made = withControls<T>(plant, before, changeBetween<T>(before, state));
     return made.kind === 'changed' && matches<T>(plant, made.state, state, EXACT) ? { ...controlRecord<T>(made), state } : null;
   }
   // 途中で終わる区間は、どの長さでも同じ所で終わる（ENG-04）。だから、届くいちばん短い長さを、1 回だけ試す

@@ -2,7 +2,7 @@
 import type { Plant, PlantOf, ReactorType } from '../kinds';
 import { TENTHS } from '../units';
 import { BWR_SHAPE } from './bwr-ranges';
-import { PWR_SHAPE } from './ranges';
+import { PWR_SHAPE, PWR_STARTUP_SHAPE } from './ranges';
 import { between, type Range, type Shape } from './shape';
 import type { Diagnostic } from './types';
 
@@ -16,6 +16,9 @@ export type ParseResult =
 type Fields = Readonly<Record<string, unknown>>;
 
 const SHAPES: { readonly [T in ReactorType]: Shape<T> } = { pwr: PWR_SHAPE, bwr: BWR_SHAPE };
+/** 止まっている状態から始める定義の表（DEF-15）。計算できない炉型では `null` */
+const STARTUP_SHAPES: { readonly [T in ReactorType]: Shape<T> | null } = { pwr: PWR_STARTUP_SHAPE, bwr: null };
+const UNKNOWN: Omit<Diagnostic, 'where'> = { kind: 'error', message: '知らない項目です。' };
 const isReactorType = (value: unknown): value is ReactorType => typeof value === 'string' && Object.hasOwn(SHAPES, value);
 
 const contains = ({ min, max }: Range, value: number): boolean => value >= min && value <= max;
@@ -58,10 +61,16 @@ export function parsePlant(input: unknown): ParseResult {
     report('type', '炉型は "pwr" か "bwr" にしてください。');
     return failed();
   }
-  return parseFields(input, SHAPES[input.type] as Shape, found);
+  const isStartup = isFields(input.start) && Object.hasOwn(input.start, 'critical');
+  const shape = (isStartup ? STARTUP_SHAPES : SHAPES)[input.type];
+  if (!shape) {
+    report('start.critical', '沸騰水型では、起動を計算できません。', 'unsupported');
+    return failed();
+  }
+  return parseFields(input, shape as Shape, found);
 }
 
-/** 1 つの炉型の項目を、表に合わせて調べる。`Shape` は、その炉型のもの */
+/** 項目を、表に合わせて調べる。`shape` は、その炉型と始め方のもの */
 function parseFields<T extends ReactorType>(top: Fields, shape: Shape<T>, found: Diagnostic[]): ParseResult {
   const failed = (): ParseResult => ({ ok: false, diagnostics: found });
   const report = (where: string, message: string, kind: Diagnostic['kind'] = 'error'): void => void found.push({ kind, where, message });
@@ -70,8 +79,13 @@ function parseFields<T extends ReactorType>(top: Fields, shape: Shape<T>, found:
     if (!/^\w+$/.test(key)) return `${where}[${JSON.stringify(key)}]`; // `core.power` という名前と、core の中の power を区別する
     return where === '' ? key : `${where}.${key}`;
   };
+  /** 使えない項目を知らせる。わけを書けるものは、表にある */
+  const refuse = (path: string): void => {
+    const { kind, message } = shape.refused?.[path] ?? UNKNOWN;
+    report(path, message, kind);
+  };
   const checkUnknown = (fields: Fields, where: string, keys: readonly string[]): void => {
-    for (const key of Object.keys(fields)) if (!keys.includes(key)) report(pathOf(where, key), '知らない項目です。');
+    for (const key of Object.keys(fields)) if (!keys.includes(key)) refuse(pathOf(where, key));
   };
   /** 項目の値が条件に合えば返す。無いこと、型の違いは知らせる。 */
   const read = <T>(fields: Fields, where: string, key: string, accepts: (value: unknown) => value is T, expected: string): T | undefined => {
@@ -103,7 +117,7 @@ function parseFields<T extends ReactorType>(top: Fields, shape: Shape<T>, found:
   const groups = Object.fromEntries(shape.groups.map(([key, ranges, switches]) => [key, readGroup(key, ranges, switches)]));
   const written = SLOW.filter((key) => Object.hasOwn(top, key));
   const slowShape = written.length > 0 ? shape.slow : null;
-  if (!shape.slow) for (const key of written) report(key, '沸騰水型では、キセノンとホウ素を計算できません。', 'unsupported');
+  if (!shape.slow) for (const key of written) refuse(key);
   if (slowShape) for (const key of SLOW) if (!written.includes(key)) report(key, '"xenon" と "boron" は、両方書くか、どちらも書かないでください。');
   const slow = slowShape && Object.fromEntries(written.map((key) => [key, readGroup(key, slowShape[key])]));
 

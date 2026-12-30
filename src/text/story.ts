@@ -70,6 +70,7 @@ function scramText({ plant: { trips } }: Story, { reason, isScheduled, value, dr
   const share = (x: number): string => f.percent(x, 1);
   const conditions: Record<Exclude<ScramReason, 'manual'>, readonly [limit: number, write: (value: number) => string]> = {
     power: [trips.power, share],
+    'startup-power': [trips.startupPower ?? trips.power, share],
     'high-pressure': [trips.highPressure, f.pressure],
     'low-pressure': [trips.lowPressure, f.pressure],
     'low-flow': [trips.flow, share],

@@ -48,7 +48,7 @@ describe('制御棒の位置（UI-03、付録 D.1）', () => {
 
   /** 1 秒の時点で、手動でスクラムした状態 */
   function scrammed(plant: Plant): State {
-    const result = withControls(initialState(plant), { scram: true });
+    const result = withControls(plant, initialState(plant), { scram: true });
     if (result.kind !== 'changed') throw new Error(result.kind);
     return result.state;
   }

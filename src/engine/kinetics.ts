@@ -3,7 +3,7 @@ import { rodShare, scramShare } from './constants';
 import type { ImplicitStep, Kinetics, Plant } from './definition/compile';
 import type { SlowReactivity } from './slow';
 
-/** 反応度の 5 つの内訳（PHY-01・PHY-15）。始めの釣り合いを 0 とする（AD-06）。キセノンとホウ素は、計算しない実験では 0 */
+/** 反応度の 5 つの内訳（PHY-01・PHY-15）。始めの釣り合いを 0 とする（AD-06）。起動では、臨界を 0 とする（PHY-27）。キセノンとホウ素は、計算しない実験では 0 */
 export interface ReactivityParts extends SlowReactivity {
   readonly rods: number;
   readonly doppler: number;
@@ -15,7 +15,7 @@ export interface ReactivityParts extends SlowReactivity {
  * `dropping` は、スクラムで棒が落ち始めてからの秒数。スクラムしていなければ `null`。`rod` は、そのとき止まった位置。
  */
 export function reactivityParts({ reactivity, start }: Plant, rod: number, dropping: number | null, fuel: number, water: number, { xenon, boron }: SlowReactivity): ReactivityParts {
-  const moved = reactivity.rodWorth * (rodShare(start.rod) - rodShare(rod));
+  const moved = reactivity.rodWorth * (rodShare(reactivity.zeroRod) - rodShare(rod));
   return {
     rods: dropping === null ? moved : moved + scramShare(dropping) * (-reactivity.scramWorth - moved),
     doppler: reactivity.doppler * (fuel - start.fuel),

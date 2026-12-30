@@ -19,8 +19,10 @@ export type Ranges<T> = Readonly<Record<NumberKeys<T>, Range>>;
 export interface Shape<T extends ReactorType = ReactorType> {
   /** 組の名前、数の項目の範囲、入り切りの項目 */
   readonly groups: readonly (readonly [key: string, ranges: Readonly<Record<string, Range>>, switches?: readonly string[]])[];
-  /** キセノンとホウ素の組と、ホウ素の目標の範囲（DEF-09）。計算できない炉型では `null` */
+  /** キセノンとホウ素の組と、ホウ素の目標の範囲（DEF-09）。計算できない定義では `null` */
   readonly slow: { readonly xenon: Readonly<Record<string, Range>>; readonly boron: Readonly<Record<string, Range>>; readonly goal: Range } | null;
+  /** 使えない項目のうち、わけを書けるもの。場所と知らせ */
+  readonly refused?: Readonly<Record<string, Omit<Diagnostic, 'where'>>>;
   /** 操作の、数の項目の範囲（%）、`null` も書ける数の項目、入り切りの項目 */
   readonly controls: Readonly<Record<string, Range>>;
   readonly nullable?: readonly string[];

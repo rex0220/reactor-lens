@@ -40,9 +40,8 @@ export interface Tolerance {
 
 /** 外から来た状態の検査のうち、炉型ごとに違う所（SHR-02・SHR-04） */
 export interface Restorer<T extends ReactorType> {
-  /** 核分裂の出力と、遅発中性子・崩壊熱の群の、上の端 */
-  readonly limits: { readonly neutron: number; readonly group: number };
-  readonly reasons: readonly unknown[];
+  /** 核分裂の出力と、遅発中性子・崩壊熱の群の、上の端。その原子炉にある、スクラムのわけ */
+  limitsOf(plant: PlantOf<T>): { readonly neutron: number; readonly group: number; readonly reasons: readonly unknown[] };
   /** 残りの項目を読む。1 つでも外れたら `null` */
   read(plant: PlantOf<T>, given: Fields, common: Common<T>): StateOf<T> | null;
   /** 範囲の端から、行き過ぎていないか */
@@ -70,7 +69,7 @@ export interface Reactor<T extends ReactorType> {
   /** 操作の項目ごとの、受け付ける値 */
   readonly accepts: Readonly<Record<string, (value: unknown) => boolean>>;
   /** 使えない操作なら、例外にする理由を返す */
-  misuseOf(state: StateOf<T>, change: ChangeOf<T>): string | null;
+  misuseOf(plant: PlantOf<T>, change: ChangeOf<T>): string | null;
   /** スクラムの後に、受け付けない操作か（STP-08） */
   isRefused(change: ChangeOf<T>): boolean;
   readonly restorer: Restorer<T>;

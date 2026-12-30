@@ -50,6 +50,18 @@ export const slowJson = (start = 800, change: (json: Json) => void = () => {}): 
   change(json);
 });
 
+/** 高温で止まっている状態から始める、標準の値の定義（DEF-15、設計書 8.3）。予定の操作は無い */
+export const startupJson = (...changes: ((json: Json) => void)[]): Json => changed((json) => {
+  Object.assign(json, { name: '起動', start: { critical: 42.6, rod: 100, autoScram: true }, schedule: [] });
+  json.rods.scramWorth = 3302;
+  json.trips.startupPower = 25;
+  for (const change of changes) change(json);
+});
+
+/** 起動の原子炉に、予定の操作を入れたもの。`[秒, 操作]` の並び */
+export const acting = (schedule: readonly (readonly [at: number, set: object])[], ...changes: ((json: Json) => void)[]): Plant =>
+  plantOf(startupJson(put('schedule', schedule.map(([at, set]) => ({ at, set }))), ...changes));
+
 export const keysIn = (path: string): string[] => path.split(/[.[\]]+/).filter((key) => key !== '');
 /** "a.b[0].c" の場所の値を書き換える。`undefined` なら、項目を消す。 */
 export const put = (path: string, value: unknown) => (json: Json): void => {

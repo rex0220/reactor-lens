@@ -262,7 +262,7 @@ export function createSession<T extends ReactorType>(plant: PlantOf<T>, { limit 
       if (record(at).position !== position) moveTo(at);
     },
     control(change) {
-      const result = withControls<T>(record(position).state, change);
+      const result = withControls<T>(plant, record(position).state, change);
       if (result.kind !== 'changed') return result;
       append(controlRecord<T>(result));
       return result;

@@ -1,7 +1,8 @@
 // 加圧水型の定義の項目と、使える値の範囲（設計書 3.2・6.3）
+import { STARTUP_LOAD_LIMIT } from '../constants';
 import { compilePlant } from './compile';
 import { between, only, type Ranges, type Shape } from './shape';
-import type { PlantDefinition } from './types';
+import type { PlantDefinition, StartDefinition, StartupDefinition } from './types';
 
 /** 炉心の値の範囲。画面で組み替えられるのは、`doppler` と `moderator`（pcm/K） */
 export const CORE_RANGES: Ranges<PlantDefinition['core']> = {
@@ -49,22 +50,37 @@ const XENON: Ranges<NonNullable<PlantDefinition['xenon']>> = { worth: only(2850)
 export const BORON_RANGE = between(1, 2000);
 const BORON: Ranges<NonNullable<PlantDefinition['boron']>> = { worth: only(-8), start: BORON_RANGE, dilution: only(12), boration: only(3), supply: only(7000) };
 const TRIPS: Ranges<PlantDefinition['trips']> = { power: only(118), highPressure: only(16.55), lowPressure: only(12.96), flow: only(90) };
-const START: Ranges<PlantDefinition['start']> = { power: between(10, 100), rod: only(20) };
+const START: Ranges<StartDefinition> = { power: between(10, 100), rod: only(20) };
 /** 操作の数の範囲（%） */
 export const CONTROL_RANGES = { rod: between(0, 100), pumpSpeed: between(50, 110), load: between(0, 110) } as const;
 
+type Groups = Shape<'pwr'>['groups'];
+const groupsWith = (rods: Groups[number][1], trips: Groups[number][1], start: Groups[number][1]): Groups => [
+  ['core', CORE_RANGES, ['decayHeat']],
+  ['rods', rods],
+  ['primary', PRIMARY],
+  ['pressurizer', PRESSURIZER],
+  ['secondary', SECONDARY],
+  ['trips', trips],
+  ['start', start, ['autoScram']],
+];
+
 export const PWR_SHAPE: Shape<'pwr'> = {
-  groups: [
-    ['core', CORE_RANGES, ['decayHeat']],
-    ['rods', RODS],
-    ['primary', PRIMARY],
-    ['pressurizer', PRESSURIZER],
-    ['secondary', SECONDARY],
-    ['trips', TRIPS],
-    ['start', START, ['autoScram']],
-  ],
+  groups: groupsWith(RODS, TRIPS, START),
   slow: { xenon: XENON, boron: BORON, goal: BORON_RANGE },
   controls: CONTROL_RANGES,
   switches: ['pump', 'autoScram'],
   compile: (definition) => compilePlant(definition as PlantDefinition),
+};
+
+const STARTUP: Ranges<StartupDefinition> = { critical: only(42.6), rod: only(100) };
+const NO_SLOW = { kind: 'unsupported', message: '起動の定義では、キセノンとホウ素を計算できません。' } as const;
+/** 起動の定義（DEF-15、AD-48）。`start` に `critical` があれば、こちらで調べる */
+export const PWR_STARTUP_SHAPE: Shape<'pwr'> = {
+  ...PWR_SHAPE,
+  // 臨界から数えた、スクラムの効き目（設計書 8.2）
+  groups: groupsWith({ ...RODS, scramWorth: only(3302) }, { ...TRIPS, startupPower: only(25) }, STARTUP),
+  slow: null,
+  refused: { 'start.power': { kind: 'error', message: '"critical" と "power" は、どちらか片方だけを書いてください。' }, xenon: NO_SLOW, boron: NO_SLOW },
+  controls: { ...CONTROL_RANGES, load: between(0, STARTUP_LOAD_LIMIT) },
 };

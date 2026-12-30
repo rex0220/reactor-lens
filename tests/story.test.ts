@@ -13,9 +13,11 @@ import type { Happened, Headline, Story } from './pwr';
 const plant = plantOf(SAMPLES['rod-out-1']);
 const start = initialState(plant);
 const readings = inspect(plant, start);
+/** どの話題も書けるように、起動の実験だけの条件も持たせた原子炉 */
+const told = { ...plant, trips: { ...plant.trips, startupPower: 0.25 } };
 const at = (change: Partial<State>): State => ({ ...start, ...change });
 const section: Headline = { kind: 'section', from: 2000, to: 14_000, major: null };
-const storyOf = (topics: readonly Topic[], headline: Headline = section, others: readonly Happened[] = [], omitted = 0): Story => ({ plant, headline, topics, others, omitted });
+const storyOf = (topics: readonly Topic[], headline: Headline = section, others: readonly Happened[] = [], omitted = 0): Story => ({ plant: told, headline, topics, others, omitted });
 const happened = (what: Happened['what'], state = start): Happened => ({ what, before: start.controls, state });
 const byHand = (tick: number, change: ControlChange): Happened => happened({ kind: 'control', tick, change });
 
@@ -88,6 +90,7 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [scram('manual', null, 0), '手動でスクラムしました。全部の制御棒が落ち始めたところです。'],
   [scram('manual', null, 0.2141, true), '予定の操作で、スクラムしました。制御棒は、反応度の効き目で 21.4% まで入りました。'],
   [scram('power', 1.1812, 1), '核分裂の出力（118.1%）が 118.0% を超えたので、自動スクラムが働きました。全部の制御棒が落ち切りました。'],
+  [scram('startup-power', 0.2502, 0), '核分裂の出力が、起動のときの条件の 25.0% を超えたので、自動スクラムが働きました。全部の制御棒が落ち始めたところです。'],
   [scram('low-flow', 0.8999, 0), '1 次系の流量が 90.0% を下回ったので、自動スクラムが働きました。全部の制御棒が落ち始めたところです。'],
   [scram('high-pressure', 16.56e6, 0.9996), '1 次系の圧力（16.56 MPa）が 16.55 MPa を超えたので、自動スクラムが働きました。全部の制御棒が落ち切りました。'],
   [scram('low-pressure', 12.958e6, 0.5), '1 次系の圧力が 12.96 MPa を下回ったので、自動スクラムが働きました。制御棒は、反応度の効き目で 50.0% まで入りました。'],

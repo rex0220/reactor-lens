@@ -41,7 +41,7 @@ describe('1 区間を、刻みの数で区切る（ENG-04・ENG-08、AD-23）', 
     let state = initialState(plant);
     for (let i = 0; i < 60; i += 1) {
       const change = pick<Change>([{}, {}, {}, { rod: random() }, { load: random() }, { pump: random() < 0.7 }]);
-      const made = state.scram && change.rod !== undefined ? null : withControls(state, change);
+      const made = state.scram && change.rod !== undefined ? null : withControls(plant, state, change);
       if (made?.kind === 'changed') ({ state } = made);
       const length = pick([0.1, 0.1, 1, 1, 1, 60] as const);
       const whole = advance(plant, state, length);

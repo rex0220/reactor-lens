@@ -65,7 +65,7 @@ class PlainHistory {
     this.at = position - this.dropped;
   }
   control(change: Change): string {
-    const result = withControls(this.here.state, change);
+    const result = withControls(this.plant, this.here.state, change);
     if (result.kind === 'changed') this.push({ state: result.state, events: change.scram ? [{ kind: 'scram', tick: this.here.state.tick, reason: 'manual' }] : [], energy: null, section: false });
     return result.kind;
   }

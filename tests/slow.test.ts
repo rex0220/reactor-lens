@@ -153,7 +153,7 @@ describe('始め方と、計算しない実験（DEF-09・DEF-10）', () => {
     const state = tick(initialState(fast), fast).state;
     const { reactivity, slow } = inspect(fast, state);
     expect([fast.slow, state.slow, state.controls.boron, slow, reactivity.xenon, reactivity.boron]).toEqual([null, null, null, null, 0, 0]);
-    expect(() => withControls(state, { boron: 800 })).toThrow(RangeError);
+    expect(() => withControls(fast, state, { boron: 800 })).toThrow(RangeError);
   });
 });
 
@@ -255,15 +255,15 @@ describe('反応度（PHY-15・PHY-16）', () => {
 
 describe('ホウ素の操作（STP-12）', () => {
   it('範囲は 1〜2,000 ppm。変わらなければ「変わらない」', () => {
-    for (const boron of [1, 799.5, 2000]) expect(withControls(start, { boron })).toMatchObject({ kind: 'changed', change: { boron }, state: { controls: { boron }, slow: start.slow } });
-    expect(withControls(start, { boron: 800 })).toEqual({ kind: 'unchanged' });
-    for (const boron of [0, 0.99, 2000.5, Number.NaN, Infinity, '800', null, true]) expect(() => withControls(start, { boron } as Change), String(boron)).toThrow(RangeError);
+    for (const boron of [1, 799.5, 2000]) expect(withControls(plant, start, { boron })).toMatchObject({ kind: 'changed', change: { boron }, state: { controls: { boron }, slow: start.slow } });
+    expect(withControls(plant, start, { boron: 800 })).toEqual({ kind: 'unchanged' });
+    for (const boron of [0, 0.99, 2000.5, Number.NaN, Infinity, '800', null, true]) expect(() => withControls(plant, start, { boron } as Change), String(boron)).toThrow(RangeError);
   });
 
   it('スクラムの後も受け付ける。制御棒は、一緒でも断る（STP-08・STP-14）', () => {
-    const { state } = withControls(start, { scram: true }) as { state: State };
-    expect(withControls(state, { boron: 1 })).toMatchObject({ kind: 'changed', state: { controls: { boron: 1 } } });
-    expect(withControls(state, { boron: 1, rod: 0 })).toEqual({ kind: 'refused', reason: 'scrammed' });
+    const { state } = withControls(plant, start, { scram: true }) as { state: State };
+    expect(withControls(plant, state, { boron: 1 })).toMatchObject({ kind: 'changed', state: { controls: { boron: 1 } } });
+    expect(withControls(plant, state, { boron: 1, rod: 0 })).toEqual({ kind: 'refused', reason: 'scrammed' });
   });
 
   it('予定の操作でも、スクラムの後に入る', () => {

@@ -8,7 +8,7 @@ import { type ReactivityParts, thermalPower, totalReactivity } from './kinetics'
 import { steamVolume, waterVolume } from './pressurizer';
 import type { Common, Fields, Ledger, Reactor, Restorer, Tolerance } from './reactor';
 import type { SlowState } from './slow';
-import { applyChange, boilingMargin, type Controls, currentReactivity, initialState, type RangeEnd, rangeEnd, rodsOut, type ScramReason, type State } from './state';
+import { applyChange, boilingMargin, type Controls, currentReactivity, initialState, type RangeEnd, rangeEnd, rodsOut, type ScramReason, stageOf, type State } from './state';
 import { advanceTick, type Heats } from './tick';
 import { fromPcm, fromPercent, MPA } from './units';
 
@@ -83,20 +83,28 @@ function isConcentration(value: unknown): value is number {
   return isWithin(value, BORON_RANGE.min, BORON_RANGE.max);
 }
 
-/** 範囲の端から行き過ぎてよい幅と、いまの行き過ぎ。1 刻みで動いた最大の、10 倍ほど（付録 D.1） */
-const OVERSHOOT: Readonly<Record<RangeEnd, readonly [room: number, amount: (plant: Plant, state: State) => number]>> = {
+/** 核分裂の出力と、遅発中性子・崩壊熱の群の、上の端。起動では、係数を 0 に近くして棒を全部抜くと、一瞬だけ、定格の 100 倍を超える（設計書 8.6） */
+const REASONS = ['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] satisfies ScramReason[];
+const LIMITS = { neutron: 10, group: 10, reasons: REASONS };
+const STARTUP_LIMITS = { neutron: 1000, group: 100, reasons: ['startup-power', ...REASONS] satisfies ScramReason[] };
+
+/** 範囲の端から行き過ぎてよい幅と、いまの行き過ぎ。1 刻みで動いた最大の、10 倍ほど（付録 D.1）。起動だけ違う幅は、最後に書く（設計書 8.6） */
+const OVERSHOOT: Readonly<Record<RangeEnd, readonly [room: number, amount: (plant: Plant, state: State) => number, startupRoom?: number]>> = {
   prompt: [fromPcm(5), (plant, state) => totalReactivity(currentReactivity(plant, state)) - plant.kinetics.delayedFraction],
-  boiling: [2, (plant, state) => -boilingMargin(plant, state)],
+  boiling: [2, (plant, state) => -boilingMargin(plant, state), 10],
   fuel: [5, ({ fuelLimit }, { fuel }) => fuel - fuelLimit],
   pressure: [0.05 * MPA, (_, { pressure }) => pressure - PRESSURE_LIMIT],
   full: [0.1, (plant, { water }) => VOLUME_LIMIT - steamVolume(plant, water)],
   empty: [0.1, (plant, { water }) => VOLUME_LIMIT - waterVolume(plant, water)],
 };
 
-function readControls({ slow }: Plant, value: unknown): Controls | null {
+/** その原子炉で、かけられる負荷か（STP-17） */
+const isLoad = ({ startup }: Plant, value: unknown): value is number => isShare('load')(value) && value <= (startup?.loadMax ?? Infinity);
+
+function readControls(plant: Plant, value: unknown): Controls | null {
   const { rod, pump, pumpSpeed, load, autoScram, boron = null } = fieldsOf(value);
-  if (slow ? !isConcentration(boron) : boron !== null) return null;
-  if (!isShare('rod')(rod) || !isSwitch(pump) || !isShare('pumpSpeed')(pumpSpeed) || !isShare('load')(load) || !isSwitch(autoScram)) return null;
+  if (plant.slow ? !isConcentration(boron) : boron !== null) return null;
+  if (!isShare('rod')(rod) || !isSwitch(pump) || !isShare('pumpSpeed')(pumpSpeed) || !isLoad(plant, load) || !isSwitch(autoScram)) return null;
   return { rod, pump, pumpSpeed, load, autoScram, boron: boron as number | null };
 }
 
@@ -110,8 +118,7 @@ function readSlow({ slow }: Plant, value: unknown = null): SlowState | null | un
 const amountsIn = ({ slow }: State): readonly number[] => (slow ? [slow.iodine, slow.xenon, slow.boron] : []);
 
 const restorer: Restorer<'pwr'> = {
-  limits: { neutron: 10, group: 10 },
-  reasons: ['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] satisfies ScramReason[],
+  limitsOf: ({ startup }) => (startup ? STARTUP_LIMITS : LIMITS),
   read(plant, given: Fields, { tick, neutron, precursors, decay, scram, applied }: Common<'pwr'>): State | null {
     const { fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load } = given;
     const controls = readControls(plant, given.controls);
@@ -121,10 +128,10 @@ const restorer: Restorer<'pwr'> = {
     if (!isWithin(pressure, MPA, 20 * MPA) || !isPositive(boilingPressure, pressure)) return null;
     const { pressurizer } = plant;
     if (!isSwitch(reliefOpen) || (reliefOpen ? pressure < pressurizer.reliefClose : pressure > pressurizer.reliefOpen)) return null;
-    if (!isWithin(rod, 0, 1) || !isWithin(load, 0, fromPercent(CONTROL_RANGES.load.max))) return null;
+    if (!isWithin(rod, 0, 1) || !isLoad(plant, load)) return null;
     return { type: 'pwr', tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, applied, controls };
   },
-  isWithinReach: (plant, state) => Object.values(OVERSHOOT).every(([room, amount]) => amount(plant, state) <= room),
+  isWithinReach: (plant, state) => Object.values(OVERSHOOT).every(([room, amount, startupRoom = room]) => amount(plant, state) <= (plant.startup ? startupRoom : room)),
   isNear(a, b, { temperature, share, relative }: Tolerance) {
     return (
       a.reliefOpen === b.reliefOpen &&
@@ -138,6 +145,7 @@ const restorer: Restorer<'pwr'> = {
     rangeEnd(plant, state),
     Math.sign(state.rod - state.controls.rod), // 棒が着いたか
     ...(state.slow && state.controls.boron !== null ? [Math.sign(state.slow.boron - state.controls.boron), rodsOut(plant, currentReactivity(plant, state)) >= 0] : []),
+    ...(plant.startup ? [stageOf(plant, state)] : []), // 「臨界に届いた」が、もう起きたか
   ],
 };
 
@@ -151,7 +159,10 @@ export const PWR: Reactor<'pwr'> = {
   glanceAt,
   openLedger,
   accepts,
-  misuseOf: ({ slow }, { boron }) => (boron !== undefined && slow === null ? 'ホウ素を計算しない実験では、ホウ素を変えられません' : null),
+  misuseOf(plant, { boron, load }) {
+    if (boron !== undefined && plant.slow === null) return 'ホウ素を計算しない実験では、ホウ素を変えられません';
+    return load !== undefined && !isLoad(plant, load) ? `起動の実験では、負荷 ${load} は使えません` : null;
+  },
   isRefused: ({ rod }) => rod !== undefined,
   restorer,
 };

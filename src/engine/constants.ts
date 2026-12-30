@@ -88,6 +88,11 @@ export function boilingPoint(pressure: number): number {
   return toKelvin(344.7862694 + x * (80.54572559 + x * (7.68798873 - x * 0.43988558)));
 }
 
+/** 核分裂の出力がこれ以上なら、熱が出ているとみなす（STP-18・P80、AD-51）。定格を 1 とする */
+export const HOT_POWER = 1e-4;
+/** 起動の原子炉でかけられる負荷の、上の端（%。STP-17） */
+export const STARTUP_LOAD_LIMIT = 10;
+
 /** 出力 0 で待つときの、1 次系の平均の温度（K）。557 °F。NRC の教材 1.2 節 */
 export const NO_LOAD_TEMPERATURE = toKelvin(291.7);
 

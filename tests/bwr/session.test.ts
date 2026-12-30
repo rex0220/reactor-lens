@@ -34,8 +34,8 @@ describe('操作（STP-07・STP-15・STP-16）', () => {
       { rod: -0.01 }, { rod: 1.01 }, { rod: null }, { flow: 0.59 }, { flow: 1.021 }, { flow: null }, { valve: -0.01 }, { valve: 1.11 }, { valve: '1' }, { valve: false },
       { autoScram: 1 }, { scram: false }, { load: 0.9 }, { pump: false }, { pumpSpeed: 1 }, { boron: 800 }, { type: 'bwr' }, { toString: 1 }, { scram: true, flow: 0.8 }, { scram: true, valve: null },
     ];
-    for (const change of wrong) expect(() => withControls(start, change as BwrChange), JSON.stringify(change)).toThrow(RangeError);
-    for (const change of [{ rod: 0 }, { rod: 1 }, { flow: 0.6 }, { flow: 1.02 }, { valve: 0 }, { valve: 1.1 }]) expect(withControls(start, change).kind).toBe('changed');
+    for (const change of wrong) expect(() => withControls(plant, start, change as BwrChange), JSON.stringify(change)).toThrow(RangeError);
+    for (const change of [{ rod: 0 }, { rod: 1 }, { flow: 0.6 }, { flow: 1.02 }, { valve: 0 }, { valve: 1.1 }]) expect(withControls(plant, start, change).kind).toBe('changed');
   });
 
   it('手動のスクラムは、棒の目標を 100%、弁を自動に書き換え、できごとを付ける（P49）', () => {
@@ -53,10 +53,10 @@ describe('操作（STP-07・STP-15・STP-16）', () => {
 
   it('スクラムの後は、棒と、数の弁を断る。流量と自動スクラムは変えられる（STP-16）', () => {
     const { state } = scrammed.current;
-    for (const change of [{ rod: 0.5 }, { rod: 1 }, { valve: 0.5 }, { valve: 0 }, { rod: 0.5, flow: 0.6 }, { valve: 0.9, flow: 0.6 }]) expect(withControls(state as typeof start, change), JSON.stringify(change)).toEqual({ kind: 'refused', reason: 'scrammed' });
-    expect(withControls(state as typeof start, { valve: null })).toEqual({ kind: 'unchanged' });
-    expect(withControls(state as typeof start, { valve: null, flow: 0.6 })).toMatchObject({ kind: 'changed', change: { flow: 0.6 } });
-    expect(withControls(state as typeof start, { autoScram: false })).toMatchObject({ kind: 'changed', state: { controls: { rod: 1, flow: 0.8, valve: null, autoScram: false } } });
+    for (const change of [{ rod: 0.5 }, { rod: 1 }, { valve: 0.5 }, { valve: 0 }, { rod: 0.5, flow: 0.6 }, { valve: 0.9, flow: 0.6 }]) expect(withControls(plant, state as typeof start, change), JSON.stringify(change)).toEqual({ kind: 'refused', reason: 'scrammed' });
+    expect(withControls(plant, state as typeof start, { valve: null })).toEqual({ kind: 'unchanged' });
+    expect(withControls(plant, state as typeof start, { valve: null, flow: 0.6 })).toMatchObject({ kind: 'changed', change: { flow: 0.6 } });
+    expect(withControls(plant, state as typeof start, { autoScram: false })).toMatchObject({ kind: 'changed', state: { controls: { rod: 1, flow: 0.8, valve: null, autoScram: false } } });
   });
 
   it('スクラムの後の予定の操作は、棒・数の弁・スクラムだけを飛ばし、そのことをできごとに書く', () => {
@@ -78,7 +78,7 @@ describe('操作（STP-07・STP-15・STP-16）', () => {
     expect(() => advance(plant as never, initialState(pwr) as never, 1)).toThrow(TypeError);
     expect(() => advance(pwr as never, start as never, 1)).toThrow(TypeError);
     expect(() => inspect(plant as never, initialState(pwr) as never)).toThrow(TypeError);
-    expect(() => withControls(initialState(pwr), { flow: 0.8 } as never)).toThrow(RangeError);
+    expect(() => withControls(pwr, initialState(pwr), { flow: 0.8 } as never)).toThrow(RangeError);
   });
 });
 

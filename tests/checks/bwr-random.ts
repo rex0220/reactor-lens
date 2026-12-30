@@ -95,7 +95,7 @@ export function checkBwrRandom(seed: number, runs: number, { hasHours = true } =
           () => ({ autoScram: random() < 0.3 }),
           () => (random() < 0.15 ? { scram: true } : {}),
         ])();
-        const result = withControls(state, change);
+        const result = withControls(plant, state, change);
         if (result.kind === 'changed') ({ state } = result);
       }
       const result = advance(plant, state, hasHours && random() < 0.05 ? 3600 : pick(SHORT));

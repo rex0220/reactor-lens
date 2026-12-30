@@ -61,7 +61,7 @@ function pwrValue(event: EventOf<'pwr'>, { plant, state }: Around<'pwr'>, { even
     case 'relief-close':
       return pressure(plant.pressurizer.reliefClose);
     case 'scram':
-      if (event.reason === 'power') return t.fission(percent(state.neutron, 1));
+      if (event.reason === 'power' || event.reason === 'startup-power') return t.fission(percent(state.neutron, 1));
       if (event.reason === 'low-flow') return t.flow(percent(state.flow, 1));
       return event.reason === 'manual' ? null : pressure(state.pressure);
     default:
@@ -124,6 +124,8 @@ function plainText(type: ReactorType, event: Exclude<EventOf<ReactorType>, { rea
       return t.reliefOpen;
     case 'relief-close':
       return t.reliefClose;
+    case 'critical':
+      return t.critical;
     case 'scram':
       return t.scram(t.scrams[event.reason]);
     case 'range-end':

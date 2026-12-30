@@ -22,7 +22,7 @@ export interface CoreDefinition {
 }
 
 export interface RodsDefinition {
-  /** 動かす棒の全体の効き目と、スクラムで入る反応度（pcm） */
+  /** 動かす棒の全体の効き目と、スクラムで入る反応度（pcm）。スクラムの分は、反応度の 0 から数えて、全部の棒が入ったときの値 */
   readonly worth: number;
   readonly scramWorth: number;
   /** 動かす棒が、端から端まで動く時間（秒） */
@@ -101,6 +101,8 @@ export interface BoronDefinition {
 /** 自動スクラムの条件。`power` は核分裂の出力（AD-20） */
 export interface TripsDefinition {
   readonly power: number;
+  /** 起動のときの、出力の条件（PHY-29）。起動の定義だけに書く */
+  readonly startupPower?: number;
   readonly highPressure: number;
   readonly lowPressure: number;
   readonly flow: number;
@@ -110,6 +112,15 @@ export interface StartDefinition {
   /** 初めの出力（%）。初めの負荷も同じ */
   readonly power: number;
   /** 制御棒の挿入率（%）。0 が全部抜いた位置 */
+  readonly rod: number;
+  readonly autoScram: boolean;
+}
+
+/** 高温で止まっている状態からの始め方（DEF-15）。初めの出力の代わりに、始めの温度で臨界になる位置を書く */
+export interface StartupDefinition {
+  /** 始めの温度で臨界になる、制御棒の挿入率（%） */
+  readonly critical: number;
+  /** 初めの挿入率（%） */
   readonly rod: number;
   readonly autoScram: boolean;
 }
@@ -147,7 +158,7 @@ export interface PlantDefinition {
   /** 無ければ、キセノンとホウ素を計算しない（DEF-09） */
   readonly xenon?: XenonDefinition;
   readonly boron?: BoronDefinition;
-  readonly start: StartDefinition;
+  readonly start: StartDefinition | StartupDefinition;
   readonly schedule: readonly ScheduledDefinition[];
 }
 

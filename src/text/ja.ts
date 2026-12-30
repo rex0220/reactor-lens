@@ -167,6 +167,7 @@ export const ja = {
       /** `value` は、そのときの値。条件と同じ数字なら null */
       trips: {
         power: (limit: string, value: string | null) => `核分裂の出力${among(value)}が ${limit} を超えたので、自動スクラムが働きました。`,
+        'startup-power': (limit: string, value: string | null) => `核分裂の出力${among(value)}が、起動のときの条件の ${limit} を超えたので、自動スクラムが働きました。`,
         'high-pressure': (limit: string, value: string | null) => `1 次系の圧力${among(value)}が ${limit} を超えたので、自動スクラムが働きました。`,
         'low-pressure': (limit: string, value: string | null) => `1 次系の圧力${among(value)}が ${limit} を下回ったので、自動スクラムが働きました。`,
         'low-flow': (limit: string, value: string | null) => `1 次系の流量${among(value)}が ${limit} を下回ったので、自動スクラムが働きました。`,
@@ -304,10 +305,12 @@ export const ja = {
     rodsOut: { enough: '棒を全部抜けば、臨界に届くようになった', short: '棒を全部抜いても、臨界に届かなくなった' },
     reliefOpen: '逃がし弁が開いた',
     reliefClose: '逃がし弁が閉じた',
+    critical: '臨界に届いた',
     scram: (reason: string) => `スクラム: ${reason}`,
     rangeEnd: (reason: string) => `計算の範囲の端: ${reason}`,
     scrams: {
       power: '核分裂の出力が高すぎる',
+      'startup-power': '核分裂の出力が、起動のときの条件より高い',
       'high-pressure': '圧力が高すぎる',
       'low-pressure': '圧力が低すぎる',
       'low-flow': '流量が低すぎる',

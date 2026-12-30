@@ -37,9 +37,9 @@ export function build({ changes = [], tps = 200, auto = true, trip = STARTUP_TRI
   const plant = {
     ...made,
     kinetics: { ...made.kinetics, sourceBalance: 0 },
-    reactivity: { ...made.reactivity, scramWorth: SCRAM_WORTH / 1e5 },
+    reactivity: { ...made.reactivity, scramWorth: SCRAM_WORTH / 1e5, zeroRod: critical },
     trips: { ...made.trips, power: trip },
-    start: { ...made.start, power, rod: critical }, // `rod` は、反応度を 0 とする位置
+    start: { ...made.start, power },
   };
   const first = initialState(plant);
   return { plant, power, under, state: { ...first, rod: 1, load: 0, controls: { ...first.controls, rod: 1, load: 0 } } };

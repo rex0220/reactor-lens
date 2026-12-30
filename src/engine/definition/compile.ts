@@ -1,4 +1,4 @@
-import { DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, TICKS_PER_SECOND } from '../constants';
+import { DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, rodShare, STARTUP_LOAD_LIMIT, TICKS_PER_SECOND } from '../constants';
 import { balancedXenon, type SlowState } from '../slow';
 import { firstTrip, initialState, rangeEnd } from '../state';
 import { resistanceFactor, type Thermal } from '../thermal';
@@ -37,7 +37,7 @@ export interface Kinetics {
   readonly delayedFraction: number;
   /** 中性子が次の世代を生むまでの時間（s） */
   readonly generationTime: number;
-  /** 弱い中性子の源（1/s）と、始めの出力でそれを釣り合わせる反応度（設計書 3.3 の `ρ'` − `ρ`） */
+  /** 弱い中性子の源（1/s）と、始めの出力でそれを釣り合わせる反応度（設計書 3.3 の `ρ'` − `ρ`）。起動では、源を打ち消さないので 0（AD-50） */
   readonly source: number;
   readonly sourceBalance: number;
   /** 1 刻みと、その半分 */
@@ -57,6 +57,8 @@ export interface Reactivity {
   /** 動かす棒の全体の効き目と、スクラムで入る反応度 */
   readonly rodWorth: number;
   readonly scramWorth: number;
+  /** 棒の分を 0 とする位置（挿入率）。ふつうは始めの位置で、起動では、始めの温度で臨界になる位置（PHY-27） */
+  readonly zeroRod: number;
   /** 棒を動かす速さ。端から端までを 1 とする（1/s） */
   readonly rodRate: number;
 }
@@ -106,6 +108,8 @@ export interface Secondary {
 /** 自動スクラムの条件（PHY-10）。出力と流量は定格を 1 とし、圧力は Pa */
 export interface Trips {
   readonly power: number;
+  /** 起動のときの、出力の条件（PHY-29）。起動の原子炉でなければ `null` */
+  readonly startupPower: number | null;
   readonly highPressure: number;
   readonly lowPressure: number;
   readonly flow: number;
@@ -164,13 +168,17 @@ export interface Plant {
   readonly trips: Trips;
   /** キセノンとホウ素。計算しない実験では `null`（DEF-09） */
   readonly slow: Slow | null;
+  /** 止まっている状態から始める原子炉（起動の原子炉。DEF-15）だけの値。ほかは `null`。`loadMax` は、かけられる負荷の上の端（定格を 1 とする） */
+  readonly startup: { readonly loadMax: number } | null;
   /** 計算の範囲の端にする、燃料の温度（K） */
   readonly fuelLimit: number;
   /** 釣り合った初めの状態（DEF-04）。3 つの温度と流量は、`power` に合わせて求める */
   readonly start: Thermal & {
-    /** 初めの出力（定格を 1 とする）と、制御棒の挿入率（0〜1） */
+    /** 初めの核分裂の出力（定格を 1 とする）と、制御棒の挿入率（0〜1）。起動では、源と釣り合う量（設計書 8.4） */
     readonly power: number;
     readonly rod: number;
+    /** 初めの負荷 */
+    readonly load: number;
     readonly autoScram: boolean;
   };
   readonly schedule: readonly Scheduled[];
@@ -214,8 +222,8 @@ export function tickLength(ticksPerSecond: number): number {
 /** 予定の操作の時刻を、始めからの刻みの数に直す */
 export const tickAt = (seconds: number, ticksPerSecond: number): number => Math.round(seconds * TENTHS) * (ticksPerSecond / TENTHS);
 
-/** 中性子と崩壊熱の係数。どちらの炉型も、同じものを使う（AD-38） */
-export function compileKinetics(core: Pick<CoreDefinition, 'delayedFraction' | 'generationTime' | 'decayHeat'>, startPower: number, tickSeconds: number): Kinetics {
+/** 中性子と崩壊熱の係数。どちらの炉型も、同じものを使う（AD-38）。`balancedAt` は、源を打ち消す出力で、`null` なら打ち消さない（AD-50） */
+export function compileKinetics(core: Pick<CoreDefinition, 'delayedFraction' | 'generationTime' | 'decayHeat'>, balancedAt: number | null, tickSeconds: number): Kinetics {
   const generationTime = fromMicroseconds(core.generationTime);
   const delayedFraction = fromPcm(core.delayedFraction);
   const decayGroups = core.decayHeat ? DECAY_GROUPS : [];
@@ -223,7 +231,7 @@ export function compileKinetics(core: Pick<CoreDefinition, 'delayedFraction' | '
     delayedFraction,
     generationTime,
     source: NEUTRON_SOURCE,
-    sourceBalance: (-NEUTRON_SOURCE * generationTime) / startPower,
+    sourceBalance: balancedAt === null ? 0 : (-NEUTRON_SOURCE * generationTime) / balancedAt,
     whole: implicitStep(tickSeconds, delayedFraction, generationTime),
     half: implicitStep(tickSeconds / 2, delayedFraction, generationTime),
     decayGroups: decayGroups.map((group) => ({ ...group, keep: Math.exp(-tickSeconds / group.timeConstant) })),
@@ -276,7 +284,10 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
   const fuel = toKelvin(core.fuelTemperature);
   const water = toKelvin((primary.inlet + primary.outlet) / 2);
   const steamSide = toKelvin(secondary.temperature);
-  const startPower = fromPercent(start.power);
+  const isStartup = 'critical' in start;
+  const [rodWorth, rod, zeroRod] = [fromPcm(rods.worth), fromPercent(start.rod), fromPercent(isStartup ? start.critical : start.rod)];
+  // 起動では、棒が全部入ったときの反応度で、源と釣り合う量から始める
+  const startPower = isStartup ? (NEUTRON_SOURCE * fromMicroseconds(core.generationTime)) / (rodWorth * (rodShare(rod) - rodShare(zeroRod))) : fromPercent(start.power);
   const rated: Rated = { power, electric: secondary.electric * MEGA, fuel, water, steamSide, rise: primary.outlet - primary.inlet, pressure: pressurizer.pressure * MPA };
   const heat: Heat = {
     fuelCapacity: core.fuelHeatCapacity * MEGA,
@@ -294,12 +305,13 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     ticksPerSecond,
     tickSeconds,
     rated,
-    kinetics: compileKinetics(core, startPower, tickSeconds),
+    kinetics: compileKinetics(core, isStartup ? null : startPower, tickSeconds),
     reactivity: {
       doppler: fromPcm(core.doppler),
       moderator: fromPcm(core.moderator),
-      rodWorth: fromPcm(rods.worth),
+      rodWorth,
       scramWorth: fromPcm(rods.scramWorth),
+      zeroRod,
       rodRate: 1 / rods.strokeTime,
     },
     heat,
@@ -320,10 +332,17 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
       dumpSlope: secondary.dumpSlope * MEGA,
       dumpMax: secondary.dumpMax * MEGA,
     },
-    trips: { power: fromPercent(trips.power), highPressure: trips.highPressure * MPA, lowPressure: trips.lowPressure * MPA, flow: fromPercent(trips.flow) },
+    trips: {
+      power: fromPercent(trips.power),
+      startupPower: trips.startupPower === undefined ? null : fromPercent(trips.startupPower),
+      highPressure: trips.highPressure * MPA,
+      lowPressure: trips.lowPressure * MPA,
+      flow: fromPercent(trips.flow),
+    },
     slow: xenon && boron ? compileSlow(xenon, boron, startPower, tickSeconds) : null,
+    startup: isStartup ? { loadMax: fromPercent(STARTUP_LOAD_LIMIT) } : null,
     fuelLimit: toKelvin(core.fuelLimit),
-    start: { ...balance(startPower, rated, heat, flow), power: startPower, rod: fromPercent(start.rod), autoScram: start.autoScram },
+    start: { ...balance(startPower, rated, heat, flow), power: startPower, rod, load: isStartup ? 0 : startPower, autoScram: start.autoScram },
     schedule: definition.schedule.map(({ at, set }) => ({ tick: tickAt(at, ticksPerSecond), change: compileChange(set) })),
   } satisfies Plant);
   // 検査した範囲の定義では、起きない（設計書 3.2）。起きたら、範囲か式の誤り

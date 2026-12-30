@@ -40,9 +40,10 @@ const OVERSHOOT: Readonly<Record<RangeEnd, readonly [room: number, amount: (plan
   depressurized: [0.01 * MPA, (_, { pressure }) => DEPRESSURIZED - pressure],
 };
 
+const LIMITS = { neutron: 1000, group: 100, reasons: ['power', 'high-pressure', 'manual'] satisfies ScramReason[] };
+
 export const restorer: Restorer<'bwr'> = {
-  limits: { neutron: 1000, group: 100 },
-  reasons: ['power', 'high-pressure', 'manual'] satisfies ScramReason[],
+  limitsOf: () => LIMITS,
   read(plant, given, { tick, neutron, precursors, decay, scram, applied }) {
     const { fuel, void: bubbles, flow, pressure, boilingPressure, valve, rod, slow = null } = given;
     const controls = readControls(given.controls);

@@ -370,7 +370,7 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
     // 先に始めた 1 件を終えてから、値が変わるかを見る。途中で捨てるか、計算する前の値と比べると、計算の速さで記録が変わる（1C-01）
     if (motion === 'run' && task !== null) finishOne(() => true);
     const change = changeIn(session.current.state);
-    if (withControls<T>(session.current.state, change).kind !== 'changed') return;
+    if (withControls<T>(session.plant, session.current.state, change).kind !== 'changed') return;
     if (motion !== 'run') settle();
     else if (leg !== null) endLeg();
     stop = null;

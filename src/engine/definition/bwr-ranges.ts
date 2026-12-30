@@ -45,6 +45,8 @@ export const BWR_CONTROL_RANGES = { rod: between(0, 100), flow: between(60, 102)
 /** スクラムの後に、止まり続けるための余裕（pcm）。棒が全部入った後の反応度は、これ以下でなければならない（P62） */
 const SHUTDOWN_LIMIT = -500;
 
+const NO_SLOW = { kind: 'unsupported', message: '沸騰水型では、キセノンとホウ素を計算できません。' } as const;
+
 export const BWR_SHAPE: Shape<'bwr'> = {
   groups: [
     ['core', BWR_CORE_RANGES, ['decayHeat']],
@@ -56,6 +58,7 @@ export const BWR_SHAPE: Shape<'bwr'> = {
     ['start', START, ['autoScram']],
   ],
   slow: null,
+  refused: { xenon: NO_SLOW, boron: NO_SLOW },
   controls: BWR_CONTROL_RANGES,
   nullable: ['valve'],
   switches: ['autoScram'],

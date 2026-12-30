@@ -61,7 +61,7 @@ export function checkRandom(seed: number, runs: number, { isSlow = false, ticksP
           () => (random() < 0.1 ? { scram: true as const } : {}),
           ...(isSlow ? [() => ({ boron: pick([1, 1, 10, 800, 2000, 1 + 1999 * random()]) }), () => (random() < 0.3 ? { scram: true as const } : {})] : []),
         ])();
-        const result = withControls(state, change);
+        const result = withControls(plant, state, change);
         if (result.kind === 'changed') ({ state } = result);
       }
       const result = advance(plant, state, pick(isSlow ? SLOW_LENGTHS : LENGTHS));
