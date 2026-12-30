@@ -10,6 +10,7 @@ export const { NEUTRON_SOURCE, rodShare, DELAYED_GROUPS } = await engine('consta
 export const { totalReactivity, thermalPower } = await engine('kinetics');
 export const { initialState, applyChange, currentReactivity, rangeEnd, boilingMargin } = await engine('state');
 export const { advanceTick } = await engine('tick');
+const { heatFlows } = await engine('thermal');
 
 const JSON_TEXT = readFileSync(new URL('../../src/samples/steady-1.json', import.meta.url), 'utf8');
 /** 決めた値（設計書 8.2）: 臨界になる棒の位置（%）、スクラムで、臨界から数えて入る反応度（pcm）、起動のときの出力の条件 */
@@ -48,6 +49,26 @@ export const rho = (plant, state) => totalReactivity(currentReactivity(plant, st
 export const pcm = (value) => value * 1e5;
 /** 源と釣り合う、核分裂の出力（PHY-26）。臨界の手前だけ */
 export const balanced = ({ kinetics }, reactivity) => (kinetics.source * kinetics.generationTime) / -reactivity;
+/** 源と釣り合う量（`goal`）。臨界の手前で、出力も釣り合う量も 0.01% より小さいときだけ */
+export function goalOf(plant, state) {
+  const reactivity = rho(plant, state);
+  if (!(reactivity < 0) || state.neutron >= 1e-4) return null;
+  const goal = balanced(plant, reactivity);
+  return goal >= 1e-4 ? null : goal;
+}
+/** 熱と、熱のたまる所の、入る熱と出る熱の差（W） */
+export function heatOf(plant, state) {
+  const flows = heatFlows(plant, state, state.load);
+  const power = plant.rated.power * thermalPower(plant.kinetics, state.neutron, state.decay);
+  return { power, ...flows, stores: [power - flows.fuelToWater, flows.fuelToWater - flows.waterToSteam, flows.waterToSteam - flows.turbine - flows.dump] };
+}
+/** 源と釣り合う量の 1% 以内か（棒が着いていて、スクラムしていない）。Codex のレビューの前の「落ち着いた」 */
+export const isNearGoal = (plant, state) => {
+  const goal = goalOf(plant, state);
+  return state.scram === null && state.rod === state.controls.rod && goal !== null && Math.abs(state.neutron - goal) < 0.01 * goal;
+};
+/** 「落ち着いた」（設計書 8.4 の `isSettled`）。負荷も着いていて、どの熱の差も 0.5 MW より小さい */
+export const isSettled = (plant, state) => isNearGoal(plant, state) && state.load === state.controls.load && heatOf(plant, state).stores.every((store) => Math.abs(store) < 0.5e6);
 /** 1 刻み先まで進めて求めた、核分裂の出力の増える速さ（1/s） */
 export function growth(plant, state) {
   const next = advanceTick(plant, state);

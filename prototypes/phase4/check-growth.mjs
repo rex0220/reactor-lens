@@ -10,6 +10,11 @@ for (const goal of [42.33, 42, 41.4, 40.2, 38]) {
   const value = rho(plant, state);
   console.log(`棒 ${goal}% ${pcm(value).toFixed(2)} pcm  1 刻み ${tenfold(growth(plant, state)).toFixed(3)} 秒  1 秒間 ${tenfold(second).toFixed(3)}  式 ${tenfold(inhour(plant, value)).toFixed(3)}  始めの何倍か ${(state.neutron / made.power).toExponential(2)}`);
 }
+// 測る出力で、式との差がどう変わるか
+for (const level of [5e-6, 1e-5, 2e-5]) {
+  const { state } = run(made, [[10, { rod: 0.4233 }]], 7200, (now) => (now.neutron >= level ? '届いた' : null));
+  console.log(`棒 42.33% 出力 ${level * 100}%（${(state.tick / 200).toFixed(1)} 秒） 式との差 ${((1 - tenfold(growth(plant, state)) / tenfold(inhour(plant, rho(plant, state)))) * 100).toFixed(2)}%`);
+}
 // 臨界の手前で落ち着いた後の、丸めの揺れ
 for (const goal of [100, 60, 43]) {
   let [low, high] = [Infinity, -Infinity];
