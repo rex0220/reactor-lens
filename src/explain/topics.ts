@@ -72,8 +72,10 @@ export interface Reached {
   readonly times: number;
   /** それまでに、反応度を増やしたもの。`water` は、燃料と水が冷えた分。書いた桁で増えていなければ null */
   readonly cause: 'rods' | 'water' | null;
-  /** その後、反応度が負に戻ったか */
+  /** その後、反応度が負に戻り、いまは臨界の手前か */
   readonly isBack: boolean;
+  /** いまは熱が出ていて、反応度が書いた桁で負なら、その値。源と釣り合う量があるので、「無い」とは書かない。ほかは null */
+  readonly fallen: number | null;
 }
 /** 反応度の、前と後 */
 export type Change = readonly [from: number, to: number];
@@ -94,9 +96,9 @@ export type Shift =
   | { readonly kind: 'returned'; readonly isOut: boolean; readonly rod: number; readonly farthest: number; readonly total: number }
   /**
    * 温度の分だけが動いた。`warmth` は、いまの値。`ways` は、燃料と水の温度の、書いた数字の向き。
-   * どちらも書いた桁で動いていなければ、`way` の向きに、わずかに動いた。`isLoaded` は、熱がほとんど出ていないのに、負荷が熱を持ち出している
+   * どちらも書いた桁で動いていなければ、`isSlight` で、`ways` は、丸める前の値の向き。`isLoaded` は、熱がほとんど出ていないのに、負荷が熱を持ち出している
    */
-  | { readonly kind: 'warmed'; readonly total: Change; readonly warmth: Warmth; readonly ways: readonly [fuel: -1 | 0 | 1, water: -1 | 0 | 1]; readonly way: -1 | 1; readonly isLoaded: boolean }
+  | { readonly kind: 'warmed'; readonly total: Change; readonly warmth: Warmth; readonly ways: readonly [fuel: -1 | 0 | 1, water: -1 | 0 | 1]; readonly isSlight: boolean; readonly isLoaded: boolean }
   | { readonly kind: 'both'; readonly rods: Change; readonly warmth: Change; readonly total: Change; readonly isLoaded: boolean }
   /** 前と後は同じだが、途中で動いた */
   | { readonly kind: 'wandered'; readonly low: number; readonly high: number; readonly total: number };

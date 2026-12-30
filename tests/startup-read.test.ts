@@ -127,23 +127,87 @@ describe('「落ち着いた」の後は、動かない（PHY-28、P84・P89・P
     return { ...still, neutron, precursors: Array<number>(6).fill(neutron), rod, controls: { ...still.controls, rod } };
   };
 
-  it('この先の 10 分で釣り合う量が動く割合は、熱の差の合計、2 つの係数の和、3 か所の熱容量の合計、いまの反応度から求める（P89）', () => {
-    // 2 次側だけから熱を取り出す。燃料と水は、まだ冷えていない
-    for (const rod of [0.5, 0.9]) {
-      const state = balanced(rod);
-      const limit = (0.001 * -rho(state) * (36e6 + 1250e6 + 900e6)) / ((2.5e-5 + 20e-5) * 600);
-      const loaded = (heat: number): State => ({ ...state, load: heat / 3e9, controls: { ...state.controls, load: heat / 3e9 } });
-      expect(limit, `${rod}`).toBeLessThan(0.5e6);
-      expect([0, 0.98 * limit, 1.02 * limit].map((heat) => read(loaded(heat)).isSettled), `${rod}`).toEqual([true, true, false]);
+  /**
+   * いまの熱の差で、この先、反応度が動く分の、大きいほう。差がならされた直後と、その 10 分後。
+   * 製品の式は使わず、3 か所の温度の動きを、0.02 秒ずつ計算して求める。中性子の熱と、2 次側から取り出す熱は、いまのままとする
+   */
+  const movedBy = (of: Plant, state: State): number => {
+    const { fuelCapacity, waterCapacity, steamSideCapacity, fuelResistance, steamResistance, filmShare, tubeShare } = of.heat;
+    const { power, fuelToWater, waterToSteam, turbine, dump } = inspect(of, state);
+    const slow = (share: number): number => 1 - share + share / state.flow ** 0.8;
+    let [fuel, water, steam] = [0, 0, 0];
+    const at: number[] = [];
+    for (let step = 1; step <= 60_000; step += 1) {
+      const [first, second] = [(fuel - water) / (fuelResistance * slow(filmShare)), (water - steam) / (steamResistance * slow(tubeShare))];
+      fuel += ((power - fuelToWater - first) / fuelCapacity) * 0.02;
+      water += ((fuelToWater - waterToSteam + first - second) / waterCapacity) * 0.02;
+      steam += ((waterToSteam - turbine - dump + second) / steamSideCapacity) * 0.02;
+      if (step % 30_000 === 0) at.push(of.reactivity.doppler * fuel + of.reactivity.moderator * water);
     }
+    // ならされた後は、まっすぐ動く。10 分後と 20 分後の値から、初めへ延ばしたものが、ならされた直後
+    const [once, twice] = at as [number, number];
+    return Math.max(Math.abs(2 * once - twice), Math.abs(once));
+  };
+
+  it('この先の 10 分で釣り合う量が動く割合は、熱の差が、燃料・水・2 次側の間でならされた直後と、その 10 分後の、大きいほうで見る（P89・P92）', () => {
+    const plants = [plant, ...[[-5, 0], [0, -40], [-1, -10]].map(([doppler, moderator]) => plantOf(startupJson(put('core.doppler', doppler), put('core.moderator', moderator))))];
+    // 差は、燃料・水・2 次側の温度（K）と、負荷（W）と、流量で作る
+    const shapes = [{ load: 1 }, { fuel: 1 }, { fuel: -1 }, { water: 1 }, { steamSide: 1 }, { steamSide: -1 }, { fuel: 1, water: -0.05 }, { fuel: 1, load: 0.4 }, { fuel: -1, flow: 0.3 }, { steamSide: 1, flow: 0.3 }] as const;
+    const made = (of: Plant, rod: number, shape: { readonly fuel?: number; readonly water?: number; readonly steamSide?: number; readonly load?: number; readonly flow?: number }, heat: number): State => {
+      const { fuel = 0, water = 0, steamSide = 0, load = 0, flow = 1 } = shape;
+      const { fuelResistance, steamResistance } = of.heat;
+      const from = initialState(of);
+      const controls = { ...from.controls, rod, load: (load * heat) / 3e9 };
+      const moved: State = { ...from, controls, rod, flow, load: controls.load, fuel: from.fuel + fuel * heat * fuelResistance, water: from.water + water * heat * steamResistance, steamSide: from.steamSide + steamSide * heat * steamResistance };
+      const neutron = read(moved, of).goal! * still.neutron;
+      return { ...moved, neutron, precursors: Array<number>(6).fill(neutron) };
+    };
+    const seen = [0, 0];
+    for (const of of plants) for (const rod of [0.43, 0.44, 0.5, 0.9]) for (const shape of shapes) {
+      // 熱の差の大きさ（W）を変えて、判定が替わる所を探す。0.5 MW を超えると、熱の差だけで落ち着いていないとする
+      const isSettled = (heat: number): boolean => read(made(of, rod, shape, heat), of).isSettled;
+      let [low, high] = [0, 0.45e6];
+      expect([rod, shape, read(made(of, rod, shape, low), of).unsettled]).toEqual([rod, shape, null]);
+      if (isSettled(high)) {
+        expect(movedBy(of, made(of, rod, shape, high))).toBeLessThan(0.00102 * -rho(made(of, rod, shape, high), of));
+        seen[0]! += 1;
+        continue;
+      }
+      for (let i = 0; i < 30; i += 1) {
+        const middle = (low + high) / 2;
+        if (isSettled(middle)) low = middle;
+        else high = middle;
+      }
+      const edge = made(of, rod, shape, low);
+      expect(movedBy(of, edge) / -rho(edge, of) / 0.001, `${of.definition.core.doppler} ${rod} ${JSON.stringify(shape)}`).toBeCloseTo(1, 2);
+      seen[1]! += 1;
+    }
+    expect(Math.min(...seen)).toBeGreaterThan(10);
   });
 
-  it('遅いほうの 5 つの群が、釣り合う量から離れていれば、落ち着いたとしない。いちばん速い群は、すぐ合うので見ない（P91）', () => {
+  it('燃料だけが 0.05 ℃ 温かい状態は、熱の差の合計が 0 でも、落ち着いたとしない（P92）', () => {
+    const of = plantOf(startupJson(put('core.doppler', -5), put('core.moderator', 0)));
+    const from = initialState(of);
+    const warm: State = { ...from, rod: 0.4265, controls: { ...from.controls, rod: 0.4265 }, fuel: from.fuel + 0.05 };
+    const neutron = read(warm, of).goal! * still.neutron;
+    const state = { ...warm, neutron, precursors: Array<number>(6).fill(neutron) };
+    const { isSettled, unsettled } = read(state, of);
+    expect([isSettled, unsettled]).toEqual([false, 'heat']);
+    // 燃料が冷えて、10 分で 1.5% 増える
+    expect(after(state, 600, of).neutron / neutron).toBeGreaterThan(1.015);
+  });
+
+  it('6 つの群のどれかが、釣り合う量から離れていれば、落ち着いたとしない（P91）', () => {
     const state = balanced(0.45);
-    const shifted = (group: number, times: number): State => ({ ...state, precursors: state.precursors.map((level, i) => (i === group ? level * times : level)) });
-    expect(DELAYED_GROUPS.map((_, group) => read(shifted(group, 3)).isSettled)).toEqual([false, false, false, false, false, true]);
-    expect(DELAYED_GROUPS.map((_, group) => read(shifted(group, 0.5)).isSettled)).toEqual([false, false, false, false, false, true]);
-    expect(DELAYED_GROUPS.map((_, group) => read(shifted(group, 1.001)).isSettled)).toEqual(Array(6).fill(true));
+    const shifted = (group: number, times: number, from = state): State => ({ ...from, precursors: from.precursors.map((level, i) => (i === group ? level * times : level)) });
+    for (const [times, isSettled] of [[3, false], [0.5, false], [1.001, true]] as const) expect(DELAYED_GROUPS.map((_, group) => read(shifted(group, times)).isSettled), `${times}`).toEqual(Array(6).fill(isSettled));
+    // いちばん速い群だけが離れた状態は、外から来たときだけ。次の 1 刻みで、中性子が跳ぶ（付録 B.21 の 4C-03）
+    for (const [times, least] of [[3, 1.016], [10, 1.07], [1000, 9]] as const) {
+      const wrong = shifted(5, times, still);
+      expect([read(still).isSettled, read(wrong).isSettled]).toEqual([true, false]);
+      const next = advanceTick(plant, wrong) as { readonly state: State };
+      expect(next.state.neutron / wrong.neutron, `${times}`).toBeGreaterThan(least);
+    }
   });
 
   it('負荷が動いている間と、かけたまま冷え続けている間は、落ち着いたとしない', () => {

@@ -101,7 +101,7 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [{ kind: 'relief', opened: 1, closed: 1, isOpen: true }, '逃がし弁は 16.06 MPa で閉じましたが、圧力がまた 16.20 MPa に届いて開きました。'],
   [{ kind: 'relief', opened: 4, closed: 3, isOpen: true }, '逃がし弁が 4 回開きました。圧力が 16.20 MPa に届くと開き、16.06 MPa まで下がると閉じます。いまは開いています。'],
   [{ kind: 'relief', opened: 1, closed: 2, isOpen: false }, '逃がし弁が 1 回開きました。圧力が 16.20 MPa に届くと開き、16.06 MPa まで下がると閉じます。いまは閉じています。'],
-  [{ kind: 'changed', changes: [byHand(2000, { rod: 0.17 }), happened({ kind: 'scheduled', tick: 2500, change: { load: 0.9, rod: 0.1 }, skipped: ['rod'] })], isIdle: true }, '10 秒に操作: 制御棒 20% → 17%、12.5 秒に予定の操作: 制御棒 10%、負荷 100% → 90%（スクラムの後なので、制御棒は入れていません）。スクラムの後はタービンが止まっているので、負荷は効きません。'],
+  [{ kind: 'changed', changes: [byHand(2000, { rod: 0.17 }), happened({ kind: 'scheduled', tick: 2500, change: { load: 0.9, rod: 0.1 }, skipped: ['rod'] })], isIdle: true }, '10 秒に操作: 制御棒 20% → 17%、12.5 秒に予定の操作: 制御棒 10%、負荷 100% → 90%（スクラムの後なので、制御棒の操作は、行っていません）。スクラムの後はタービンが止まっているので、負荷は効きません。'],
   [{ kind: 'pending', what: ['rods'] }, '時間は進んでいないので、棒の位置と反応度は、まだ変わっていません。'],
   [{ kind: 'pending', what: ['boron'] }, '時間は進んでいないので、ホウ素の濃度と反応度は、まだ変わっていません。'],
   [{ kind: 'pending', what: ['load', 'flow'] }, '時間は進んでいないので、タービンの負荷と、1 次系の流量は、まだ変わっていません。'],

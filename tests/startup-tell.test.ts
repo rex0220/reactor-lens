@@ -88,9 +88,9 @@ it('倍率の動き。書いた数字で同じなら「のまま」、途中の�
   `);
 });
 
-it('臨界に届いたこと。わけは、制御棒か、水の温度か、書かない。負に戻ったときは、「釣り合う量が無い」と書かない', () => {
-  const at = (part: Partial<Reached>): readonly string[] => added(growth({ reached: { tick: 119.06 * plant.ticksPerSecond, rod: 0.4256, times: 14.9, cause: 'rods', isBack: false, ...part } }), growth({}));
-  expect([at({}), at({ cause: 'water' }), at({ cause: null }), at({ isBack: true })]).toMatchInlineSnapshot(`
+it('臨界に届いたこと。わけは、制御棒か、水の温度か、書かない。反応度が負に戻ったときは、「釣り合う量が無い」と書かない', () => {
+  const at = (part: Partial<Reached>): readonly string[] => added(growth({ reached: { tick: 119.06 * plant.ticksPerSecond, rod: 0.4256, times: 14.9, cause: 'rods', isBack: false, fallen: null, ...part } }), growth({}));
+  expect([at({}), at({ cause: 'water' }), at({ cause: null }), at({ isBack: true }), at({ fallen: -608.33 * PCM })]).toMatchInlineSnapshot(`
     [
       [
         "1 分 59.06 秒に、制御棒を抜いて、臨界に届きました（棒 42.6%、始めの 14.9 倍）。ここから先は、釣り合う量がありません。",
@@ -107,6 +107,10 @@ it('臨界に届いたこと。わけは、制御棒か、水の温度か、書�
       [
         "1 分 59.06 秒に、制御棒を抜いて、臨界に届きました（棒 42.6%、始めの 14.9 倍）。その後、反応度が負に戻り、いまは臨界の手前です。",
         "At 1 min 59.06 s, the rods were pulled out and the reactor became critical (rods at 42.6%, 14.9 times the start). Reactivity then turned negative again, and the reactor is now below critical.",
+      ],
+      [
+        "1 分 59.06 秒に、制御棒を抜いて、臨界に届きました（棒 42.6%、始めの 14.9 倍）。いまの反応度は −608.3 pcm です。",
+        "At 1 min 59.06 s, the rods were pulled out and the reactor became critical (rods at 42.6%, 14.9 times the start). Reactivity is now −608.3 pcm.",
       ],
     ]
   `);
@@ -276,16 +280,18 @@ describe('反応度の動き', () => {
 
   it('温まったか、冷えたか。燃料と水の向きは、別々に見る', () => {
     const warmed = (fuel: number, water: number, ways: readonly [-1 | 0 | 1, -1 | 0 | 1], part: Partial<Extract<Shift, { kind: 'warmed' }>> = {}): readonly string[] =>
-      at({ kind: 'warmed', total: change(22.5, 14.1), warmth: { fuel, water, doppler: -5.2 * PCM, moderator: -3.2 * PCM }, ways, way: 1, isLoaded: false, ...part });
+      at({ kind: 'warmed', total: change(22.5, 14.1), warmth: { fuel, water, doppler: -5.2 * PCM, moderator: -3.2 * PCM }, ways, isSlight: false, isLoaded: false, ...part });
     expect([
       warmed(8.6, 1.2, [1, 1]),
-      warmed(-3.1, -3.2, [-1, -1], { total: change(-30.4, 12.7), way: -1, isLoaded: true }),
+      warmed(-3.1, -3.2, [-1, -1], { total: change(-30.4, 12.7), isLoaded: true }),
       warmed(8.6, 1.2, [1, 0]),
-      warmed(8.6, 1.2, [0, -1], { way: -1 }),
+      warmed(8.6, 1.2, [0, -1]),
       warmed(8.6, 1.2, [-1, 1]),
-      // 書いた桁で動いていない
-      warmed(0.02, 0.01, [0, 0]),
-      warmed(-0.02, -0.01, [0, 0], { way: -1, total: change(22.5, 22.5) }),
+      // 書いた桁で動いていない。向きは、丸める前の値で決める（4D-01）
+      warmed(0.02, 0.01, [1, 1], { isSlight: true }),
+      warmed(-0.02, -0.01, [-1, -1], { isSlight: true, total: change(22.5, 22.5) }),
+      warmed(0.02, -0.03, [1, -1], { isSlight: true }),
+      warmed(-0.02, 0, [-1, 0], { isSlight: true }),
     ]).toMatchInlineSnapshot(`
       [
         [
@@ -315,6 +321,14 @@ describe('反応度の動き', () => {
         [
           "燃料と水が、わずかに（0.1 ℃ より小さく）冷えました。反応度は +22.5 pcm のままです。温度の分は、ドップラー −5.2、減速材 −3.2 pcm です。",
           "The fuel and the water cooled very slightly (under 0.1 ℃). Reactivity stays at +22.5 pcm. The parts from temperature: Doppler −5.2, moderator −3.2 pcm.",
+        ],
+        [
+          "どちらもわずかに（0.1 ℃ より小さく）、燃料が温まり、水が冷えました。反応度は +22.5 から +14.1 pcm に下がりました。温度の分は、ドップラー −5.2、減速材 −3.2 pcm です。",
+          "The fuel warmed, and the water cooled, both very slightly (under 0.1 ℃). Reactivity fell from +22.5 to +14.1 pcm. The parts from temperature: Doppler −5.2, moderator −3.2 pcm.",
+        ],
+        [
+          "燃料が、わずかに（0.1 ℃ より小さく）冷えました。反応度は +22.5 から +14.1 pcm に下がりました。温度の分は、ドップラー −5.2、減速材 −3.2 pcm です。",
+          "The fuel cooled very slightly (under 0.1 ℃). Reactivity fell from +22.5 to +14.1 pcm. The parts from temperature: Doppler −5.2, moderator −3.2 pcm.",
         ],
       ]
     `);

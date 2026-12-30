@@ -306,7 +306,7 @@ export const ja = {
   },
   events: {
     scheduled: (change: string) => `予定の操作: ${change}`,
-    skipped: (names: string) => `（スクラムの後なので、${names}は入れていません）`,
+    skipped: (names: string) => `（スクラムの後なので、${names}の操作は、行っていません）`,
     joint: '、',
     arrow: (from: string, to: string) => `${from} → ${to}`,
     withValue: (value: string) => `（${value}）`,
@@ -532,7 +532,7 @@ export const ja = {
     note: '押すと、その記録へ移ります。',
     control: (change: string) => `操作: ${change}`,
     planned: (change: string) => `${change} の予定`,
-    plannedSkips: (names: string) => `（スクラムの後なので、${names}は入りません）`,
+    plannedSkips: (names: string) => `（スクラムの後なので、${names}の操作は、行いません）`,
     older: (count: string) => `もっと古い ${count} 件も出す`,
   },
   /** 起動の実験だけの文（設計書 8.8）。ここに無いものは、上と同じ */
@@ -582,8 +582,8 @@ export const ja = {
     /** 解説（設計書 8.9）。倍率は「14.9 倍」のように、単位まで受け取る */
     story: {
       stopped: (under: string) => `制御棒が全部入っていて、反応度は、臨界より ${under} pcm 低い値です。中性子は、源が出す分と釣り合う量で落ち着いています。この量を、1 倍とします。`,
-      reached: ({ time, rod, times: multiple, cause, isBack }: ReachedWords) =>
-        `${time}に、${cause === null ? '' : cause === 'rods' ? '制御棒を抜いて、' : '水が冷えて、'}臨界に届きました（棒 ${rod}、始めの ${multiple}）。${isBack ? 'その後、反応度が負に戻り、いまは臨界の手前です。' : 'ここから先は、釣り合う量がありません。'}`,
+      reached: ({ time, rod, times: multiple, cause, isBack, fallen }: ReachedWords) =>
+        `${time}に、${cause === null ? '' : cause === 'rods' ? '制御棒を抜いて、' : '水が冷えて、'}臨界に届きました（棒 ${rod}、始めの ${multiple}）。${isBack ? 'その後、反応度が負に戻り、いまは臨界の手前です。' : fallen === null ? 'ここから先は、釣り合う量がありません。' : `いまの反応度は ${fallen} pcm です。`}`,
       multiples: {
         now: (to: string) => `中性子は、始めの ${to}です。`,
         same: (to: string) => `中性子は、始めの ${to}のままです。`,
@@ -597,8 +597,8 @@ export const ja = {
         /** 温度の分の合計。書いた桁で 0 なら null */
         warmth: (value: string | null) => (value === null ? '温度の分は、まだほとんどありません。' : `温度の分は ${value} pcm のままです。`),
         returned: (isOut: boolean, rod: string, farthest: string, total: string) => `制御棒を ${rod} まで${isOut ? '抜いて' : '入れて'}、戻しました。反応度は、途中で ${farthest} pcm まで${isOut ? '上' : '下'}がり、いまは ${total} pcm です。`,
-        warmed: ({ warmed, isUp, gaps, total, doppler, moderator }: WarmedWords) =>
-          `${warmed.length === 0 ? `燃料と水が、わずかに（0.1 ℃ より小さく）${isUp ? '温まり' : '冷え'}` : warmed.map(({ what, isUp: isWarmer }) => `${WARMED[what]}${isWarmer ? '温まり' : '冷え'}`).join('、')}ました。${gaps === null ? '' : gapsOf(gaps)}${moved('反応度', total)}温度の分は、ドップラー ${doppler}、減速材 ${moderator} pcm です。`,
+        warmed: ({ warmed, isSlight, gaps, total, doppler, moderator }: WarmedWords) =>
+          `${isSlight && warmed.length > 1 ? 'どちらもわずかに（0.1 ℃ より小さく）、' : ''}${warmed.map(({ what, isUp }) => `${WARMED[what]}${isSlight && warmed.length === 1 ? '、わずかに（0.1 ℃ より小さく）' : ''}${isUp ? '温まり' : '冷え'}`).join('、')}ました。${gaps === null ? '' : gapsOf(gaps)}${moved('反応度', total)}温度の分は、ドップラー ${doppler}、減速材 ${moderator} pcm です。`,
         loaded: '熱がほとんど出ていないので、かけた負荷の分だけ、冷えていきます。',
         both: (rods: ChangeWords, warmth: ChangeWords, total: ChangeWords) =>
           `反応度の、制御棒の分は ${rods.from ?? rods.to} から ${rods.to}、温度の分は ${warmth.from ?? warmth.to} から ${warmth.to} pcm に動きました。${total.from === null ? '打ち消し合って、' : '合わせて、'}${moved('反応度', total)}`,

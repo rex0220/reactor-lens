@@ -8,6 +8,8 @@ import { multipleText } from './startup';
 
 /** 臨界に届いたことに書くこと。`times` は、「14.9 倍」のように単位まで */
 export interface ReachedWords extends Pick<Reached, 'cause' | 'isBack'> {
+  /** いまの反応度。負で、熱が出ているときだけ。ほかは null */
+  readonly fallen: string | null;
   readonly time: string;
   readonly rod: string;
   readonly times: string;
@@ -31,10 +33,10 @@ export interface GapWords {
   readonly fuel: string;
   readonly water: string;
 }
-/** 温度の分だけが動いたこと。`warmed` は、温まったものと、冷えたもの。どちらも無ければ、`isUp` の向きに、わずかに動いた。`gaps` は、どちらの差も 0 なら null */
+/** 温度の分だけが動いたこと。`warmed` は、温まったものと、冷えたもの。`isSlight` なら、どれも書いた桁より小さい。`gaps` は、どちらの差も 0 なら null */
 export interface WarmedWords {
   readonly warmed: readonly { readonly what: 'fuel' | 'water' | 'both'; readonly isUp: boolean }[];
-  readonly isUp: boolean;
+  readonly isSlight: boolean;
   readonly gaps: GapWords | null;
   readonly total: ChangeWords;
   readonly doppler: string;
@@ -61,8 +63,8 @@ function warmedWords([fuel, water]: Extract<Shift, { kind: 'warmed' }>['ways']):
 }
 
 const timesText = (value: number, text: Text): string => text.startup.times(multipleText(value, text));
-function reachedText({ tick, rod, times, cause, isBack }: Reached, { ticksPerSecond }: Plant, text: Text): string {
-  return text.startup.story.reached({ time: f.clock(tick / ticksPerSecond, text.time), rod: f.percent(rod, 1), times: timesText(times, text), cause, isBack });
+function reachedText({ tick, rod, times, cause, isBack, fallen }: Reached, { ticksPerSecond }: Plant, text: Text): string {
+  return text.startup.story.reached({ time: f.clock(tick / ticksPerSecond, text.time), rod: f.percent(rod, 1), times: timesText(times, text), cause, isBack, fallen: fallen === null ? null : f.pcm(fallen) });
 }
 function multiplesText({ from, to, move, turn }: Multiples, { ticksPerSecond }: Plant, text: Text): string {
   const { multiples: t } = text.startup.story;
@@ -82,8 +84,8 @@ function shiftText(shift: Shift, { startup: { story: { shift: t } }, gap }: Text
     case 'returned':
       return t.returned(shift.isOut, f.percent(shift.rod, 1), f.pcm(shift.farthest), f.pcm(shift.total));
     case 'warmed': {
-      const { total, warmth, ways, way, isLoaded } = shift;
-      return [t.warmed({ warmed: warmedWords(ways), isUp: way > 0, gaps: gapWords(warmth), total: changeWords(total), doppler: f.pcm(warmth.doppler), moderator: f.pcm(warmth.moderator) }), ...(isLoaded ? [t.loaded] : [])].join(gap);
+      const { total, warmth, ways, isSlight, isLoaded } = shift;
+      return [t.warmed({ warmed: warmedWords(ways), isSlight, gaps: gapWords(warmth), total: changeWords(total), doppler: f.pcm(warmth.doppler), moderator: f.pcm(warmth.moderator) }), ...(isLoaded ? [t.loaded] : [])].join(gap);
     }
     case 'both':
       return [t.both(changeWords(shift.rods), changeWords(shift.warmth), changeWords(shift.total)), ...(shift.isLoaded ? [t.loaded] : [])].join(gap);

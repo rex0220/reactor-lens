@@ -81,7 +81,8 @@ function parseFields<T extends ReactorType>(top: Fields, shape: Shape<T>, found:
   };
   /** 使えない項目を知らせる。わけを書けるものは、表にある */
   const refuse = (path: string): void => {
-    const { kind, message } = shape.refused?.[path] ?? UNKNOWN;
+    // `constructor` のような名前でも、表が受け継いだものは見ない
+    const { kind, message } = shape.refused !== undefined && Object.hasOwn(shape.refused, path) ? shape.refused[path]! : UNKNOWN;
     report(path, message, kind);
   };
   const checkUnknown = (fields: Fields, where: string, keys: readonly string[]): void => {

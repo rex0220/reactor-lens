@@ -25,7 +25,7 @@ function observe(id: SampleId, seconds: number, marks: readonly number[] = [], .
 const celsius = (kelvin: number): number => kelvin - 273.15;
 const pcm = ({ reactivity }: Readings): number[] => [reactivity.rods, reactivity.doppler, reactivity.moderator].map((part) => Number((part * 1e5).toFixed(1)));
 
-it('選べる実験は 9 つで、キセノンとホウ素を計算する 3 つと、起動の 2 つを、後に並べる（6.7・8.9）', () => {
+it('選べる実験は 9 つで、キセノンとホウ素を計算する 3 つと、起動の 2 つを、後に並べる（6.7・8.8）', () => {
   expect(SAMPLE_IDS.pwr).toEqual([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS, ...STARTUP_SAMPLE_IDS]);
 });
 

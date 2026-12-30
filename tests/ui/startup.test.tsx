@@ -6,7 +6,7 @@ import { plantOf } from '../../src/share/experiment';
 import { TEXTS } from '../../src/text';
 import { widthOf } from '../../src/ui/panels/chart';
 import type { Player } from '../pwr';
-import { go, play, written } from '../share-tools';
+import { go, play, swap, written } from '../share-tools';
 import { button, choose, figure as plantFigure, history as records, meter, press, region, settle, show, slider } from './page';
 import { setCalm } from './setup';
 import { across, bars, mount, number, plantFor, pointsOf, readerOf, textsIn, values, wave } from './stage';
@@ -52,7 +52,7 @@ const seen = (name: string): readonly [string, string] => {
 const isPressed = (label: string): string[] => within(screen.getByRole('group', { name: label })).getAllByRole('button').filter((each) => each.getAttribute('aria-pressed') === 'true').map(({ textContent }) => textContent);
 const choices = (label: string): string[] => within(screen.getByRole('group', { name: label })).getAllByRole('button').map(({ textContent }) => textContent);
 
-describe('実験を選ぶ欄と、操作の欄（UI-24・UI-25）', () => {
+describe('実験を選ぶ欄と、操作の欄（UI-24・STP-17）', () => {
   it('加圧水型の終わりに、2 つある。負荷のつまみは 10% まで。ほかの実験に戻すと、110% まで', () => {
     open(APPROACH);
     const [pwr] = document.querySelectorAll('optgroup');
@@ -107,6 +107,19 @@ describe('6 つの計測（UI-26）', () => {
     press('スクラム');
     step('1 秒');
     expect([seen('反応度')[1], values()['いまの増え方で、10 倍になるまで']]).toEqual(['\u00a0', 'スクラムの後は、出さない']);
+  });
+
+  // 付録 B.21 の 4E-01。画面の操作では、ここまで小さくならない。値を書き換えた共有 URL で出る
+  it('とても小さい出力は、主な値でも、10 の何乗かを、読み上げの字に替える（UI-26・UI-22）', () => {
+    const text = swap(written(APPROACH, go(play(APPROACH, { decay: false }), 1)), 'now', 1, '1e-15');
+    history.replaceState(null, '', `#${text.slice(0, text.indexOf('&last='))}`);
+    setCalm(true);
+    show();
+    const heat = (language: 'ja' | 'en'): Element => within(region(TEXTS[language].meters.title)).getByText(TEXTS[language].meters.power, { selector: 'dt' }).nextElementSibling!;
+    const spokenIn = (element: Element): string => [...element.querySelectorAll('.sr-only')].map((each) => each.textContent).join();
+    expect([visible(heat('ja')), spokenIn(heat('ja'))]).toEqual(['3.00×10⁻⁶ W', '3.00×10 のマイナス 6 乗 W']);
+    press('English');
+    expect([visible(heat('en')), spokenIn(heat('en'))]).toEqual(['3.00×10⁻⁶ W', '3.00×10 to the minus 6 W']);
   });
 
   it('臨界のすぐ手前では、釣り合う量を書かない。英語の値は、数だけにする', () => {
@@ -254,7 +267,7 @@ describe('起動の波形（UI-25）', () => {
   });
 });
 
-describe('反応度の図と、系統図（UI-26）', () => {
+describe('反応度の図と、系統図（PHY-27・UI-24・UI-26）', () => {
   it('反応度の 0 は臨界、と書く。ほかの実験の説明は、いままでの字', () => {
     mount(plantFor(APPROACH), {}, { figure: 'reactivity' });
     expect(region('反応度').textContent).toContain('0 は臨界。制御棒は、始めの温度で臨界になる位置からの変化。');

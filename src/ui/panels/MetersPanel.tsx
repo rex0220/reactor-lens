@@ -57,7 +57,9 @@ export function MetersPanel({ player: { plant, shown }, text }: { readonly playe
         {rows.map(({ label, value, note }) => (
           <div key={label} className="min-w-0">
             <dt className="truncate text-[0.71875rem] leading-4 text-muted">{label}</dt>
-            <dd className="font-mono text-[0.9375rem] leading-5.5 font-semibold whitespace-nowrap tabular-nums max-md:text-[0.84375rem]">{value}</dd>
+            <dd className="font-mono text-[0.9375rem] leading-5.5 font-semibold whitespace-nowrap tabular-nums max-md:text-[0.84375rem]">
+              <Said text={text}>{value}</Said>
+            </dd>
             <dd className="meter-note text-[0.6875rem] leading-4 text-muted">
               <Said text={text}>{note}</Said>
             </dd>

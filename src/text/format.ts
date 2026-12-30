@@ -159,7 +159,8 @@ export function tenfoldTime(seconds: number, { hour, minute, second }: TimeUnits
   const whole = Math.round(seconds);
   if (whole < 60) return { text: `${whole} ${second}`, value: whole };
   if (whole < 3600) return { text: `${Math.floor(whole / 60)} ${minute} ${whole % 60} ${second}`, value: whole };
-  return { text: `${fixed(whole / 3600, 1)} ${hour}`, value: rounded(whole / 3600, 1) * 3600 };
+  // 丸めるのは 1 回だけ。`whole` から作ると、2 回になる
+  return { text: `${fixed(seconds / 3600, 1)} ${hour}`, value: rounded(seconds / 3600, 1) * 3600 };
 }
 
 /** 「10⁻⁸」を、読み上げられる字に替える。無ければ、そのまま */

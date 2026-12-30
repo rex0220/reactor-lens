@@ -38,8 +38,30 @@ describe('起動の URL の往復（SHR-01・SHR-02・SHR-05）', () => {
       seen.highest = Math.max(seen.highest, state.neutron);
     });
     expect(Math.min(seen.rebuilt, seen.cold, seen.scram, seen.tiny, seen.hot)).toBeGreaterThan(5);
-    // 出力が定格の 100 倍を超えた状態と、沸騰の端を行き過ぎた状態も通る
-    expect([seen.boiling > 0, seen.highest > 1, seen.longest > 1000]).toEqual([true, true, true]);
+    // 出力が定格の 10 倍（いままでの原子炉の上限）を超えた状態と、沸騰の端を行き過ぎた状態も通る。いちばん極端な状態は、次のテストで固定する
+    expect([seen.boiling > 0, seen.highest > 10, seen.longest > 1000]).toEqual([true, true, true]);
+  });
+
+  // 付録 G.8 の、出力がいちばん大きくなる条件と、沸騰の端をいちばん行き過ぎる条件（付録 B.21 の 4C-04）
+  it.each([
+    ['出力が定格の 138 倍', { moderator: -10 }, {}, ({ neutron }: State) => neutron > 138, -1.783],
+    ['沸騰の端を 2.5 K 行き過ぎる', { moderator: -20 }, { pumpSpeed: 0.5 }, ({ neutron }: State) => neutron > 68, -2.54],
+  ] as const)('%s 状態も、直前の記録とつながったまま、ビットまで同じに戻る', (_, core, controls, isHigh, margin) => {
+    const player = play(CRITICAL, { ...core, doppler: 0, decay: false, auto: false });
+    for (let i = 0; i < 11; i += 1) go(player, 1); // 10 秒の予定の操作の後
+    player.control({ ...controls, rod: 0 });
+    while (inspect(player.plant, player.record.state).end === null) go(player, 1);
+    const { state, events, energy } = player.record;
+    expect([isHigh(state as State), inspect(player.plant, state).end]).toEqual([true, 'boiling']);
+    expect(inspect(player.plant, state as State).boilingMargin).toBeCloseTo(margin, 2);
+    const text = written(CRITICAL, player);
+    expect(text.length).toBeLessThanOrEqual(MAX_LENGTH);
+    const { player: other, notice } = opened(text);
+    expect(notice).toBeNull();
+    expect([isSame(other.record.state, state), other.record.events, other.record.energy]).toEqual([true, events, energy]);
+    const before = player.recordAt(player.record.position - 1).state;
+    expect(isSame(other.recordAt(other.record.position - 1).state, before)).toBe(true);
+    expect(written(CRITICAL, other)).toBe(text);
   });
 
   it.each(STARTUP_SAMPLE_IDS)('%s: できごとのある記録も、ほかの記録も、URL を開くと、直前の記録・できごと・熱の収支まで同じで、1 件戻れる（SHR-04）', (sample) => {

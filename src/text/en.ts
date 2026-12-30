@@ -542,8 +542,8 @@ export const en: Text = {
     },
     story: {
       stopped: (under) => `All the control rods are in, and reactivity is ${under} pcm below critical. The neutrons have settled where they balance the source. This level is taken as 1.`,
-      reached: ({ time, rod, times: multiple, cause, isBack }) =>
-        `At ${time}, ${cause === null ? '' : cause === 'rods' ? 'the rods were pulled out and ' : 'the water cooled and '}the reactor became critical (rods at ${rod}, ${multiple} the start). ${isBack ? 'Reactivity then turned negative again, and the reactor is now below critical.' : 'From here on, there is no level where the neutrons balance the source.'}`,
+      reached: ({ time, rod, times: multiple, cause, isBack, fallen }) =>
+        `At ${time}, ${cause === null ? '' : cause === 'rods' ? 'the rods were pulled out and ' : 'the water cooled and '}the reactor became critical (rods at ${rod}, ${multiple} the start). ${isBack ? 'Reactivity then turned negative again, and the reactor is now below critical.' : fallen === null ? 'From here on, there is no level where the neutrons balance the source.' : `Reactivity is now ${fallen} pcm.`}`,
       multiples: {
         now: (to) => `The neutrons are at ${to} the start.`,
         same: (to) => `The neutrons stay at ${to} the start.`,
@@ -555,8 +555,8 @@ export const en: Text = {
         rods: (total, isOut) => (total.from === null || total.isUp !== isOut ? `The rods moved ${isOut ? 'out' : 'in'}, but ${moved('reactivity', total)}` : `The rods moved ${isOut ? 'out' : 'in'}, so ${moved('reactivity', total)}`),
         warmth: (value) => (value === null ? 'Temperature has hardly changed it yet.' : `The part from temperature stays at ${value} pcm.`),
         returned: (isOut, rod, farthest, total) => `The rods went ${isOut ? 'out' : 'in'} to ${rod} and came back. Reactivity went ${isOut ? 'up' : 'down'} to ${farthest} pcm on the way, and is ${total} pcm now.`,
-        warmed: ({ warmed, isUp, gaps, total, doppler, moderator }) =>
-          `${warmed.length === 0 ? `The fuel and the water ${isUp ? 'warmed' : 'cooled'} very slightly (under 0.1 ℃).` : `${capital(warmed.map(({ what, isUp: isWarmer }) => `${WARMED[what]} ${isWarmer ? 'warmed' : 'cooled'}`).join(', and '))}.`} ${gaps === null ? '' : `${gapsOf(gaps)} `}${capital(moved('reactivity', total))} The parts from temperature: Doppler ${doppler}, moderator ${moderator} pcm.`,
+        warmed: ({ warmed, isSlight, gaps, total, doppler, moderator }) =>
+          `${capital(warmed.map(({ what, isUp }) => `${WARMED[what]} ${isUp ? 'warmed' : 'cooled'}`).join(', and '))}${isSlight ? `${warmed.length > 1 ? ', both' : ''} very slightly (under 0.1 ℃)` : ''}. ${gaps === null ? '' : `${gapsOf(gaps)} `}${capital(moved('reactivity', total))} The parts from temperature: Doppler ${doppler}, moderator ${moderator} pcm.`,
         loaded: 'Hardly any heat is coming out, so the reactor cools by as much heat as the load takes.',
         both: (rods, warmth, total) =>
           `In reactivity, the part from the rods went from ${rods.from ?? rods.to} to ${rods.to}, and the part from temperature from ${warmth.from ?? warmth.to} to ${warmth.to} pcm. ${total.from === null ? 'They cancel out, and' : 'Together,'} ${moved('reactivity', total)}`,

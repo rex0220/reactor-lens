@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parsePlant as parseAny } from '../src/engine';
 import { CONTROL_RANGES, CORE_RANGES, parsePlant } from '../src/engine/pwr-only';
-import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, slowItems, slowJson, standard, TWELVE } from './helpers';
+import { bwrJson } from './bwr/helpers';
+import { changed, isDeepFrozen, type Json, keysIn, plantOf, problems, put, slowItems, slowJson, standard, startupJson, TWELVE } from './helpers';
 
 const broken = (...changes: ((json: Json) => void)[]): string[] => problems(changed((json) => changes.forEach((change) => change(json))));
 
@@ -118,6 +120,18 @@ describe('項目の過不足と型（DEF-02・DEF-03）', () => {
   it('名前は 1〜60 文字。絵文字も 1 文字に数える', () => {
     for (const name of ['a', 'あ'.repeat(60), '🔥'.repeat(60)]) expect(broken(put('name', name))).toEqual([]);
     for (const name of ['', 'あ'.repeat(61), '🔥'.repeat(61), 1, null]) expect(broken(put('name', name))).toEqual(['error name']);
+  });
+
+  // 表が受け継いだ名前を、断る項目の表の中身と取り違えない（付録 B.21 の 4C-01）
+  it.each([['定格から', standard()], ['起動', startupJson()], ['沸騰水型', bwrJson()]] as const)('`constructor` のような名前も、知らない項目として断る: %s', (_, json) => {
+    for (const key of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) for (const group of ['', 'core', 'start']) {
+      // `__proto__` は、代入では項目にならない。書いた字から読む
+      const item = `{${JSON.stringify(key)}:1,`;
+      const text = JSON.stringify(json);
+      const wrong: unknown = JSON.parse(group === '' ? text.replace('{', item) : text.replace(`"${group}":{`, `"${group}":${item}`));
+      const result = parseAny(wrong);
+      expect(result.ok ? [] : result.diagnostics, `${group} ${key}`).toEqual([{ kind: 'error', where: group === '' ? key : `${group}.${key}`, message: '知らない項目です。' }]);
+    }
   });
 
   it('項目の名前に点があっても、場所を取り違えない', () => {

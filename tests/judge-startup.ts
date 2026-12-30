@@ -54,7 +54,10 @@ function shiftIn(plant: Plant, state: State, glances: readonly Glance[]): Shift 
   if (isWarmPart) {
     const [before, after] = [gap(a), gap(b)];
     const ways = after.map((each, i) => Math.sign(digit(each) - digit(before[i]!))) as [-1 | 0 | 1, -1 | 0 | 1];
-    return { kind: 'warmed', total, warmth: { fuel: after[0], water: after[1], doppler: b.reactivity.doppler, moderator: b.reactivity.moderator }, ways, way: isCooler ? -1 : 1, isLoaded };
+    // 書いた桁で動いていなければ、燃料と水のそれぞれの、丸める前の向き（4D-01）
+    const isSlight = ways[0] === 0 && ways[1] === 0;
+    const raw = [Math.sign(b.fuel - a.fuel), Math.sign(b.water - a.water)] as [-1 | 0 | 1, -1 | 0 | 1];
+    return { kind: 'warmed', total, warmth: { fuel: after[0], water: after[1], doppler: b.reactivity.doppler, moderator: b.reactivity.moderator }, ways: isSlight ? raw : ways, isSlight, isLoaded };
   }
   if (pcm(lowest) !== pcm(highest)) {
     const [out, back] = [Math.min(a.rod, b.rod) - deepest, shallowest - Math.max(a.rod, b.rod)];
@@ -130,6 +133,8 @@ function expectedIn({ plant, records, glances, history, isSettled, powers }: Che
           times: level(reachedAt),
           cause: pcm(raised.rods) <= 0 && pcm(raised.water) <= 0 ? null : raised.rods >= raised.water ? ('rods' as const) : ('water' as const),
           isBack: stage === 'below',
+          // 熱が出ていても、反応度が負なら、源と釣り合う量はある（4D-02）
+          fallen: stage === 'hot' && pcm(last.reactivity.total) < 0 ? last.reactivity.total : null,
         };
   const shift = shiftIn(plant, state, glances);
 
@@ -206,7 +211,8 @@ export function judgeStartup(checked: Checked, { topics, headline, others, omitt
       if (topic.shift !== null) count(`反応度 ${topic.shift.kind}`);
       if (topic.shift !== null && 'isLoaded' in topic.shift && topic.shift.isLoaded) count('負荷の分だけ冷える');
       if (topic.multiples.turn !== null) count(`途中の ${topic.multiples.turn.kind}`);
-      if (topic.reached !== null) count(`臨界に届いた ${topic.reached.cause}${topic.reached.isBack ? '（戻った）' : ''}`);
+      if (topic.reached !== null) count(`臨界に届いた ${topic.reached.cause}${topic.reached.isBack ? '（戻った）' : topic.reached.fallen === null ? '' : '（熱が出て、負）'}`);
+      if (topic.shift?.kind === 'warmed' && topic.shift.isSlight) count(`わずかに ${topic.shift.ways.join()}`);
     }
     if (topic.kind === 'growth') count(topic.average === null ? `増え方 ${typeof topic.pace === 'number' ? '時間' : topic.pace}` : '増え方 平均');
     if (topic.kind === 'guess' && topic.rod < 0) count('見込み 届かない');

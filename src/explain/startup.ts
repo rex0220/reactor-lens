@@ -77,7 +77,8 @@ function reachedIn(plant: Plant, digest: Digest | null, happened: readonly Happe
   const { reactivity } = inspect(plant, state);
   const [rods, warmth] = [reactivity.rods - digest.first.reactivity.rods, warmthOf(reactivity) - warmthOf(digest.first.reactivity)];
   const cause = Math.max(pcm(rods), pcm(warmth)) <= 0 ? null : rods >= warmth ? 'rods' : 'water';
-  return { tick: what.tick, rod: state.rod, times: state.neutron / plant.start.power, cause, isBack: stage === 'below' };
+  const { total } = digest.last.reactivity;
+  return { tick: what.tick, rod: state.rod, times: state.neutron / plant.start.power, cause, isBack: stage === 'below', fallen: stage === 'hot' && pcm(total) < 0 ? total : null };
 }
 
 const warmthFrom = ({ start }: Plant, { fuel, water, reactivity: { doppler, moderator } }: Pick<Glance, 'fuel' | 'water' | 'reactivity'>): Warmth => ({ fuel: fuel - start.fuel, water: water - start.water, doppler, moderator });
@@ -88,8 +89,7 @@ function shiftOf(plant: Plant, { power, turbine }: Readings, { first, last, all,
   const warmth = [warmthOf(first.reactivity), warmthOf(last.reactivity)] as const;
   const isMoved = ([from, to]: readonly [number, number]): boolean => pcm(from) !== pcm(to);
   const isWandered = pcm(all.lowReactivity) !== pcm(all.highReactivity);
-  const way = last.fuel + last.water < first.fuel + first.water ? -1 : 1;
-  const isLoaded = way < 0 && power < COLD * turbine;
+  const isLoaded = last.fuel + last.water < first.fuel + first.water && power < COLD * turbine;
   if (isMoved(rods)) return isMoved(warmth) ? { kind: 'both', rods, warmth, total, isLoaded } : { kind: 'rods', isOut: rods[1] > rods[0], total, warmth: warmth[1] };
   const [low, high] = startup?.rods ?? [last.rod, last.rod];
   const [out, back] = [Math.min(first.rod, last.rod) - low, high - Math.max(first.rod, last.rod)];
@@ -99,8 +99,10 @@ function shiftOf(plant: Plant, { power, turbine }: Readings, { first, last, all,
   }
   const [before, now] = [warmthFrom(plant, first), warmthFrom(plant, last)];
   if (isMoved(warmth)) {
-    const wayOf = (key: 'fuel' | 'water'): -1 | 0 | 1 => signOf(written(now[key]) - written(before[key]));
-    return { kind: 'warmed', total, warmth: now, ways: [wayOf('fuel'), wayOf('water')], way, isLoaded };
+    const waysOf = (write: (kelvin: number) => number): readonly [-1 | 0 | 1, -1 | 0 | 1] => [signOf(write(now.fuel) - write(before.fuel)), signOf(write(now.water) - write(before.water))];
+    const ways = waysOf(written);
+    const isSlight = ways.every((way) => way === 0);
+    return { kind: 'warmed', total, warmth: now, ways: isSlight ? waysOf((kelvin) => kelvin) : ways, isSlight, isLoaded };
   }
   if (isWandered) return { kind: 'wandered', low: all.lowReactivity, high: all.highReactivity, total: total[1] };
   return { kind: 'same', total: total[1], isCold: pcm(warmth[1]) === 0 && written(now.fuel) === 0 && written(now.water) === 0 };

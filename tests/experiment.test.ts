@@ -12,7 +12,7 @@ describe('組み替え（UI-10）', () => {
     expect(standardControls(plantOf('steady-1'))).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true, boron: null });
     // ホウ素の目標は、その実験の始めの濃度（6.8）
     expect(SAMPLE_IDS.pwr.map((id) => standardControls(plantOf(id)).boron)).toEqual([null, null, null, null, 10, 800, 800, null, null]);
-    // 起動では、棒を全部入れて、負荷が無い（UI-25・8.9）
+    // 起動では、棒を全部入れて、負荷が無い（DEF-15・8.8）
     for (const id of STARTUP_SAMPLE_IDS) expect(standardControls(plantOf(id))).toEqual({ rod: 1, pump: true, pumpSpeed: 1, load: 0, autoScram: true, boron: null });
   });
 

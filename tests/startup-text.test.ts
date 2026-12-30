@@ -94,6 +94,14 @@ describe('小さい値の書き方（UI-26、設計書 8.8）', () => {
     expect(before).toBeGreaterThan(80_000);
   });
 
+  it('10 倍までの時間は、1 回だけ丸める。1 時間からは、0.1 時間の境のすぐ手前と先を、別の字にする', () => {
+    const write = (seconds: number): readonly [string, number] => {
+      const { text, value } = tenfoldTime(seconds, ja.time, '');
+      return [text, Number(value.toFixed(6))];
+    };
+    expect([59.4, 59.6, 3599.4, 3599.6, 3779.6, 3780.1, 4139.9, 4140.1].map(write)).toEqual([['59 秒', 59], ['1 分 0 秒', 60], ['59 分 59 秒', 3599], ['1.0 時間', 3600], ['1.0 時間', 3600], ['1.1 時間', 3960], ['1.1 時間', 3960], ['1.2 時間', 4320]]);
+  });
+
   it('前と後の差は、書いた数どうしの差を、同じ書き方で、粗いほうの桁で書く', () => {
     const gaps = (write: (value: number, n?: number) => Placed, pairs: readonly (readonly [number, number])[]): string[] => pairs.map(([from, to]) => gapText(write(from), write(to), write));
     expect(gaps(smallPercent, [[7.748e-8, 2.16], [2.16, 7.748e-8], [7.748e-8, 1.476e-7], [2.16, 2.2], [0.15, 0.24], [0, 0.006], [1.02, 0.98]])).toEqual(['+2.2', '−2.2', '+7×10⁻⁸', '±0', '+0.09', '+0.0060', '−0.02']);

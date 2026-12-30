@@ -90,7 +90,7 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
   it('できごとの文', () => {
     expect(EVENTS.map((event) => eventText('pwr', event, TEXTS.ja))).toEqual([
       '予定の操作: 制御棒 17.5%、負荷 90%、ポンプ 切、ポンプの回転 95%、自動スクラム 入',
-      '予定の操作: 制御棒 17%、負荷 50%（スクラムの後なので、制御棒は入れていません）',
+      '予定の操作: 制御棒 17%、負荷 50%（スクラムの後なので、制御棒の操作は、行っていません）',
       '制御棒が目標に着いた',
       '逃がし弁が開いた',
       '逃がし弁が閉じた',
@@ -115,7 +115,7 @@ describe('2 つの言語（UI-05、GEN-04）', () => {
     const scram = (reason: ScramReason): string => eventText('pwr', { kind: 'scram', tick: 0, reason }, TEXTS.ja, around);
     expect((['power', 'high-pressure', 'low-pressure', 'low-flow', 'manual'] as const).map(scram)).toEqual(['スクラム: 核分裂の出力が高すぎる（核分裂 118.0%）', 'スクラム: 圧力が高すぎる（16.50 MPa）', 'スクラム: 圧力が低すぎる（16.50 MPa）', 'スクラム: 流量が低すぎる（流量 90.0%）', 'スクラム: 手動']);
     expect(EVENTS.slice(1).map((event) => eventText('pwr', event, TEXTS.ja, around))).toEqual([
-      '予定の操作: 制御棒 17%、負荷 90% → 50%（スクラムの後なので、制御棒は入れていません）',
+      '予定の操作: 制御棒 17%、負荷 90% → 50%（スクラムの後なので、制御棒の操作は、行っていません）',
       '制御棒が目標に着いた（20%）',
       '逃がし弁が開いた（16.50 MPa）',
       '逃がし弁が閉じた（16.06 MPa）',
