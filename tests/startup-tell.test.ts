@@ -133,6 +133,7 @@ it('向かう先', () => {
     at({ kind: 'passing', goal: 15, way: 'up' }),
     at({ kind: 'passing', goal: 15, way: 'down' }),
     at({ kind: 'passing', goal: 15, way: null }),
+    at({ kind: 'tripping', goal: 15 }),
     at({ kind: 'edge', isMoving: true, way: 'up' }),
     at({ kind: 'edge', isMoving: false, way: 'up' }),
     at({ kind: 'edge', isMoving: false, way: 'down' }),
@@ -194,6 +195,10 @@ it('向かう先', () => {
       [
         "源と釣り合う 15.0 倍の近くを通っています。まだ、落ち着いていません。",
         "They are passing near 15.0 times, where they would balance the source. They have not settled yet.",
+      ],
+      [
+        "源と釣り合う、いまの量（15.0 倍）の近くです。ただし、いまの操作のままでは、10 分以内に自動スクラムが働きます。",
+        "They are close to the present balance with the source (15.0 times). But if the controls stay as they are, the automatic scram will act within 10 minutes.",
       ],
       [
         "臨界のすぐ手前です。棒は、まだ動いています。",

@@ -115,6 +115,7 @@ function headingOf(plant: Plant, state: State, { times, goal, isSettled, unsettl
   if (isMoving) return { kind: 'moving', goal };
   if (isSettled) return { kind: 'settled', goal };
   if (unsettled === 'passing') return { kind: 'passing', goal, way };
+  if (unsettled === 'tripping') return { kind: 'tripping', goal };
   if (unsettled !== null) return { kind: 'heat', goal, isWarming: unsettled === 'warming', isFlat: isFlat(plant) };
   return { kind: 'away', goal, way, isToward: way === (goal > times ? 'up' : 'down') };
 }

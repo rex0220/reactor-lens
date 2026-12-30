@@ -147,10 +147,10 @@ function expectedIn({ plant, records, glances, history, isSettled, powers }: Che
       if (isMoving) return { kind: 'moving', goal };
       if (isStill) return { kind: 'settled', goal };
       if (!isNear) return { kind: 'away', goal, way, isToward: way !== null && (way === 'up') === goal > times };
-      // 向きは、この先の計算で決まる。本当の動きとは、startup-read.test.ts で比べる（P94）
+      // わけは、この先の計算で決まる。本当の動きとは、checks/startup-settled.ts で比べる（P94・P95）
       const { unsettled: why } = readStartup(plant, state)!;
       if (why === 'warming' || why === 'cooling') return { kind: 'heat', goal, isWarming: why === 'warming', isFlat: plant.reactivity.doppler === 0 && plant.reactivity.moderator === 0 };
-      return { kind: 'passing', goal, way };
+      return why === 'tripping' ? { kind: 'tripping', goal } : { kind: 'passing', goal, way };
     };
     const guess = guessIn(plant, state, history);
     return [{ kind: 'neutrons', reached, multiples, shift: shift.kind === 'same' ? null : shift, heading: headings() }, ...(guess === null ? [] : [guess]), ...unsettled];

@@ -106,6 +106,8 @@ function headingText(heading: Heading, text: Text): string {
       return t.heat(goal, heading.isWarming, heading.isFlat);
     case 'passing':
       return t.passing(goal, heading.way);
+    case 'tripping':
+      return t.tripping(goal);
     case 'away':
       return t.away(goal, heading.way, heading.isToward);
   }

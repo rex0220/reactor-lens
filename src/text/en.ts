@@ -569,6 +569,7 @@ export const en: Text = {
         heat: (goal, isWarming, isFlat) =>
           `They are close to the present balance with the source (${goal}). ${isFlat ? `The water is going to ${isWarming ? 'warm up' : 'cool'}, but both temperature coefficients are 0, so that level will stay.` : `But the water is going to ${isWarming ? 'warm up' : 'cool'}, so that level will move too.`}`,
         passing: (goal, way) => `They are ${way === null ? '' : way === 'up' ? 'rising and ' : 'falling and '}passing near ${goal}, where they would balance the source. They have not settled yet.`,
+        tripping: (goal) => `They are close to the present balance with the source (${goal}). But if the controls stay as they are, the automatic scram will act within 10 minutes.`,
         away: (goal, way, isToward) =>
           way === null ? `The balance with the source is at ${goal}.` : `They are ${way === 'up' ? 'rising' : 'falling'} now, ${isToward ? `toward the balance with the source at ${goal}` : `but the balance with the source is at ${goal}`}.`,
       },

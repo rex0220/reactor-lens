@@ -19,7 +19,7 @@ it('棒を戻した直後の、0.1 秒の区間。釣り合う量は上にある
 afterAll(() => {
   // どの書き分けも、どこかの操作で出ている
   const wanted = [
-    ...['moving', 'away', 'away（逆）', 'settled', 'heat', 'passing', 'edge'].map((kind) => `向かう先 ${kind}`),
+    ...['moving', 'away', 'away（逆）', 'settled', 'heat', 'passing', 'tripping', 'edge'].map((kind) => `向かう先 ${kind}`),
     ...['same', 'rods', 'warmed', 'returned', 'wandered', 'both'].map((kind) => `反応度 ${kind}`),
     ...['rods', 'water', 'rods（戻った）'].map((cause) => `臨界に届いた ${cause}`),
     'guess', '見込み 届かない', '見込み little', '見込み warmth', '途中の peak', '途中の trough', '増え方 時間', '増え方 falling', '負荷の分だけ冷える',

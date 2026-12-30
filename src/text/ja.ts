@@ -611,6 +611,7 @@ export const ja = {
         heat: (goal: string, isWarming: boolean, isFlat: boolean) =>
           `源と釣り合う、いまの量（${goal}）の近くです。${isFlat ? `この先、水が${isWarming ? '温まって' : '冷えて'}いきますが、温度の係数がどちらも 0 なので、その量は変わりません。` : `ただし、この先、水が${isWarming ? '温まって' : '冷えて'}いき、その量も動きます。`}`,
         passing: (goal: string, way: 'up' | 'down' | null) => `${way === null ? '' : `いまは${way === 'up' ? '増えて' : '減って'}いて、`}源と釣り合う ${goal}の近くを通っています。まだ、落ち着いていません。`,
+        tripping: (goal: string) => `源と釣り合う、いまの量（${goal}）の近くです。ただし、いまの操作のままでは、10 分以内に自動スクラムが働きます。`,
         away: (goal: string, way: 'up' | 'down' | null, isToward: boolean) =>
           way === null ? `源と釣り合うのは、${goal}です。` : `いまは${way === 'up' ? '増えて' : '減って'}${isToward ? `いて、源と釣り合う ${goal}へ向かっています。` : `いますが、源と釣り合うのは ${goal}です。`}`,
       },

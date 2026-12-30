@@ -113,6 +113,8 @@ export type Heading =
   | { readonly kind: 'heat'; readonly goal: number; readonly isWarming: boolean; readonly isFlat: boolean }
   /** 釣り合う量を通り過ぎる途中 */
   | { readonly kind: 'passing'; readonly goal: number; readonly way: 'up' | 'down' | null }
+  /** 釣り合う量に近いが、いまの操作のままでは、10 分以内に自動スクラムが働く */
+  | { readonly kind: 'tripping'; readonly goal: number }
   /** `isToward` は、いまの向きの先に、釣り合う量があるか */
   | { readonly kind: 'away'; readonly goal: number; readonly way: 'up' | 'down' | null; readonly isToward: boolean };
 /** 臨界の見込みに使う点。`goal` は、源と釣り合う量の倍率、`warmth` は、温度の分の反応度 */

@@ -4,6 +4,7 @@ import { type Change, initialState, inspect, type Plant, readStartup, type Start
 import { DECAY_GROUPS, DELAYED_GROUPS, HOT_POWER } from '../src/engine/constants';
 import { advanceTick } from '../src/engine/tick';
 import { NOTABLE_STORE } from '../src/explain/digest';
+import { laterOf, SETTLED_LIMIT } from './checks/startup-settled';
 import { acting, plantOf, put, startupJson } from './helpers';
 import { runTicks } from './run';
 import { stepResponse } from './point-kinetics';
@@ -16,7 +17,7 @@ const change = (state: State, value: Change, of: Plant = plant): State => (withC
 /** `isDone` が真になるまで、1 刻みずつ進める */
 function go(from: State, isDone: (state: State) => boolean, of: Plant = plant): State {
   let state = from;
-  for (let left = 7200 * 200; !isDone(state); left -= 1) {
+  for (let left = 8000 * 200; !isDone(state); left -= 1) {
     const next = advanceTick(of, state);
     if (typeof next === 'string' || left === 0) throw new Error(`届かない: ${JSON.stringify(state)}`);
     ({ state } = next);
@@ -30,16 +31,20 @@ const after = (state: State, seconds: number, of: Plant = plant): State => until
 /** 「落ち着いた」になってから 10 分の間に、中性子がいちばん大きく動いた割合。`from` から `seconds` 秒の間の、当てはまった所を、初めと 10 秒おきに見る */
 function moveAfterSettled(from: State, seconds: number, of: Plant = plant): { readonly told: number; readonly most: number } {
   const levels: { readonly neutron: number; readonly isSettled: boolean }[] = [];
+  const [last, ahead] = [seconds * 10, 6000];
   go(from, (now) => {
-    if (now.tick % 20 === 0) levels.push({ neutron: now.neutron, isSettled: read(now, of).isSettled }); // 読み出しは重いので、0.1 秒おき
-    return now.tick >= from.tick + seconds * 200;
+    if (now.tick % 20 !== 0) return false; // 読み出しは重いので、0.1 秒おき
+    levels.push({ neutron: now.neutron, isSettled: levels.length <= last && read(now, of).isSettled });
+    return levels.length > last + ahead;
   }, of);
   let [told, most] = [0, 0];
-  // 途中で外れても、また当てはまった所から数え直す
-  for (const [i, level] of levels.entries()) {
+  // 途中で外れても、また当てはまった所から数え直す。どの所も、600 秒後まで見る（4S-03）
+  for (const [i, level] of levels.slice(0, last + 1).entries()) {
     if (!level.isSettled || (levels[i - 1]?.isSettled && i % 100 !== 0)) continue;
     told += 1;
-    for (const later of levels.slice(i, i + 6000)) most = Math.max(most, Math.abs(later.neutron / level.neutron - 1));
+    const later10 = levels.slice(i, i + ahead + 1);
+    expect(later10).toHaveLength(ahead + 1);
+    for (const later of later10) most = Math.max(most, Math.abs(later.neutron / level.neutron - 1));
   }
   return { told, most };
 }
@@ -110,9 +115,8 @@ describe('源と釣り合う量（PHY-26）', () => {
   }
 });
 
-describe('「落ち着いた」の後は、動かない（PHY-28、P84・P89・P91・P94）', () => {
-  /** 10 分の動きの、許す大きさ。いまの量との差 1% と、この先の 0.1% を合わせた 1.1% に、わずかな余裕を足す（設計書 8.12） */
-  const LIMIT = 0.012;
+describe('「落ち着いた」の後は、動かない（PHY-28、P84・P89・P91・P94・P95）', () => {
+  const LIMIT = SETTLED_LIMIT;
 
   it('熱の差の大きさは、解説の「落ち着いている」と同じ', () => {
     // 2 次側の熱の差だけを変える。負荷 0.016% で 0.48 MW、0.017% で 0.51 MW。温度の係数は 0 にして、この先の動きは 0 にする
@@ -151,7 +155,9 @@ describe('「落ち着いた」の後は、動かない（PHY-28、P84・P89・P
       flow += ((push + (pipe.buoyancy * first) / rated.power / flow - flow ** 2) / pipe.coastdown) * step;
       fuel += ((rated.power * (kinetics.promptShare * neutron + decay) - first) / heat.fuelCapacity) * step;
       water += ((first - second) / heat.waterCapacity) * step;
-      steamSide += ((second - rated.power * controls.load - dump) / heat.steamSideCapacity) * step;
+      const toGo = state.load - controls.load; // 負荷は、決まった速さで目標へ動く
+      const load = controls.load + Math.sign(toGo) * Math.max(0, Math.abs(toGo) - secondary.loadRate * (seconds - step / 2));
+      steamSide += ((second - rated.power * load - dump) / heat.steamSideCapacity) * step;
       most = Math.max(most, Math.abs(reactivity.doppler * (fuel - state.fuel) + reactivity.moderator * (water - state.water)));
       if (Math.abs(water - state.water) > Math.abs(warmed)) warmed = water - state.water;
     }
@@ -176,7 +182,8 @@ describe('「落ち着いた」の後は、動かない（PHY-28、P84・P89・P
     const { secondary, rated, kinetics } = of;
     const from = initialState(of);
     const made = decay ? size : 0;
-    const controls = { ...from.controls, rod, pump, load: (load * size + (isDumped ? 0 : made)) / rated.power };
+    // 流量が少ない形もあるので、自動スクラムは切っておく
+    const controls = { ...from.controls, autoScram: false, rod, pump, load: (load * size + (isDumped ? 0 : made)) / rated.power };
     // 2 次系の弁を使わなければ、水の温度は始めのまま。使えば、弁が開く温度より少し上
     const base = isDumped ? secondary.dumpFrom + made / secondary.dumpSlope : from.steamSide - made * steamResistance;
     const moved: State = {
@@ -269,6 +276,64 @@ describe('「落ち着いた」の後は、動かない（PHY-28、P84・P89・P
     }
     const reversed = inspect(plant, made(plant, 0.45, { decay: only(2), water: -0.02 }, 10e6));
     expect(reversed.fuelToWater - reversed.waterToSteam).toBeGreaterThan(0.1e6);
+  });
+
+  it('水の向きには、負荷が目標に着くまでに使う熱も入る（4S-02）', () => {
+    // 10% から 0% まで 0.5 秒。その間に 75 MJ を使うので、2 次側に 36 MJ 余っていても、水は冷える。値を書き換えた共有 URL でだけ起きる
+    const state: State = { ...still, load: 0.1, controls: { ...still.controls, load: 0 }, steamSide: still.steamSide + 0.04 };
+    expect(read(state)).toMatchObject({ isSettled: false, unsettled: 'cooling' });
+    expect([laterOf(plant, state).warmed, movedBy(plant, state).warmed]).toEqual([expect.closeTo(-0.0178, 4), expect.closeTo(-0.0178, 3)]);
+    // 使う熱より多く余っていれば、温まる
+    const warmer = { ...state, steamSide: still.steamSide + 0.12 };
+    expect([read(warmer).unsettled, laterOf(plant, warmer).warmed > 0]).toEqual(['warming', true]);
+  });
+
+  describe('いまの操作のままで、10 分以内に自動スクラムが働くなら、落ち着いたとしない（P95）', () => {
+    const near = settle(change(still, { rod: 0.5 }));
+
+    it.each<[string, Change, number, number | null]>([
+      ['ポンプを止める', { pump: false }, 1, 1.056],
+      ['ポンプの速さ 90%', { pumpSpeed: 0.9 }, 0, 16.459],
+      ['ポンプの速さ 91%', { pumpSpeed: 0.91 }, 0, null],
+      ['ポンプの速さ 50%', { pumpSpeed: 0.5 }, 0, 1.5],
+    ])('%s', (_, act, wait, scram) => {
+      const from = change(near, act);
+      const state = after(from, wait);
+      const later = laterOf(plant, state);
+      expect(later.scram + wait).toBeCloseTo(scram ?? Infinity, 1);
+      expect(read(state)).toMatchObject(scram === null ? { isSettled: true, unsettled: null, tenfold: 'settled' } : { isSettled: false, unsettled: 'tripping' });
+      // スクラムしなければ、流量が変わっても、釣り合う量は動かない。自動スクラムを切っても同じ
+      const off = change(state, { autoScram: false });
+      expect([read(off).isSettled, laterOf(plant, off).most < LIMIT]).toEqual([true, true]);
+      // 入れ直すと、流量が 90% より少なければ、すぐに働く
+      const back = change(after(off, 30), { autoScram: true });
+      expect([read(back).unsettled, laterOf(plant, back).scram]).toEqual(scram === null ? [null, Infinity] : ['tripping', 0]);
+    });
+
+    it('圧力が、条件を越えているか、10 分以内に越えるとき', () => {
+      const at = (pressure: number, boilingPressure: number, reliefOpen: boolean, water = 0): State => ({ ...near, pressure: pressure * 1e6, boilingPressure: boilingPressure * 1e6, reliefOpen, water: near.water + water });
+      const cases: readonly (readonly [State, 'tripping' | null])[] = [
+        [at(16.6, 16.6, true), 'tripping'],
+        [at(16.5, 16.5, true), null], // 逃がし弁が開いているので、下がるだけ
+        [at(16.5499, 16.5499, true, -0.004), null], // 水が温まって膨らむ分より、逃がし弁から出る分のほうが多い
+        [at(12.95, 12.95, false), 'tripping'],
+        [at(12.97, 12.97, false), null], // ヒーターが、圧力を上げていく
+        // 水が、2 次側の温度まで冷える間に、蒸気の圧力が下がる。ヒーターは、まだ水を沸かせない
+        [at(12.9605, 11, false, 0.004), 'tripping'],
+        [at(12.9602, 12.95, false, 0.002), null], // すぐにヒーターが沸かし始めて、下がる分を埋める
+      ];
+      for (const [state, why] of cases) {
+        const { scram } = laterOf(plant, state);
+        expect([state.pressure, read(state).unsettled, scram < 600]).toEqual([state.pressure, why, why !== null]);
+      }
+    });
+
+    it('温度が動くか、釣り合う量を通り過ぎる途中なら、そちらを先に書く', () => {
+      const slow = { ...near, controls: { ...near.controls, pumpSpeed: 0.9 } };
+      expect(read(slow).unsettled).toBe('tripping');
+      expect(read(change(slow, { load: 0.01 })).unsettled).toBe('cooling');
+      expect(read({ ...slow, precursors: slow.precursors.map((level, i) => (i === 0 ? level * 3 : level)) }).unsettled).toBe('passing');
+    });
   });
 
   it('燃料だけが 0.05 ℃ 温かい状態は、熱の差の合計が 0 でも、落ち着いたとしない（P92）', () => {
