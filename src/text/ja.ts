@@ -609,7 +609,7 @@ export const ja = {
         moving: (goal: string) => `棒が動いているので、源と釣り合う量も動いています（いまは ${goal}）。`,
         settled: (goal: string) => `ほぼ落ち着いています。源と釣り合う ${goal}との差は、1% より小さい値です。`,
         heat: (goal: string, isWarming: boolean, isFlat: boolean) =>
-          `源と釣り合う、いまの量（${goal}）の近くです。${isFlat ? `水は${isWarming ? '温まって' : '冷えて'}いますが、温度の係数がどちらも 0 なので、その量は変わりません。` : `ただし、水が${isWarming ? '温まって' : '冷えて'}いて、その量も動いています。`}`,
+          `源と釣り合う、いまの量（${goal}）の近くです。${isFlat ? `この先、水が${isWarming ? '温まって' : '冷えて'}いきますが、温度の係数がどちらも 0 なので、その量は変わりません。` : `ただし、この先、水が${isWarming ? '温まって' : '冷えて'}いき、その量も動きます。`}`,
         passing: (goal: string, way: 'up' | 'down' | null) => `${way === null ? '' : `いまは${way === 'up' ? '増えて' : '減って'}いて、`}源と釣り合う ${goal}の近くを通っています。まだ、落ち着いていません。`,
         away: (goal: string, way: 'up' | 'down' | null, isToward: boolean) =>
           way === null ? `源と釣り合うのは、${goal}です。` : `いまは${way === 'up' ? '増えて' : '減って'}${isToward ? `いて、源と釣り合う ${goal}へ向かっています。` : `いますが、源と釣り合うのは ${goal}です。`}`,

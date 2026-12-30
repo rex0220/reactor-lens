@@ -1,6 +1,6 @@
 import type { Plant as AnyPlant, PlantOf, ReactorType, StateOf } from '../engine';
 import { inspect, type Plant, type Readings, readStartup, type StartupReadings, type State } from '../engine/pwr-only';
-import { type Digest as AnyDigest, storesOf, written, writtenTimes } from './digest';
+import { type Digest as AnyDigest, written, writtenTimes } from './digest';
 import type { Happened as AnyHappened } from './happenings';
 import { pcm, signOf } from './leg';
 import type { Heading, Multiples, Point, Reached, Shift, StartupTopic, Topic, Warmth } from './topics';
@@ -108,14 +108,14 @@ function shiftOf(plant: Plant, { power, turbine }: Readings, { first, last, all,
   return { kind: 'same', total: total[1], isCold: pcm(warmth[1]) === 0 && written(now.fuel) === 0 && written(now.water) === 0 };
 }
 
-function headingOf(plant: Plant, state: State, readings: Readings, { times, goal, isSettled, unsettled, tenfold }: StartupReadings): Heading {
+function headingOf(plant: Plant, state: State, { times, goal, isSettled, unsettled, tenfold }: StartupReadings): Heading {
   const isMoving = state.rod !== state.controls.rod;
   const way = tenfold === null || tenfold === 'settled' ? null : tenfold === 'falling' ? 'down' : 'up';
   if (goal === null) return { kind: 'edge', isMoving, way };
   if (isMoving) return { kind: 'moving', goal };
   if (isSettled) return { kind: 'settled', goal };
-  if (unsettled === 'heat') return { kind: 'heat', goal, isWarming: storesOf(readings).water > 0, isFlat: isFlat(plant) };
   if (unsettled === 'passing') return { kind: 'passing', goal, way };
+  if (unsettled !== null) return { kind: 'heat', goal, isWarming: unsettled === 'warming', isFlat: isFlat(plant) };
   return { kind: 'away', goal, way, isToward: way === (goal > times ? 'up' : 'down') };
 }
 
@@ -153,7 +153,7 @@ export function startupTopics(material: Material, reading: StartupReadings, powe
   const multiples = multiplesOf(plant, state, digest);
   const reached = reachedIn(plant, digest, happened, stage);
   const shift = digest === null ? null : shiftOf(plant, readings, digest);
-  if (stage === 'below') return [{ kind: 'neutrons', reached, multiples, shift: shift?.kind === 'same' ? null : shift, heading: headingOf(plant, state, readings, reading) }, ...guessTopics(plant, state, past), ...stores];
+  if (stage === 'below') return [{ kind: 'neutrons', reached, multiples, shift: shift?.kind === 'same' ? null : shift, heading: headingOf(plant, state, reading) }, ...guessTopics(plant, state, past), ...stores];
   if (stage === 'rising') return [{ kind: 'growth', reached, multiples, pace: tenfold, average: null, shift }, ...stores];
   // 区間の中で、熱が出始めた。初めから出ていれば、書かない
   const isStarted = reached !== null || digest?.startup?.climb?.next === 'hot';

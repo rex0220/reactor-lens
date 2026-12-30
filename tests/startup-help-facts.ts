@@ -1,7 +1,7 @@
 // 使い方の案内と README に書く、起動の 2 つの実験の事実（HLP-07）。どれも、製品の計算と、画面と同じ書き方から求める。文と比べるのは tests/help.test.ts
 import { expect } from 'vitest';
 import { inspect, readStartup } from '../src/engine';
-import { NEUTRON_SOURCE, rodShare } from '../src/engine/constants';
+import { NEUTRON_SOURCE, rodShare, VOLUME_LIMIT } from '../src/engine/constants';
 import { advance, type Change, initialState, type Plant, type State, withControls } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
@@ -88,7 +88,8 @@ function approachFacts() {
     if (next.kind !== 'advanced') throw new Error(next.kind);
     ({ state } = next);
     for (const { kind, tick } of next.events) if (kind === 'rod-arrived') arrived = tick / 200;
-    if (readStartup(player.plant, state)!.isSettled && Number.isFinite(arrived)) {
+    // 読み出しは重いので、0.1 秒おき
+    if (Number.isFinite(arrived) && state.tick % 20 === 0 && readStartup(player.plant, state)!.isSettled) {
       waits.push(state.tick / 200 - arrived);
       arrived = Number.NaN;
     }
@@ -108,10 +109,10 @@ function approachFacts() {
   const shut = inspect<'pwr'>(player.plant, scrammed).reactivity.total - start.reactivity.total;
   expect(Math.abs(shut * 1e5 + player.plant.definition.rods.scramWorth + start.reactivity.total * 1e5)).toBeLessThan(1);
 
-  // 熱が出始める前に負荷をかけると、使う熱のほうが多い。冷えて、加圧器の水が無くなる（P81）
+  // 熱が出始める前に負荷をかけると、使う熱のほうが多い。冷えて、加圧器の水が、残り 1 m³ まで減ると終わる（P81、4G-02）
   const loaded = inspect<'pwr'>(player.plant, operate(player.plant, initialState(player.plant), { load: player.plant.startup!.loadMax }, 10).state);
   const cooled = operate(player.plant, initialState(player.plant), { load: player.plant.startup!.loadMax }, 600);
-  expect([cooled.end, inspect<'pwr'>(player.plant, cooled.state).water < start.water - 5]).toEqual(['empty', true]);
+  expect([cooled.end, inspect<'pwr'>(player.plant, cooled.state).water < start.water - 5, inspect<'pwr'>(player.plant, cooled.state).pressurizerWater.toFixed(2)]).toEqual(['empty', true, VOLUME_LIMIT.toFixed(2)]);
   // 負荷が 0 なら、熱が出始めるまで、水の温度は動かない
   expect(Math.abs(read(player).water - start.water)).toBeLessThan(1e-3);
 
@@ -152,8 +153,8 @@ function approachFacts() {
     /** 文に書く、向きと、入り切り */
     ways: {
       isAllIn: start.controls.rod === 1,
-      /** 臨界に近づくと、1 を倍率で割った値が小さくなる */
-      isInverseSmaller: 1 / settled.at(-1)!.times < 1 / settled[0]!.times,
+      /** 臨界に近づくと、1 を、源と釣り合うときの倍率で割った値が、0 に近づく。臨界（棒 42.6%）のすぐ手前まで */
+      isInverseNearer: [0.6, 0.54, 0.5, 0.44, 0.43, 0.4261].map((rod) => 1 / readStartup(player.plant, { ...initialState(player.plant), rod })!.goal!).every((inverse, i, all) => inverse > 0 && inverse < (all[i - 1] ?? 1) && (i < all.length - 1 || inverse < 0.001)),
       isLoadMore: loaded.turbine > loaded.power,
       isShutdownIn: shut < 0,
       isRodRefused: withControls(player.plant, scrammed, { rod: 0.5 }).kind === 'refused',
@@ -169,16 +170,19 @@ function criticalFacts() {
   let presses = 0;
   let reached = Number.NaN;
   let begun = 0;
+  let multipleAt = 0;
   const at = new Map<number, { readonly times: number; readonly tenfold: number | string | null; readonly power: string; readonly now: ReturnType<typeof read> }>();
   while (secondsOf(player) < 3600) {
     act(player, (now) => now.step());
     presses += 1;
-    for (const { kind, tick } of player.record.events) if (kind === 'critical') [reached, begun] = [tick / 200, secondsOf(player)];
+    for (const { kind, tick } of player.record.events) if (kind === 'critical') [reached, begun, multipleAt] = [tick / 200, secondsOf(player), startupOf(player).times];
     at.set(secondsOf(player), { times: startupOf(player).times, tenfold: startupOf(player).tenfold, power: powerOf(player), now: read(player) });
   }
   // 臨界に届いたところで、区間が終わる
   expect(begun - reached).toBeGreaterThanOrEqual(0);
   expect(begun - reached).toBeLessThan(0.006);
+  // 臨界に届いた瞬間の倍率は、源と釣り合う前の、決まった値。逆数は 0 にならない（4G-01）
+  expect(multipleAt).toBeCloseTo(10.6, 1);
   const [ten, twenty, hour] = [600, 1200, 3600].map((seconds) => at.get(seconds)!) as [NonNullable<ReturnType<typeof at.get>>, NonNullable<ReturnType<typeof at.get>>, NonNullable<ReturnType<typeof at.get>>];
   // 10 分から 20 分までの、10 倍あたりの時間と、画面に出す、20 分の値。どちらも、分に丸めると同じ
   const measured = 600 / Math.log10(twenty.times / ten.times);

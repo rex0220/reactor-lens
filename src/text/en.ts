@@ -567,7 +567,7 @@ export const en: Text = {
         moving: (goal) => `The rods are moving, so the level that balances the source is moving too (${goal} now).`,
         settled: (goal) => `They have almost settled: less than 1% from ${goal}, where they balance the source.`,
         heat: (goal, isWarming, isFlat) =>
-          `They are close to the present balance with the source (${goal}). ${isFlat ? `The water is ${isWarming ? 'warming' : 'cooling'}, but both temperature coefficients are 0, so that level stays.` : `But the water is ${isWarming ? 'warming' : 'cooling'}, so that level is moving too.`}`,
+          `They are close to the present balance with the source (${goal}). ${isFlat ? `The water is going to ${isWarming ? 'warm up' : 'cool'}, but both temperature coefficients are 0, so that level will stay.` : `But the water is going to ${isWarming ? 'warm up' : 'cool'}, so that level will move too.`}`,
         passing: (goal, way) => `They are ${way === null ? '' : way === 'up' ? 'rising and ' : 'falling and '}passing near ${goal}, where they would balance the source. They have not settled yet.`,
         away: (goal, way, isToward) =>
           way === null ? `The balance with the source is at ${goal}.` : `They are ${way === 'up' ? 'rising' : 'falling'} now, ${isToward ? `toward the balance with the source at ${goal}` : `but the balance with the source is at ${goal}`}.`,

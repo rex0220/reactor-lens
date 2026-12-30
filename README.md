@@ -47,7 +47,7 @@ The last two are the startup experiments. They start from a reactor that has bee
 
 ![Xenon after shutdown, at 24 hours: on the left, the waveforms of xenon building up and then falling, and of the reactivity with all rods out going under 0 and coming back; on the right, an explanation that pulling out all the rods can make the reactor critical, the plant, the parts of reactivity with xenon and boron, and a table of the heat balance](docs/images/pit-en.png)
 
-![Pass criticality, at 1 hour: on the left, the waveforms of fission power, which climbs in a straight line on a scale where each line is 10 times the one below and then levels off at 2.2% of rated power, and of the total reactivity, which goes slightly over 0 and returns to 0; on the right, an explanation that the fuel and the water warmed up and reactivity fell, the plant, the parts of reactivity and a table of the heat balance](docs/images/startup-en.png)
+![Pass criticality, at 1 hour: on the left, the waveforms of fission power, which climbs in a straight line on a scale where each line is 10 times the one below and then levels off at 2.2% of rated power, and of the total reactivity, which goes slightly over 0 and then falls back to nearly 0; on the right, an explanation that the fuel and the water warmed up and reactivity fell, the plant, the parts of reactivity and a table of the heat balance](docs/images/startup-en.png)
 
 ### Four with a boiling water reactor
 

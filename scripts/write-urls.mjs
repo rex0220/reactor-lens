@@ -14,7 +14,7 @@ if (file === undefined) throw new Error('書き出すファイルを書いてく
 
 // 画面と同じコードを動かす
 const { load, close } = await loaderOf(process.cwd());
-const [{ plantOf, usualOf }, { createPlayer }, { textOf }, { FIGURES, SPANS, TABS, wavesOf }] = await Promise.all(['share/experiment', 'ui/model/player', 'ui/model/opened', 'share/look'].map(load));
+const [{ plantOf, usualOf }, { createPlayer }, { textOf }, { FIGURES, SPANS, TABS, wavesOf }, { readStartup }] = await Promise.all(['share/experiment', 'ui/model/player', 'ui/model/opened', 'share/look', 'engine/startup'].map(load));
 
 const lines = [`# ${process.arch}（Node.js ${process.version}、${process.platform}）`];
 /** できごとを `種類 理由@刻み` で書く。理由が無ければ、種類だけ。棒を全部抜けば臨界に届くかが変わったときは、向き（`true` なら届くようになった）を書く @param {{ readonly kind: string, readonly reason?: string, readonly isEnough?: boolean, readonly tick: number }} event */
@@ -49,6 +49,8 @@ for (const [index, [sample, changes, moves]] of runs.entries()) {
   };
   /** 予定の操作の直前。「次のできごとまで」を初めに押すと止まる所（2F-02）。初めの 14 通りは、v1.0.0 の一覧と行をそろえて比べるので、選ばない */
   const isDue = () => index >= RUNS.length && player.plant.schedule[player.record.state.applied]?.tick === player.record.state.tick;
+  /** 起動の段（`below`・`rising`・`hot`）。熱が出始めるところには、できごとが無いので、段が変わった区間も選ぶ（4F-02） */
+  const stageNow = () => (index >= runs.length - STARTUP_RUNS.length ? readStartup(player.plant, player.record.state).stage : null);
   pick(); // 始まり
   run: for (const move of moves) {
     if (!Array.isArray(move)) {
@@ -59,9 +61,10 @@ for (const [index, [sample, changes, moves]] of runs.entries()) {
     const [length, times] = move;
     player.setLength(length);
     for (let i = 0; i < times; i += 1) {
+      const stage = stageNow();
       if (!act(() => player.step())) break run; // 範囲の端
       count += 1;
-      if (isNotable() || isDue() || count % PICK_EVERY === 0) pick();
+      if (isNotable() || stageNow() !== stage || isDue() || count % PICK_EVERY === 0) pick();
     }
   }
 }

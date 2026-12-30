@@ -3,7 +3,7 @@ import { DELAYED_GROUPS, HOT_POWER } from './constants';
 import type { Plant } from './definition/compile';
 import { thermalPower, totalReactivity } from './kinetics';
 import { currentReactivity, stageOf, type StartupStage, type State } from './state';
-import { heatFlows, resistanceFactor } from './thermal';
+import { heatFlows, moveThermal, pumpHead, type Thermal, thermalRates } from './thermal';
 import { advanceTick } from './tick';
 import { MEGA } from './units';
 
@@ -18,8 +18,8 @@ export interface StartupReadings {
   readonly goal: number | null;
   /** 源と釣り合う量で、落ち着いているか */
   readonly isSettled: boolean;
-  /** 源と釣り合う量との差は 1% より小さく、棒も着いているのに、まだ落ち着いていないわけ。熱の出入りに差があるか、釣り合う量を通り過ぎる途中か。ほかは `null` */
-  readonly unsettled: 'heat' | 'passing' | null;
+  /** 源と釣り合う量との差は 1% より小さく、棒も着いているのに、まだ落ち着いていないわけ。この先、水が温まっていくか、冷えていくか、釣り合う量を通り過ぎる途中か。ほかは `null` */
+  readonly unsettled: 'warming' | 'cooling' | 'passing' | null;
   /** いまの増え方で、10 倍になるまでの時間（s）か、出さないわけ。スクラムした後と、計算できないときは `null` */
   readonly tenfold: number | NoTenfold | null;
 }
@@ -28,32 +28,50 @@ export interface StartupReadings {
 const NEAR = 0.01;
 /** 落ち着いたとみなす、熱の出入りの差（W）。解説の「落ち着いている」（設計書 5.9）と同じ大きさ */
 const STILL_HEAT = 0.5 * MEGA;
-/** いまの熱の差の合計が続くとみなす時間（s）と、その間に釣り合う量が動いてよい割合（P89） */
-const DRIFT_SECONDS = 600;
+/** 熱の動きだけを先へ計算する長さと、そのきざみ（s）。その間に、源と釣り合う量が動いてよい割合（P89・P94） */
+const LOOK_AHEAD = 600;
+const LOOK_STEP = 1;
 const STILL_GOAL = 0.001;
 /** これより長い時間は出さない（s）。P82 */
 const DAY = 86_400;
 
 /**
- * 熱の出入りの差が小さく、この先も、源と釣り合う量がほとんど動かないか（P84・P89・P92）。
- * 差は、数秒のうちに 3 か所の間でならされ、その後は、3 か所がそろって冷えて（温まって）いく。ならされた直後と、その 10 分後を見る
+ * 熱のせいで、源と釣り合う量が動くなら、水が温まっていくか、冷えていくか。熱の出入りの差が小さく、この先の 10 分も、ほとんど動かなければ `null`（P84・P89・P92・P94）。
+ * いまの操作のまま、崩壊熱の減り方も入れて、熱の動きだけを先へ計算する。中性子の量は、いまのままとする
  */
-function isHeatStill(plant: Plant, state: State, reactivity: number): boolean {
-  const { rated, kinetics, heat, reactivity: coefficients } = plant;
-  const flows = heatFlows(plant, state, state.load);
-  const fuel = rated.power * thermalPower(kinetics, state.neutron, state.decay) - flows.fuelToWater;
-  const water = flows.fuelToWater - flows.waterToSteam;
-  const steamSide = flows.waterToSteam - flows.turbine - flows.dump;
-  if (![fuel, water, steamSide].every((gap) => Math.abs(gap) < STILL_HEAT)) return false;
-  const capacity = heat.fuelCapacity + heat.waterCapacity + heat.steamSideCapacity;
-  const rate = (fuel + water + steamSide) / capacity;
-  // 燃料と水、水と 2 次側の、温度の差が、あと動く分。3 か所の熱の合計は、変わらない
-  const upper = (fuel - heat.fuelCapacity * rate) * heat.fuelResistance * resistanceFactor(heat.filmShare, state.flow);
-  const lower = (heat.steamSideCapacity * rate - steamSide) * heat.steamResistance * resistanceFactor(heat.tubeShare, state.flow);
-  const waterMove = (heat.steamSideCapacity * lower - heat.fuelCapacity * upper) / capacity;
-  const evened = coefficients.doppler * (waterMove + upper) + coefficients.moderator * waterMove;
-  const later = evened + (coefficients.doppler + coefficients.moderator) * rate * DRIFT_SECONDS;
-  return Math.max(Math.abs(evened), Math.abs(later)) < STILL_GOAL * Math.abs(reactivity);
+function heatDrift(plant: Plant, state: State, reactivity: number): 'warming' | 'cooling' | null {
+  const { rated, kinetics, reactivity: coefficients } = plant;
+  const { neutron, controls } = state;
+  const now = heatFlows(plant, state, state.load);
+  const gaps = [rated.power * thermalPower(kinetics, neutron, state.decay) - now.fuelToWater, now.fuelToWater - now.waterToSteam, now.waterToSteam - now.turbine - now.dump];
+  const isUneven = state.load !== controls.load || gaps.some((gap) => Math.abs(gap) >= STILL_HEAT);
+  const limit = STILL_GOAL * Math.abs(reactivity);
+  const head = pumpHead(plant, controls.pump, controls.pumpSpeed);
+  // いまの中性子の量に合うまでの、崩壊熱の余り（W）。きざみの半分ごとに減らす
+  const extras = kinetics.decayGroups.map(({ share, timeConstant }, i) => ({ heat: rated.power * share * ((state.decay[i] as number) - neutron), keep: Math.exp(-LOOK_STEP / 2 / timeConstant) }));
+  let power = rated.power * thermalPower(kinetics, neutron, state.decay);
+  const cool = (): number => {
+    for (const extra of extras) {
+      power -= extra.heat * (1 - extra.keep);
+      extra.heat *= extra.keep;
+    }
+    return power;
+  };
+  const ratesAt = (at: Thermal, heat: number): Thermal => thermalRates(plant, at, heatFlows(plant, at, controls.load), heat, head);
+  let at: Thermal = state;
+  let isMoved = false;
+  // 水の温度の、いちばん大きい動き（K）
+  let warmed = 0;
+  for (let seconds = 0; seconds < LOOK_AHEAD; seconds += LOOK_STEP) {
+    const middle = moveThermal(at, ratesAt(at, power), LOOK_STEP / 2);
+    at = moveThermal(at, ratesAt(middle, cool()), LOOK_STEP);
+    cool();
+    const warmer = at.water - state.water;
+    if (Math.abs(warmer) > Math.abs(warmed)) warmed = warmer;
+    isMoved ||= !(Math.abs(coefficients.doppler * (at.fuel - state.fuel) + coefficients.moderator * warmer) < limit);
+  }
+  if (!isMoved && !isUneven) return null;
+  return warmed > 0 ? 'warming' : 'cooling';
 }
 
 /**
@@ -91,12 +109,12 @@ function tenfoldOf(plant: Plant, state: State, isSettled: boolean): number | NoT
 export function readStartup(plant: Plant, state: State): StartupReadings | null {
   const stage = stageOf(plant, state);
   if (stage === null) return null;
-  const { scram, rod, load, controls } = state;
+  const { scram, rod, controls } = state;
   const reactivity = totalReactivity(currentReactivity(plant, state));
   const balanced = stage === 'below' ? (plant.kinetics.source * plant.kinetics.generationTime) / -reactivity : Infinity;
   const goal = balanced < HOT_POWER ? balanced : null;
   const isNear = goal !== null && !scram && rod === controls.rod && Math.abs(goal - state.neutron) < NEAR * goal;
-  const unsettled = !isNear ? null : load !== controls.load || !isHeatStill(plant, state, reactivity) ? 'heat' : isHeld(plant, state, reactivity, goal) ? null : 'passing';
+  const unsettled = isNear ? (heatDrift(plant, state, reactivity) ?? (isHeld(plant, state, reactivity, goal) ? null : 'passing')) : null;
   const isSettled = isNear && unsettled === null;
   return Object.freeze({
     stage,

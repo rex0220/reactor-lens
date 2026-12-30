@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { inspect } from '../src/engine';
+import { inspect, readStartup } from '../src/engine';
 import { SAMPLE_IDS } from '../src/samples';
 import { decodeShare, type Shared } from '../src/share';
 import { SPANS } from '../src/share/look';
@@ -154,7 +154,7 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
   it('v1.3.0 の、起動の行にも、できごと、組み替え、操作、見え方が、ひととおり入っている（SHR-08）', () => {
     for (const list of v130) {
       const lines = list.lines.filter(isStartup);
-      expect([lines.length > 90, new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))]).toEqual([true, new Set(STARTUP_EVENTS)]);
+      expect([lines.length > 100, new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))]).toEqual([true, new Set(STARTUP_EVENTS)]);
       expect(new Set(lines.map(({ cause }) => cause))).toEqual(new Set(['initial', 'section', 'control']));
       // 初めの見え方（系統図、波形の組「起動」、横軸 1 時間）は、URL に書かない
       expect(lines.filter(({ text }) => /&wave=(?:level|slow)|&span=3600/.test(text))).toEqual([]);
@@ -162,6 +162,13 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
       expect(lines.some(({ text }) => !text.includes('&wave='))).toBe(true);
       // 予定の操作の直前。「臨界に近づける」は 3 回、「臨界を越える」は 1 回（2F-02）
       for (const [id, ticks] of [[STARTUP_SAMPLE_IDS[0], [2000, 62000, 122000]], [STARTUP_SAMPLE_IDS[1], [2000]]] as const) for (const tick of ticks) expect([id, tick, lines.some(({ text }) => text.startsWith(`v=1&e=${id}&now=${tick},`))]).toEqual([id, tick, true]);
+      // 段が変わる区間。臨界に届く、熱が出始める（できごとは無い。4F-02）、熱が出た後に戻る、臨界を越えてから棒を戻す
+      const crossings = lines.map(({ text }) => decodeShare(text)).map((result) => {
+        if (!result.ok) throw new Error(result.problem);
+        const { plant, opening: { state, before } } = result.shared as Shared<'pwr'>;
+        return before ? [before, state].map((each) => readStartup(plant, each)!.stage).join(' → ') : '';
+      });
+      for (const [crossing, least] of [['below → rising', 8], ['rising → hot', 7], ['hot → below', 3], ['rising → below', 1]] as const) expect([crossing, crossings.filter((each) => each === crossing).length >= least]).toEqual([crossing, true]);
       // 熱がほとんど出ていない所（定格の 100 万分の 1 より小さい）から、熱が出ている所（1% より大きい）までと、臨界より下と、上の両方が入っている
       const states = lines.filter(({ cause }) => cause !== 'initial').map(({ text }) => openText(text)).map((opened) => {
         if (typeof opened === 'string') throw new Error(opened);

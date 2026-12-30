@@ -632,7 +632,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expect(start.share).toContain('10⁻⁸');
     expectWords(rowOf('screen', 1, '[計測]'), ['10 倍になるまでの時間', start.share, `10⁻⁸ は、${1e8 / 1e8} 億分の 1`], ['the time to grow 10 times', start.share, `10⁻⁸ is one part in ${1e8 / 1e6} million`]);
     expectWords(rowOf('screen', 1, '[値]'), ['10 倍になるまでの時間'], ['the time to grow 10 times']);
-    expectWords(rowOf('moving', 2, '[負荷]・[ポンプ]'), [`[負荷] は ${approach.loadMax} までです`, '水が冷えていきます。冷えて縮み、加圧器の水が無くなると'], [`[Load] goes up to ${approach.loadMax} only`, 'It shrinks as it cools, and when the pressurizer runs out of water']);
+    expectWords(rowOf('moving', 2, '[負荷]・[ポンプ]'), [`[負荷] は ${approach.loadMax} までです`, `水が冷えていきます。冷えて縮み、加圧器の水が残り ${VOLUME_LIMIT} m³ まで減ると`, '計算はそこで終わります'], [`[Load] goes up to ${approach.loadMax} only`, `It shrinks as it cools, and when only ${VOLUME_LIMIT} m³ of water is left in the pressurizer, the calculation ends`]);
     expectWords(rowOf('words', 0, '臨界'), ['反応度が 0 か、負か'], ['without help from a neutron source', 'whether reactivity is 0 or negative']);
     expectWords(rowOf('words', 0, '反応度'), ['減っていく先は 0 ではなく'], ['not to 0']);
     // 落ち着くまでの長さと、反比例は、startup-help-facts.ts で確かめている
@@ -640,9 +640,9 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('words', 5, '中性子の倍率'), ['始めの何倍か。始めの量を 1 倍', '反応度の大きさが半分になると、落ち着く量は 2 倍'], ['The level at the start is 1', 'the size of reactivity falls by half, the level where they settle becomes 2 times as high']);
     expectWords(rowOf('words', 5, '10 倍になるまでの時間'), ['10 倍になるまでの時間', '10 倍になるまでにかかる時間', 'ほぼ同じ時間ごとに 10 倍'], ['Time to grow 10 times', 'take to grow 10 times', 'grow 10 times in almost the same time']);
     // 見込みは、倍率の逆数を直線で結んで、0 になる位置（AD-54。startup-guess.test.ts）
-    expectWords(rowOf('words', 5, '臨界になる棒の位置の見込み'), ['落ち着いた 2 つの点から', '1 を中性子の倍率で割った値', '臨界で 0 になります', '2 つの点を直線で結んで、0 になる棒の位置'], ['from 2 points', '1 divided by the neutron multiple', 'is 0 at critical', 'through the 2 points', 'at which it would be 0']);
+    expectWords(rowOf('words', 5, '臨界になる棒の位置の見込み'), ['落ち着いた 2 つの点から', '1 を、源と釣り合うときの倍率で割った値', '2 つの点を結ぶ直線を延ばして、0 になる棒の位置'], ['from 2 points', '1 divided by the multiple at which they balance the source', 'drawn through the 2 points and beyond', 'at which it would be 0']);
     const { ways } = approach;
-    expectWords(rowOf('words', 5, '臨界になる棒の位置の見込み'), [`臨界に近づくほど${ways.isInverseSmaller ? '小さく' : '大きく'}なり`, '臨界から遠いほど、見込みは外れやすくなります'], [`gets ${ways.isInverseSmaller ? 'smaller' : 'larger'} toward critical`, 'the farther from critical, the less reliable the estimate']);
+    expectWords(rowOf('words', 5, '臨界になる棒の位置の見込み'), [`臨界に近づくほど、0 ${ways.isInverseNearer ? 'に近づきます' : 'から離れます'}`, '臨界から遠いほど、見込みは外れやすくなります'], [`gets ${ways.isInverseNearer ? 'closer and closer to' : 'farther and farther from'} 0 toward critical`, 'the farther from critical, the less reliable the estimate']);
     expectWords(rowOf('words', 5, '10 倍になるまでの時間'), ['反応度が同じ間は、出力がどれだけ小さくても'], ['however small the power is, as long as reactivity stays the same']);
     expectWords(rowOf('moving', 2, '[負荷]・[ポンプ]'), [`出る熱より${ways.isLoadMore ? '多く' : '少な'}の熱を使うので、水が冷えて`], [`the water cools, because the turbine uses ${ways.isLoadMore ? 'more' : 'less'} heat than the core makes`]);
     expectWords(rowOf('about', 3, '停止用の棒'), [ways.isShutdownIn ? 'スクラムすると、この棒も入ります' : 'スクラムしても、この棒は入りません'], [ways.isShutdownIn ? 'In a scram, they go in too' : 'In a scram, they stay out']);
@@ -871,8 +871,8 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     // 「圧力の調整を止める」は、核分裂の出力でスクラムする組があり（P56）、「正のボイド係数」の +100 は増減しない（P50）
     expectWords(
       noteOf('about', 7),
-      [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `加圧水型の ${SAMPLE_IDS.pwr.length} つの実験では`, '負荷を 10% まで上げると、加圧器の水が無くなって、途中で終わる組み合わせがあります', `沸騰水型の ${SAMPLE_IDS.bwr.length} つの実験でも、落ち着くか、スクラムするかは変わりません`, 'ボイド係数の +100 は増減していません'],
-      [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.pwr.length} pressurized water experiments`, 'raise the load to 10%, though, some combinations end on the way, when the pressurizer runs out of water', `the ${SAMPLE_IDS.bwr.length} boiling water experiments, whether the reactor settles or scrams stays the same`, 'the void coefficient of +100 was not raised or lowered'],
+      [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `加圧水型の ${SAMPLE_IDS.pwr.length} つの実験では`, `負荷を 10% まで上げると、加圧器の水が残り ${VOLUME_LIMIT} m³ まで減って、途中で終わる組み合わせがあります`, `沸騰水型の ${SAMPLE_IDS.bwr.length} つの実験でも、落ち着くか、スクラムするかは変わりません`, 'ボイド係数の +100 は増減していません'],
+      [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.pwr.length} pressurized water experiments`, `raise the load to 10%, though, some combinations end on the way, when only ${VOLUME_LIMIT} m³ of water is left in the pressurizer`, `the ${SAMPLE_IDS.bwr.length} boiling water experiments, whether the reactor settles or scrams stays the same`, 'the void coefficient of +100 was not raised or lowered'],
     );
   },
 };
@@ -997,7 +997,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
         'キセノンとホウ素を計算する実験では、その 2 つも', `${pit.short} 時間後には、制御棒を全部抜いても`, `また届くようになるのは、${pit.enough} 時間後`, '負荷を 90% に下げた後', `熱出力は ${day.power} のまま`, `4 時間後の ${day.low} から 1 日後の ${day.late} まで`, `${boron.arrival} 分かけて 800 ppm から 790 ppm に`, `熱出力は ${boron.settled} に戻る`, `起動の前に並ぶ ${SLOW_SAMPLE_IDS.length} つ`, `計算するのは、加圧水型の ${SLOW_SAMPLE_IDS.length} つの実験だけ`, `加圧水型のほかの ${plain} つと、沸騰水型の ${SAMPLE_IDS.bwr.length} つでは`, 'キセノンの、24 時間の画面', '反応度が 0 を下回ってから',
         `炉心の ${bwr.void} は泡`, '100% から 60% に減らす', `泡が${bwr.ways.slower.void ? '増えて' : '減って'}反応度が${bwr.ways.slower.reactivity ? '上がる' : '下がる'}。制御棒を動かさない`, `圧力が${bwr.ways.closed.pressure ? '上がって' : '下がって'}泡が${bwr.ways.closed.void ? '増え' : '減り'}、熱出力は`, `泡が増えると反応度が${bwr.ways.positive.reactivity ? '上がる' : '下がる'}、仮の原子炉`, `熱出力は ${flow.settled} で落ち着く`, '弁を 95% まで絞る', '熱出力は、逆に上がる', `いちばん高いのは、その少し前の ${valve.top}`, `${valve.after} 秒後に、圧力が高すぎて`, '15% から 14.5% に', `${positive.after} 秒後にスクラム`, `${positive.negative.settled} で落ち着く`, `圧力が ${lowest} まで下がった`,
         '1 目盛りごとに 10 倍になる縦軸で', `終わりの ${STARTUP_SAMPLE_IDS.length} つは、起動の実験`, `ほかの ${rated} つは、定格で`, `制御棒を ${approach.schedule.length} 回に分けて抜く`, `始めの ${multiples.join('、')}になる`, `${guesses.join('、')} と、本当の位置の ${approach.critical} に近づく`, `約 ${critical.minutes} 分ごとに 10 倍になる`, `20 分後の熱出力は、まだ定格の ${critical.early}`, `燃料と水が${critical.isWarmer ? '温まって' : '冷えて'}反応度が${critical.isLower ? '下がり' : '上がり'}、1 時間後に、定格の ${critical.power} で`,
-        '始めから 1 時間の画面', '1 目盛りごとに 10 倍になる縦軸の上', `定格の ${critical.power} で平らに`, '反応度の合計が 0 をわずかに越えてから 0 に戻る', `約 ${approach.loadMax} の出力に`, '負荷が 0 なら', '核分裂の出力 25% の自動スクラム',
+        '始めから 1 時間の画面', '1 目盛りごとに 10 倍になる縦軸の上', `定格の ${critical.power} で平らに`, `反応度の合計が 0 をわずかに越えてから、ほぼ 0 まで${critical.isLower ? '下がる' : '上がる'}`, `約 ${approach.loadMax} の出力に`, '負荷が 0 なら', '核分裂の出力 25% の自動スクラム',
         '付録 A.1（加圧水型）、7.2（沸騰水型）、8.2（起動）',
       ],
       en: [
@@ -1008,7 +1008,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
         'calculate xenon and boron, those two have bars', `From ${pit.short} hours to ${pit.enough} hours, the reactor could not go critical`, `stays at ${day.power}`, `from ${day.low} at 4 hours to ${day.late} at 1 day`, `from 800 ppm to 790 ppm over ${boron.arrival} minutes`, `returns to ${boron.settled}. What`, 'The three just before the startup experiments calculate xenon and boron', 'calculated in three experiments only', 'not calculated in its other six, or in the four with the boiling', 'Xenon after shutdown, at 24 hours', 'going under 0 and coming back',
         `${bwr.void} of the core is voids`, 'from 100% to 60%', `there are ${bwr.ways.slower.void ? 'more' : 'fewer'} voids and reactivity ${bwr.ways.slower.reactivity ? 'rises' : 'falls'}. The rods do not move`, `the pressure ${bwr.ways.closed.pressure ? 'rises' : 'falls'}, the voids ${bwr.ways.closed.void ? 'grow' : 'shrink'}, and thermal power goes up instead`, 'Thermal power is highest shortly before that', `more voids ${bwr.ways.positive.reactivity ? 'raise' : 'lower'} reactivity`, `settles at ${flow.settled}`, 'closes to 95%', `at ${valve.top}`, `high pressure ${valve.after} s after`, 'from 15% to 14.5%', `scrams ${positive.after} s later`, `settles at ${positive.negative.settled}`, `falls to ${lowest}`,
         'each line is 10 times the one below.', 'The last two are the startup experiments', 'The other seven start from a reactor running at rated power', `the rods come out in ${approach.schedule.length} stages`, `at ${multiples.map((each) => each.replace(' 倍', '')).join(', ').replace(/, ([^,]+)$/, ' and $1')} times the start`, `from ${guesses[0]} to ${guesses[1]} and ${guesses[2]}, close to the true position of ${approach.critical}`, `10 times about every ${critical.minutes} minutes`, `thermal power at 20 minutes is still ${critical.early} of rated power`, `the fuel and the water ${critical.isWarmer ? 'warm up' : 'cool'}, reactivity ${critical.isLower ? 'falls' : 'rises'}, and at 1 hour power has almost settled at ${critical.power}`,
-        'Pass criticality, at 1 hour', 'each line is 10 times the one below and then', `levels off at ${critical.power} of rated power`, 'goes slightly over 0 and returns to 0', `a power of about ${approach.loadMax}`, 'with a load of 0', 'scram at a fission power of 25%',
+        'Pass criticality, at 1 hour', 'each line is 10 times the one below and then', `levels off at ${critical.power} of rated power`, `goes slightly over 0 and then ${critical.isLower ? 'falls back' : 'rises'} to nearly 0`, `a power of about ${approach.loadMax}`, 'with a load of 0', 'scram at a fission power of 25%',
         'appendix A.1 (pressurized water), section 7.2 (boiling water) and section 8.2 (startup)',
       ],
     };

@@ -168,20 +168,20 @@ it('向かう先', () => {
         "The balance with the source is at 8.49 times.",
       ],
       [
-        "源と釣り合う、いまの量（15.0 倍）の近くです。ただし、水が冷えていて、その量も動いています。",
-        "They are close to the present balance with the source (15.0 times). But the water is cooling, so that level is moving too.",
+        "源と釣り合う、いまの量（15.0 倍）の近くです。ただし、この先、水が冷えていき、その量も動きます。",
+        "They are close to the present balance with the source (15.0 times). But the water is going to cool, so that level will move too.",
       ],
       [
-        "源と釣り合う、いまの量（15.0 倍）の近くです。ただし、水が温まっていて、その量も動いています。",
-        "They are close to the present balance with the source (15.0 times). But the water is warming, so that level is moving too.",
+        "源と釣り合う、いまの量（15.0 倍）の近くです。ただし、この先、水が温まっていき、その量も動きます。",
+        "They are close to the present balance with the source (15.0 times). But the water is going to warm up, so that level will move too.",
       ],
       [
-        "源と釣り合う、いまの量（15.0 倍）の近くです。水は冷えていますが、温度の係数がどちらも 0 なので、その量は変わりません。",
-        "They are close to the present balance with the source (15.0 times). The water is cooling, but both temperature coefficients are 0, so that level stays.",
+        "源と釣り合う、いまの量（15.0 倍）の近くです。この先、水が冷えていきますが、温度の係数がどちらも 0 なので、その量は変わりません。",
+        "They are close to the present balance with the source (15.0 times). The water is going to cool, but both temperature coefficients are 0, so that level will stay.",
       ],
       [
-        "源と釣り合う、いまの量（15.0 倍）の近くです。水は温まっていますが、温度の係数がどちらも 0 なので、その量は変わりません。",
-        "They are close to the present balance with the source (15.0 times). The water is warming, but both temperature coefficients are 0, so that level stays.",
+        "源と釣り合う、いまの量（15.0 倍）の近くです。この先、水が温まっていきますが、温度の係数がどちらも 0 なので、その量は変わりません。",
+        "They are close to the present balance with the source (15.0 times). The water is going to warm up, but both temperature coefficients are 0, so that level will stay.",
       ],
       [
         "いまは増えていて、源と釣り合う 15.0 倍の近くを通っています。まだ、落ち着いていません。",

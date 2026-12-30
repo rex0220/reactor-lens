@@ -142,13 +142,14 @@ function expectedIn({ plant, records, glances, history, isSettled, powers }: Che
     const way = tenfold === 'falling' ? 'down' : tenfold === null || tenfold === 'settled' ? null : 'up';
     const isMoving = state.rod !== state.controls.rod;
     const isNear = goal !== null && Math.abs(times / goal - 1) < 0.01;
-    const isCooling = storesOf.water <= 0;
     const headings = (): Extract<StartupTopic, { kind: 'neutrons' }>['heading'] => {
       if (goal === null) return { kind: 'edge', isMoving, way };
       if (isMoving) return { kind: 'moving', goal };
       if (isStill) return { kind: 'settled', goal };
       if (!isNear) return { kind: 'away', goal, way, isToward: way !== null && (way === 'up') === goal > times };
-      if (readStartup(plant, state)!.unsettled === 'heat') return { kind: 'heat', goal, isWarming: !isCooling, isFlat: plant.reactivity.doppler === 0 && plant.reactivity.moderator === 0 };
+      // 向きは、この先の計算で決まる。本当の動きとは、startup-read.test.ts で比べる（P94）
+      const { unsettled: why } = readStartup(plant, state)!;
+      if (why === 'warming' || why === 'cooling') return { kind: 'heat', goal, isWarming: why === 'warming', isFlat: plant.reactivity.doppler === 0 && plant.reactivity.moderator === 0 };
       return { kind: 'passing', goal, way };
     };
     const guess = guessIn(plant, state, history);

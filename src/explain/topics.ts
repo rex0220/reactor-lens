@@ -109,7 +109,7 @@ export type Heading =
   /** 棒が動いている */
   | { readonly kind: 'moving'; readonly goal: number }
   | { readonly kind: 'settled'; readonly goal: number }
-  /** 釣り合う量に近いが、熱の出入りに差がある。`isFlat` は、温度の係数がどちらも 0 */
+  /** 釣り合う量に近いが、この先、温度が動く。`isWarming` は、水が温まっていくか。`isFlat` は、温度の係数がどちらも 0 */
   | { readonly kind: 'heat'; readonly goal: number; readonly isWarming: boolean; readonly isFlat: boolean }
   /** 釣り合う量を通り過ぎる途中 */
   | { readonly kind: 'passing'; readonly goal: number; readonly way: 'up' | 'down' | null }
