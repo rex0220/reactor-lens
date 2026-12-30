@@ -3,6 +3,7 @@ import type { GlanceOf, ReactorType } from '../src/engine';
 import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import type { Extreme, Leg, PartOf, PowerTopic, Story as AnyStory, Topic } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
+import { judgeStartup, smallDigit, type StartupCounts } from './judge-startup';
 import { isLedByFission, judgeSlow, type SlowCounts, slowCounts } from './judge-slow';
 import type { Story } from './pwr';
 
@@ -87,11 +88,13 @@ export interface Counts {
   calm: number;
   readonly reasons: Record<Leg['reason'], number>;
   readonly slow: SlowCounts;
+  /** 起動の原子炉だけの話題（UI-27） */
+  readonly startup: StartupCounts;
 }
-export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 }, slow: slowCounts() });
+export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 }, slow: slowCounts(), startup: {} });
 
-/** 区間の解説を調べる。合わなければ例外。落ち着いていると書いたかと、0.1 秒ごとの状態を返す */
-export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts, leadIn: () => Lead, { glances, states }: Traced = trace(plant, before, records)): { readonly isCalm: boolean; readonly states: readonly State[] } {
+/** 区間の解説を調べる。合わなければ例外。落ち着いていると書いたかと、0.1 秒ごとの状態を返す。`history` は、`records` の終わりより前の状態で、新しい順。起動の原子炉だけで使う */
+export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts, leadIn: () => Lead, { glances, states }: Traced = trace(plant, before, records), history: () => Iterable<State> = () => []): { readonly isCalm: boolean; readonly states: readonly State[] } {
   const { state } = records.at(-1) as HistoryRecord;
   const { headline, topics } = story;
   const where = `${before.state.tick} → ${state.tick}: ${JSON.stringify(topics.map(({ kind }) => kind))}`;
@@ -101,7 +104,9 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
   sum.sections += 1;
   claim(headline.kind === 'section' && headline.from === before.state.tick && headline.to === state.tick, '見出し');
   claim(topics.length >= 1 && topics.length <= 3, '段落の数');
-  const percent = ({ power }: Glance): number => digit((power / plant.rated.power) * 100);
+  // 起動の原子炉では、小さい値の書き方で比べる（8.9）
+  const write = plant.startup === null ? digit : smallDigit;
+  const percent = ({ power }: Glance): number => write((power / plant.rated.power) * 100);
   const powers = glances.map(percent);
   const [first, last] = [glances[0] as Glance, glances.at(-1) as Glance];
   claim(last.tick === state.tick, '計算し直し');
@@ -110,7 +115,7 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
   const outside = judgeCourse<'pwr'>(told, glances, percent, movesOf, claim, (leg, inside) => {
     sum.reasons[leg.reason] += 1;
     if (state.scram !== null && !['same', 'facts'].includes(leg.reason)) claim(isLedByFission(plant, inside[0] as Glance, inside.at(-1) as Glance), '止まった後の、熱出力の動きのわけ');
-  });
+  }, write);
 
   for (const topic of topics) {
     if (topic.kind === 'unsettled') {
@@ -136,6 +141,11 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
   const isCalm = kinds.includes('calm');
   const isLevel = outside.peak <= 0 && outside.trough <= 0 && percent(first) === percent(last);
   const isSettled = state.scram === null && isLevel && isQuietFor(plant, records, leadIn, states);
+  if (plant.startup !== null) {
+    judgeStartup({ plant, records, glances, history, isSettled, powers: outside.peak > 0 || outside.trough > 0 ? 2 : 1 }, story, urgent, sum.startup);
+    if (isCalm) sum.calm += 1;
+    return { isCalm, states };
+  }
   claim(kinds.slice(0, urgent.length).join() === urgent.join() && !kinds.slice(urgent.length).some((kind) => ['end', 'scram', 'relief', 'changed'].includes(kind)), `先に書く話題（${urgent.join()} のはず）`);
   if (plant.slow === null) claim(isCalm === (isSettled && urgent.length < 3), isSettled ? '落ち着いているのに、書いていない' : 'まだ落ち着いていない');
   else judgeSlow(plant, records, story, glances, { urgent, isSettled, powers: outside.peak > 0 || outside.trough > 0 ? 2 : 1 }, claim, sum.slow);
@@ -145,8 +155,16 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
 
 /** 日本語の、数えているのではない数字。「1 時間に」は、時刻の「1 時間 0 分」と分ける */
 const NAMES = /[12] (?=次系|次側|区間|点|時間に)/g;
-/** 文の中の数字を、並べ替えて返す。符号も含める */
-const numbersIn = (written: string): string[] => (written.replace(NAMES, '').match(/[+−±]?\d(?:[\d,]*\d)?(?:\.\d+)?/g) ?? []).sort();
+/** 起動の倍率に付く、大きい数の単位。日本語と英語で、区切りが違う（8.8） */
+const LARGE: Readonly<Record<string, number>> = { 万: 1e4, 億: 1e8, million: 1e6, billion: 1e9 };
+/** 文の中の数字を、並べ替えて返す。符号も含める。大きい数の単位は、数に直す */
+const numbersIn = (written: string): string[] =>
+  (written.replace(NAMES, '').match(/[+−±]?\d(?:[\d,]*\d)?(?:\.\d+)?(?: (?:[万億]|million|billion))?/g) ?? [])
+    .map((each) => {
+      const [digits, unit] = each.replaceAll(',', '').split(' ') as [string, string?];
+      return unit === undefined ? digits : String(Number((Number(digits) * LARGE[unit]!).toPrecision(6)));
+    })
+    .sort();
 /** 2 つの言語の文を調べる（UI-05・GEN-04・REL-05）。抜けた値、違う数字、使わない言葉があれば例外 */
 export function readable(story: AnyStory): void {
   const [ja, en] = [tellStory(story, TEXTS.ja), tellStory(story, TEXTS.en)];
@@ -179,35 +197,36 @@ export interface Outside {
   readonly trough: number;
 }
 /** 熱出力と反応度の動き。山か谷の選び方と、わけを調べる。`percent` は、書いた桁の熱出力 */
-export function judgeCourse<T extends ReactorType>(told: readonly PowerTopic<T>[], glances: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, moves: (a: GlanceOf<T>, b: GlanceOf<T>) => Moves, claim: Claim, watch: (leg: AnyLeg, inside: readonly GlanceOf<T>[]) => void = () => {}): Outside {
+export function judgeCourse<T extends ReactorType>(told: readonly PowerTopic<T>[], glances: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, moves: (a: GlanceOf<T>, b: GlanceOf<T>) => Moves, claim: Claim, watch: (leg: AnyLeg, inside: readonly GlanceOf<T>[]) => void = () => {}, write: (percent: number) => number = digit): Outside {
   const powers = glances.map(percent);
   const [first, last] = [powers[0] as number, powers.at(-1) as number];
   const [highest, lowest] = [powers.reduce((a, b) => Math.max(a, b)), powers.reduce((a, b) => Math.min(a, b))];
-  const outside = { peak: digit(highest - Math.max(first, last)), trough: digit(Math.min(first, last) - lowest) };
+  const gap = (value: number): number => Number(value.toPrecision(6)); // 引き算の丸めを除く
+  const outside = { peak: gap(highest - Math.max(first, last)), trough: gap(Math.min(first, last) - lowest) };
   if (told.length === 0) return outside;
   const { extreme } = told[0]!;
   claim(extreme !== null || (outside.peak <= 0 && outside.trough <= 0), '山か谷を書いていない');
-  if (extreme !== null) judgeExtreme(extreme, glances, percent, outside, claim);
+  if (extreme !== null) judgeExtreme(extreme, glances, percent, outside, claim, write);
   told.forEach(({ leg, half }, i) => {
     claim(half === (extreme === null ? null : i === 0 ? 'before' : 'after'), 'そこまでと、その後');
     const inside = extreme === null ? glances : glances.filter(({ tick }) => (half === 'before' ? tick <= extreme.tick : tick >= extreme.tick));
-    judgeLeg<T>(leg, inside, percent, moves, claim);
+    judgeLeg<T>(leg, inside, percent, moves, claim, write);
     watch(leg, inside);
   });
   return outside;
 }
 /** 山か谷の値と、選び方 */
-export function judgeExtreme<T extends ReactorType>({ kind, tick, power }: Extreme, glances: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, outside: Outside, claim: Claim): void {
+export function judgeExtreme<T extends ReactorType>({ kind, tick, power }: Extreme, glances: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, outside: Outside, claim: Claim, write: (percent: number) => number = digit): void {
   const at = percent(glances.find((glance) => glance.tick === tick) as GlanceOf<T>);
   const all = glances.map(percent);
-  claim(at === all.reduce((a, b) => (kind === 'peak' ? Math.max(a, b) : Math.min(a, b))) && digit(power * 100) === at, '山か谷の値');
+  claim(at === all.reduce((a, b) => (kind === 'peak' ? Math.max(a, b) : Math.min(a, b))) && write(power * 100) === at, '山か谷の値');
   claim(outside[kind] === Math.max(outside.peak, outside.trough) && outside[kind] > 0, '山と谷の選び方');
 }
 
 type AnyLeg = Leg<PartOf<ReactorType>>;
-function judgeLeg<T extends ReactorType>({ reason, move, power, reactivity, mover }: AnyLeg, inside: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, moves: (a: GlanceOf<T>, b: GlanceOf<T>) => Moves, claim: Claim): void {
+function judgeLeg<T extends ReactorType>({ reason, move, power, reactivity, mover }: AnyLeg, inside: readonly GlanceOf<T>[], percent: (glance: GlanceOf<T>) => number, moves: (a: GlanceOf<T>, b: GlanceOf<T>) => Moves, claim: Claim, write: (percent: number) => number): void {
   const [a, b] = [inside[0] as GlanceOf<T>, inside.at(-1) as GlanceOf<T>];
-  claim(digit(power[0] * 100) === percent(a) && digit(power[1] * 100) === percent(b) && reactivity[0] === a.reactivity.total && reactivity[1] === b.reactivity.total, '前と後の値');
+  claim(write(power[0] * 100) === percent(a) && write(power[1] * 100) === percent(b) && reactivity[0] === a.reactivity.total && reactivity[1] === b.reactivity.total, '前と後の値');
   claim(Math.sign(percent(b) - percent(a)) === move, '上がり下がり');
   const rho = inside.map(({ reactivity: { total } }) => pcm(total));
   const [start, end] = [rho[0]! * move, rho.at(-1)! * move];

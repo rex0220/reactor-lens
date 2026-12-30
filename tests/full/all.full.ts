@@ -14,6 +14,7 @@ import { checkSlowOutcomes, compared, compareTicks } from '../checks/slow-outcom
 import { checkStart } from '../checks/start';
 import { checkStartupOutcomes, distinct, type StartupCaseName } from '../checks/startup-outcomes';
 import { checkStartupRandom } from '../checks/startup-random';
+import { checkStartupStories, checkStartupStory, COLD_STORIES, HOT_STORIES } from '../checks/startup-stories';
 import { checkSteps } from '../checks/steps';
 import { checkLongStay, checkStories } from '../checks/stories';
 import { together } from '../checks/unused';
@@ -57,6 +58,9 @@ const CHECKS = {
   'TST-17 臨界を越える': startupOf('臨界を越える'),
   'TST-17 係数がどちらも 0': startupOf('臨界を越える、係数がどちらも 0'),
   'TST-18 起動のでたらめな操作': (part) => checkStartupRandom(part + 1, 25),
+  // ふだんのテストで動かさない、1 分と 1 時間の区間。熱が出た後の操作は、10 分の区間も
+  'UI-27 起動の解説、決めた操作': (part) => checkStartupStory([...HOT_STORIES, ...COLD_STORIES][part]!, [[60, 5], [600, 3], [3600, 2]]),
+  'UI-27 起動の解説、でたらめな操作': (part) => checkStartupStories(part + 1, 5),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

@@ -1,5 +1,5 @@
 import type { Glance, GlanceOf, Plant, PlantOf, ReactorType } from '../engine';
-import { type Band, type Digest, written } from './digest';
+import { type Band, type Digest, written, writtenPercent } from './digest';
 
 // 熱出力がどう動き、それを反応度で説明できるか（docs/architecture.md 5.9、AD-28）。
 // 理由は、値がそのとおりのときだけ書く。当てはまらなければ、値だけを書く。
@@ -38,8 +38,10 @@ export interface Leg<P extends Part | BwrPart = Part> {
   readonly mover: Mover<P> | null;
 }
 
-const pcm = (reactivity: number): number => written(reactivity * 1e5);
-const signOf = (value: number): -1 | 0 | 1 => (value > 0 ? 1 : value < 0 ? -1 : 0);
+export const pcm = (reactivity: number): number => written(reactivity * 1e5);
+export const signOf = (value: number): -1 | 0 | 1 => (value > 0 ? 1 : value < 0 ? -1 : 0);
+/** 熱出力（W）を、定格に対する、書いた数字にする。起動の原子炉だけ、小さい値の書き方で比べる（8.9） */
+export const percentOf = ({ rated, startup }: Pick<Plant, 'rated' | 'startup'>, watts: number): number => (startup === null ? written : writtenPercent)((watts / rated.power) * 100);
 
 /** 反応度の内訳の動きを、並べる */
 const MOVES: { readonly [T in ReactorType]: (from: GlanceOf<T>, to: GlanceOf<T>) => readonly Mover<PartOf<T>>[] } = {
@@ -72,7 +74,7 @@ function isFissionLed({ rated, kinetics }: Plant, from: Glance, to: Glance): boo
 /** `seen` は、その間の、すべての刻みの幅。`isStopped` は、スクラムの後か */
 function legOf<T extends ReactorType>(plant: PlantOf<T>, from: GlanceOf<T>, to: GlanceOf<T>, seen: Band, isStopped: boolean): Leg<PartOf<T>> {
   const { rated } = plant;
-  const percent = (watts: number): number => written((watts / rated.power) * 100);
+  const percent = (watts: number): number => percentOf(plant, watts);
   const [before, after] = [percent(from.power), percent(to.power)];
   const move = signOf(after - before);
   // 途中に、もう 1 つの山か谷がある
@@ -109,7 +111,7 @@ export interface Extreme {
 export type Course<T extends ReactorType> = { readonly extreme: null; readonly legs: readonly [Leg<PartOf<T>>] } | { readonly extreme: Extreme; readonly legs: readonly [Leg<PartOf<T>>, Leg<PartOf<T>>] };
 
 export function courseOf<T extends ReactorType>(plant: PlantOf<T>, { first, last, all, top, bottom }: Digest<T>, isStopped = false): Course<T> {
-  const percent = ({ power }: Glance): number => written((power / plant.rated.power) * 100);
+  const percent = ({ power }: Glance): number => percentOf(plant, power);
   const [before, after] = [percent(first), percent(last)];
   const over = percent(top.at) - Math.max(before, after);
   const under = Math.min(before, after) - percent(bottom.at);

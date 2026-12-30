@@ -121,7 +121,7 @@ describe('使わない言葉（REL-05・GEN-07）', () => {
   const all = (value: unknown): string[] => (typeof value === 'string' ? [value] : typeof value === 'function' ? [(value as (...marks: string[]) => string)('1', '2', '3')] : Object.values(value as object).flatMap(all));
   it('画面の文に、「モデル」「見本」「初めて」「唯一」と、実在の炉型の名前を書かない', () => {
     // 解説の文は、値を入れて書いたものを、judge.ts の `readable` で調べる
-    for (const { story: _, bwr: { story: _own, ...own }, ...text } of [ja, en]) for (const each of all({ ...text, own })) expect(each).not.toMatch(/モデル|見本|初めて|唯一|\bmodel|ABWR|ESBWR|Mark I|first ever|the only/i);
+    for (const { story: _, bwr: { story: _bwr, ...bwr }, startup: { story: _startup, ...startup }, ...text } of [ja, en]) for (const each of all({ ...text, bwr, startup })) expect(each).not.toMatch(/モデル|見本|初めて|唯一|\bmodel|ABWR|ESBWR|Mark I|first ever|the only/i);
     for (const id of ['bwr-steady-1', 'bwr-flow-1', 'bwr-valve-1', 'bwr-void-1'] as const) expect(JSON.stringify(SAMPLES[id])).not.toMatch(/モデル|見本|ABWR|ESBWR/);
   });
 

@@ -18,6 +18,8 @@ export interface StartupReadings {
   readonly goal: number | null;
   /** 源と釣り合う量で、落ち着いているか */
   readonly isSettled: boolean;
+  /** 源と釣り合う量との差は 1% より小さく、棒も着いているのに、まだ落ち着いていないわけ。熱の出入りに差があるか、釣り合う量を通り過ぎる途中か。ほかは `null` */
+  readonly unsettled: 'heat' | 'passing' | null;
   /** いまの増え方で、10 倍になるまでの時間（s）か、出さないわけ。スクラムした後と、計算できないときは `null` */
   readonly tenfold: number | NoTenfold | null;
 }
@@ -83,12 +85,15 @@ export function readStartup(plant: Plant, state: State): StartupReadings | null 
   const reactivity = totalReactivity(currentReactivity(plant, state));
   const balanced = stage === 'below' ? (plant.kinetics.source * plant.kinetics.generationTime) / -reactivity : Infinity;
   const goal = balanced < HOT_POWER ? balanced : null;
-  const isSettled = goal !== null && !scram && rod === controls.rod && load === controls.load && isHeld(plant, state, reactivity, goal) && isHeatStill(plant, state, reactivity);
+  const isNear = goal !== null && !scram && rod === controls.rod && Math.abs(goal - state.neutron) < NEAR * goal;
+  const unsettled = !isNear ? null : load !== controls.load || !isHeatStill(plant, state, reactivity) ? 'heat' : isHeld(plant, state, reactivity, goal) ? null : 'passing';
+  const isSettled = isNear && unsettled === null;
   return Object.freeze({
     stage,
     times: state.neutron / plant.start.power,
     goal: goal && goal / plant.start.power,
     isSettled,
+    unsettled,
     tenfold: tenfoldOf(plant, state, isSettled),
   });
 }

@@ -6,6 +6,7 @@ import type { ShareProblem } from '../share';
 import type { Figure, Span, Tab, Wave } from '../share/look';
 import type { BwrDestinationWords, BwrReliefWords, PressureWords, ReasonWords } from './bwr-story';
 import type { LargeUnits } from './format';
+import type { ChangeWords, GapWords, PointWords, ReachedWords, TurnWords, WarmedWords } from './startup-story';
 import type { DestinationWords, OffsetWords, ReliefWords, XenonWords } from './story';
 import type { LegWords } from './story-parts';
 
@@ -45,6 +46,10 @@ const heated = (part: 'doppler' | 'moderator' | 'both', isRaising: boolean): str
 
 /** 倍率。数に、大きい数の単位が付いていれば、間を空けない */
 const times = (multiple: string): string => (/[万億]$/.test(multiple) ? `${multiple}倍` : `${multiple} 倍`);
+/** 反応度の、前と後（起動の解説） */
+const moved = (what: string, { from, to, isUp }: ChangeWords): string => (from === null ? `${what}は ${to} pcm のままです。` : `${what}は ${from} から ${to} pcm に${isUp ? '上' : '下'}がりました。`);
+const gapsOf = ({ fuel, water }: GapWords): string => `始めとの温度の差は、燃料が ${fuel}、水が ${water} です。`;
+const WARMED = { fuel: '燃料が', water: '水が', both: '燃料と水が' } as const;
 
 export const ja = {
   title: 'Reactor Lens',
@@ -192,11 +197,12 @@ export const ja = {
     pending: (what: readonly string[]) => `時間は進んでいないので、${what.join('と、')}は、まだ変わっていません。`,
     pendings: { rods: '棒の位置と反応度', load: 'タービンの負荷', flow: '1 次系の流量', boron: 'ホウ素の濃度と反応度' } satisfies Record<Pending, string>,
     autoScram: { on: '条件を超えたら、自動でスクラムします。', off: '条件を超えても、自動ではスクラムしません。' },
+    /** 熱は、単位まで受け取る */
     heat: {
-      both: (power: string, share: string, fission: string, decay: string) => `熱出力は ${power} MW（定格の ${share}）です。内訳は、核分裂が ${fission} MW、崩壊熱が ${decay} MW です。`,
-      decayOnly: (decay: string, share: string) => `核分裂はほぼ止まっていますが、崩壊熱が ${decay} MW（定格の ${share}）出続けています。`,
-      fissionOnly: (power: string, share: string) => `熱出力は ${power} MW（定格の ${share}）で、すべて核分裂の熱です。崩壊熱は、無しにしてあります。`,
-      none: (power: string) => `核分裂はほぼ止まり、熱出力は ${power} MW です。崩壊熱は、無しにしてあります。`,
+      both: (power: string, share: string, fission: string, decay: string) => `熱出力は ${power}（定格の ${share}）です。内訳は、核分裂が ${fission}、崩壊熱が ${decay} です。`,
+      decayOnly: (decay: string, share: string) => `核分裂はほぼ止まっていますが、崩壊熱が ${decay}（定格の ${share}）出続けています。`,
+      fissionOnly: (power: string, share: string) => `熱出力は ${power}（定格の ${share}）で、すべて核分裂の熱です。崩壊熱は、無しにしてあります。`,
+      none: (power: string) => `核分裂はほぼ止まり、熱出力は ${power} です。崩壊熱は、無しにしてあります。`,
     },
     cooling: {
       drives: {
@@ -233,9 +239,9 @@ export const ja = {
     } satisfies Record<Part, (from: string, to: string, isUp: boolean) => string>,
     calm: {
       main: (power: string, reactivity: string) => `落ち着いています。熱出力は ${power}、反応度は ${reactivity} pcm です。`,
-      balance: (power: string, turbine: string) => `出る熱の ${power} MW と、タービンが使う熱の ${turbine} MW が、釣り合っています。`,
-      balanceWithDump: (power: string, turbine: string, dump: string) => `出る熱の ${power} MW と、出ていく熱（タービン ${turbine} MW、2 次系の弁 ${dump} MW）が、釣り合っています。`,
-      split: (electric: string, waste: string) => `そのうち ${electric} MW が電気に、${waste} MW が捨てる熱になります。`,
+      balance: (power: string, turbine: string) => `出る熱の ${power} と、タービンが使う熱の ${turbine} が、釣り合っています。`,
+      balanceWithDump: (power: string, turbine: string, dump: string) => `出る熱の ${power} と、出ていく熱（タービン ${turbine}、2 次系の弁 ${dump}）が、釣り合っています。`,
+      split: (electric: string, waste: string) => `そのうち ${electric} が電気に、${waste} が捨てる熱になります。`,
     },
     since: {
       lessons: {
@@ -573,6 +579,66 @@ export const ja = {
       zeroRod: '始めの温度で臨界になる棒の位置',
       trips: (startup: string, usual: string) => `${startup} は、起動のときの条件です（定格で動かすときは ${usual}）。`,
     },
+    /** 解説（設計書 8.9）。倍率は「14.9 倍」のように、単位まで受け取る */
+    story: {
+      stopped: (under: string) => `制御棒が全部入っていて、反応度は、臨界より ${under} pcm 低い値です。中性子は、源が出す分と釣り合う量で落ち着いています。この量を、1 倍とします。`,
+      reached: ({ time, rod, times: multiple, cause, isBack }: ReachedWords) =>
+        `${time}に、${cause === null ? '' : cause === 'rods' ? '制御棒を抜いて、' : '水が冷えて、'}臨界に届きました（棒 ${rod}、始めの ${multiple}）。${isBack ? 'その後、反応度が負に戻り、いまは臨界の手前です。' : 'ここから先は、釣り合う量がありません。'}`,
+      multiples: {
+        now: (to: string) => `中性子は、始めの ${to}です。`,
+        same: (to: string) => `中性子は、始めの ${to}のままです。`,
+        moved: (from: string, to: string, isUp: boolean) => `中性子は、始めの ${from}から ${to}に${isUp ? '増え' : '減り'}ました。`,
+        turned: ({ isPeak, time, from, turn, to }: TurnWords) => `中性子は、始めの ${from}から、いったん ${turn}まで${isPeak ? '増えて' : '減って'}（${time}）、${to}になりました。`,
+      },
+      shift: {
+        same: (total: string, isCold: boolean) => `${isCold ? '熱がまだほとんど出ていないので、' : ''}反応度は ${total} pcm のまま、変わりません。`,
+        /** 合計が動いていないか、温度の分のわずかな動き（書いた桁より下）で逆に動いていれば、「ので」と書かない */
+        rods: (total: ChangeWords, isOut: boolean) => (total.from === null || total.isUp !== isOut ? `制御棒を${isOut ? '抜き' : '入れ'}ましたが、${moved('反応度', total)}` : `制御棒を${isOut ? '抜いた' : '入れた'}ので、${moved('反応度', total)}`),
+        /** 温度の分の合計。書いた桁で 0 なら null */
+        warmth: (value: string | null) => (value === null ? '温度の分は、まだほとんどありません。' : `温度の分は ${value} pcm のままです。`),
+        returned: (isOut: boolean, rod: string, farthest: string, total: string) => `制御棒を ${rod} まで${isOut ? '抜いて' : '入れて'}、戻しました。反応度は、途中で ${farthest} pcm まで${isOut ? '上' : '下'}がり、いまは ${total} pcm です。`,
+        warmed: ({ warmed, isUp, gaps, total, doppler, moderator }: WarmedWords) =>
+          `${warmed.length === 0 ? `燃料と水が、わずかに（0.1 ℃ より小さく）${isUp ? '温まり' : '冷え'}` : warmed.map(({ what, isUp: isWarmer }) => `${WARMED[what]}${isWarmer ? '温まり' : '冷え'}`).join('、')}ました。${gaps === null ? '' : gapsOf(gaps)}${moved('反応度', total)}温度の分は、ドップラー ${doppler}、減速材 ${moderator} pcm です。`,
+        loaded: '熱がほとんど出ていないので、かけた負荷の分だけ、冷えていきます。',
+        both: (rods: ChangeWords, warmth: ChangeWords, total: ChangeWords) =>
+          `反応度の、制御棒の分は ${rods.from ?? rods.to} から ${rods.to}、温度の分は ${warmth.from ?? warmth.to} から ${warmth.to} pcm に動きました。${total.from === null ? '打ち消し合って、' : '合わせて、'}${moved('反応度', total)}`,
+        wandered: (low: string, high: string, total: string) => `反応度は、途中で ${low} と ${high} pcm の間を動いて、いまは ${total} pcm です。`,
+      },
+      heading: {
+        edge: (way: 'moving' | 'up' | 'down' | null) => `臨界のすぐ手前です。${way === null ? '' : { moving: '棒は、まだ動いています。', up: '源の分だけ、増え続けます。', down: 'いまは、減っています。' }[way]}`,
+        moving: (goal: string) => `棒が動いているので、源と釣り合う量も動いています（いまは ${goal}）。`,
+        settled: (goal: string) => `ほぼ落ち着いています。源と釣り合う ${goal}との差は、1% より小さい値です。`,
+        heat: (goal: string, isWarming: boolean, isFlat: boolean) =>
+          `源と釣り合う、いまの量（${goal}）の近くです。${isFlat ? `水は${isWarming ? '温まって' : '冷えて'}いますが、温度の係数がどちらも 0 なので、その量は変わりません。` : `ただし、水が${isWarming ? '温まって' : '冷えて'}いて、その量も動いています。`}`,
+        passing: (goal: string, way: 'up' | 'down' | null) => `${way === null ? '' : `いまは${way === 'up' ? '増えて' : '減って'}いて、`}源と釣り合う ${goal}の近くを通っています。まだ、落ち着いていません。`,
+        away: (goal: string, way: 'up' | 'down' | null, isToward: boolean) =>
+          way === null ? `源と釣り合うのは、${goal}です。` : `いまは${way === 'up' ? '増えて' : '減って'}${isToward ? `いて、源と釣り合う ${goal}へ向かっています。` : `いますが、源と釣り合うのは ${goal}です。`}`,
+      },
+      pace: {
+        time: (time: string) => `いまの増え方で、10 倍まで ${time}です。`,
+        none: { settled: 'ほぼ落ち着いています。', falling: 'いまは、増えていません。', slow: 'いまの増え方は、ごくわずかです。' } satisfies Record<NoTenfold, string>,
+      },
+      /** 熱が出始めるまでの、増え方 */
+      average: (time: string, multiple: string, tenfold: string) => `熱が出始めるまでの ${time}で、${multiple}になりました。平均すると、${tenfold}ごとに 10 倍です。`,
+      guess: {
+        points: ([one, two]: readonly [PointWords, PointWords]) => `源と釣り合う量は、棒 ${one.rod} で ${one.times}、${two.rod} で ${two.times}です。`,
+        rod: (rod: string, isWarmed: boolean) => `この 2 点から、${isWarmed ? 'いまの水の温度で' : ''}臨界になる棒の位置は、${rod} という見込みになります。`,
+        beyond: 'この 2 点からは、棒を全部抜いても届かない、という見込みになります。',
+        caution: '棒の効き目は、位置によって違います。臨界から遠いほど、見込みは外れやすくなります。',
+        none: {
+          warmth: '水の温度が始めと違うので、臨界になる棒の位置の見込みは立ちません。この温度のまま、倍率が 1.1 倍以上変わる所まで棒を動かして落ち着かせると、立ちます。',
+          little: 'まだほとんど増えていないので、臨界になる棒の位置の見込みは立ちません。',
+        },
+      },
+      /** 落ち着いた後の釣り合い。タービンが熱を使っていないとき */
+      balanceByDump: (power: string, dump: string) => `出る熱の ${power} と、2 次系の弁が逃がす熱の ${dump} が、釣り合っています。`,
+      warmth: {
+        small: '始めとの温度の差は、まだ 0.1 ℃ より小さいままです。',
+        gaps: gapsOf,
+        parts: ([rods, doppler, moderator]: readonly [string, string, string], total: string) => `反応度は、制御棒 ${rods}、ドップラー ${doppler}、減速材 ${moderator} で、合わせて ${total} pcm です。`,
+        flat: (total: string) => `温度の係数がどちらも 0 なので、温度が変わっても、反応度は動きません（${total} pcm）。`,
+      },
+    },
   },
   /** 沸騰水型だけの文。ここに無いものは、上と同じ */
   bwr: {
@@ -676,9 +742,9 @@ export const ja = {
       going: (list: readonly BwrDestinationWords[]) => `いまの熱の行き先は、${list.map(({ place, heat }) => `${BWR_GOING[place]} ${heat}`).join('、')} です。`,
       coming: (list: readonly BwrDestinationWords[]) => `${list.map(({ place, heat }) => `${BWR_PLACES[place]}にたまっていた熱が ${heat}`).join('、')} 出ています。`,
       places: { fuel: BWR_PLACES.fuel, steam: BWR_PLACES.steam, water: BWR_PLACES.water },
-      balanceWithRelief: (power: string, turbine: string, relief: string) => `出る熱の ${power} MW と、出ていく熱（タービン ${turbine} MW、逃がし弁 ${relief} MW）が、釣り合っています。`,
+      balanceWithRelief: (power: string, turbine: string, relief: string) => `出る熱の ${power} と、出ていく熱（タービン ${turbine}、逃がし弁 ${relief}）が、釣り合っています。`,
       /** 逃がし弁からも出ているときの、タービンの分の内訳（3D-04） */
-      split: (electric: string, waste: string) => `タービンに入った熱のうち、${electric} MW が電気に、${waste} MW が捨てる熱になります。`,
+      split: (electric: string, waste: string) => `タービンに入った熱のうち、${electric} が電気に、${waste} が捨てる熱になります。`,
       lessons: {
         /** `isRaising` は、泡が反応度を増やしたか。燃料は、その逆 */
         flow: (isRaising: boolean) => `制御棒は始めと同じ位置のまま、再循環の流量で、熱出力が変わりました。泡が${raised(isRaising)}た反応度を、燃料が${isRaising ? '温まって' : '冷えて'}打ち消しています。`,

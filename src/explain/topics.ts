@@ -1,4 +1,4 @@
-import type { EventOf, PlantOf, RangeEndOf, ReactorType, ReadingsOf, ScramReason, XenonRates } from '../engine';
+import type { EventOf, NoTenfold, PlantOf, RangeEndOf, ReactorType, ReadingsOf, ScramReason, XenonRates } from '../engine';
 import type { Happened } from './happenings';
 import type { Extreme, Leg, Part, PartOf } from './leg';
 import type { VoidCause } from './voids';
@@ -55,6 +55,92 @@ export type PowerTopic<T extends ReactorType> =
   | { readonly kind: 'power'; readonly leg: Leg<PartOf<T>>; readonly extreme: null; readonly half: null }
   | { readonly kind: 'power'; readonly leg: Leg<PartOf<T>>; readonly extreme: Extreme; readonly half: 'before' | 'after' };
 
+/** 中性子の倍率の動き（8.9）。始めの核分裂の出力を 1 とする */
+export interface Multiples {
+  /** 区間の前。分からなければ null */
+  readonly from: number | null;
+  readonly to: number;
+  /** 書いた数字の向き */
+  readonly move: -1 | 0 | 1;
+  /** 書いた数字で、前と後の外に出た、途中の山か谷 */
+  readonly turn: { readonly kind: 'peak' | 'trough'; readonly tick: number; readonly times: number } | null;
+}
+/** 臨界に届いたこと。`rod` と `times` は、そのときの棒の位置と倍率 */
+export interface Reached {
+  readonly tick: number;
+  readonly rod: number;
+  readonly times: number;
+  /** それまでに、反応度を増やしたもの。`water` は、燃料と水が冷えた分。書いた桁で増えていなければ null */
+  readonly cause: 'rods' | 'water' | null;
+  /** その後、反応度が負に戻ったか */
+  readonly isBack: boolean;
+}
+/** 反応度の、前と後 */
+export type Change = readonly [from: number, to: number];
+/** 始めとの、温度の差（K）と、それが動かした反応度 */
+export interface Warmth {
+  readonly fuel: number;
+  readonly water: number;
+  readonly doppler: number;
+  readonly moderator: number;
+}
+/** 区間の間の、反応度の動き（8.9）。動いたかは、書いた桁で決める */
+export type Shift =
+  /** どこでも同じ。`isCold` は、燃料と水の温度が、書いた桁で始めと同じで、温度の分も 0 */
+  | { readonly kind: 'same'; readonly total: number; readonly isCold: boolean }
+  /** 棒の分だけが動いた。`isOut` は、抜いたか。`warmth` は、温度の分の合計 */
+  | { readonly kind: 'rods'; readonly isOut: boolean; readonly total: Change; readonly warmth: number }
+  /** 棒を `rod` まで動かして、戻した。`farthest` は、その間でいちばん離れた反応度 */
+  | { readonly kind: 'returned'; readonly isOut: boolean; readonly rod: number; readonly farthest: number; readonly total: number }
+  /**
+   * 温度の分だけが動いた。`warmth` は、いまの値。`ways` は、燃料と水の温度の、書いた数字の向き。
+   * どちらも書いた桁で動いていなければ、`way` の向きに、わずかに動いた。`isLoaded` は、熱がほとんど出ていないのに、負荷が熱を持ち出している
+   */
+  | { readonly kind: 'warmed'; readonly total: Change; readonly warmth: Warmth; readonly ways: readonly [fuel: -1 | 0 | 1, water: -1 | 0 | 1]; readonly way: -1 | 1; readonly isLoaded: boolean }
+  | { readonly kind: 'both'; readonly rods: Change; readonly warmth: Change; readonly total: Change; readonly isLoaded: boolean }
+  /** 前と後は同じだが、途中で動いた */
+  | { readonly kind: 'wandered'; readonly low: number; readonly high: number; readonly total: number };
+/** 臨界の手前で、中性子が向かう先（8.9）。`goal` は、源と釣り合う量の倍率。`way` は、いまの増える向きで、分からなければ null */
+export type Heading =
+  /** 釣り合う量を求められないほど、臨界に近い */
+  | { readonly kind: 'edge'; readonly isMoving: boolean; readonly way: 'up' | 'down' | null }
+  /** 棒が動いている */
+  | { readonly kind: 'moving'; readonly goal: number }
+  | { readonly kind: 'settled'; readonly goal: number }
+  /** 釣り合う量に近いが、熱の出入りに差がある。`isFlat` は、温度の係数がどちらも 0 */
+  | { readonly kind: 'heat'; readonly goal: number; readonly isWarming: boolean; readonly isFlat: boolean }
+  /** 釣り合う量を通り過ぎる途中 */
+  | { readonly kind: 'passing'; readonly goal: number; readonly way: 'up' | 'down' | null }
+  /** `isToward` は、いまの向きの先に、釣り合う量があるか */
+  | { readonly kind: 'away'; readonly goal: number; readonly way: 'up' | 'down' | null; readonly isToward: boolean };
+/** 臨界の見込みに使う点。`goal` は、源と釣り合う量の倍率、`warmth` は、温度の分の反応度 */
+export interface Point {
+  readonly rod: number;
+  readonly goal: number;
+  readonly warmth: number;
+}
+/** 起動の原子炉だけの話題（8.9） */
+export type StartupTopic =
+  /** 止まっている始まり */
+  | { readonly kind: 'stopped'; readonly reactivity: number }
+  /** 臨界の手前の、中性子の動きと、向かう先。`shift` は、反応度が書いた桁で動いたときだけ */
+  | { readonly kind: 'neutrons'; readonly reached: Reached | null; readonly multiples: Multiples; readonly shift: Shift | null; readonly heading: Heading }
+  /** 臨界の棒の位置の見込み。`points` は、結んだ 2 点。`rod` が負なら、全部抜いても届かない。`isWarmed` は、水の温度が、書いた桁で始めと違うか */
+  | { readonly kind: 'guess'; readonly points: readonly [Point, Point]; readonly rod: number; readonly isWarmed: boolean }
+  /** 見込みが立たない。わけは、水の温度が違うか、まだほとんど増えていないか */
+  | { readonly kind: 'no-guess'; readonly why: 'warmth' | 'little' }
+  /** 臨界を越えた後の増え方。`average` は、熱が出始めるまでの、10 倍以上になった間。`shift` は、熱が出始めたら null（`warmth` の話題に書く） */
+  | {
+      readonly kind: 'growth';
+      readonly reached: Reached | null;
+      readonly multiples: Multiples;
+      readonly pace: number | NoTenfold | null;
+      readonly average: { readonly seconds: number; readonly times: number } | null;
+      readonly shift: Shift | null;
+    }
+  /** 熱が出た後の、温まった分と反応度の内訳。`isFlat` は、温度の係数がどちらも 0 */
+  | { readonly kind: 'warmth'; readonly warmth: Warmth; readonly rods: number; readonly total: number; readonly isFlat: boolean };
+
 /** どちらの炉型でも書く話題 */
 type SharedTopic<T extends ReactorType> =
   /** 手の操作と予定の操作。`isIdle` は、スクラムの後なので、負荷が効かない（加圧水型だけ） */
@@ -71,6 +157,7 @@ type SharedTopic<T extends ReactorType> =
 /** 加圧水型の話題 */
 export type Topic =
   | SharedTopic<'pwr'>
+  | StartupTopic
   /** 計算の範囲の端。`readings` は、届いた所の値 */
   | { readonly kind: 'end'; readonly reason: RangeEndOf<'pwr'>; readonly readings: Readings }
   /** `value` は、条件に使う値（核分裂の出力か流量の比、圧力）。`dropped` は、いままでに入った反応度の割合 */

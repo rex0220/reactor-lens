@@ -1,6 +1,7 @@
 import type { BwrPlace, Compared, Pending, Place, XenonPart } from '../explain';
 import type { ReasonWords } from './bwr-story';
 import type { Text } from './index';
+import type { ChangeWords, GapWords } from './startup-story';
 
 // 英語の文。形は ja.ts と同じ。
 
@@ -37,6 +38,11 @@ const inner = (part: string): string => (part === 'Doppler' ? part : `${part ===
 const PENDINGS: Record<Pending, string> = { rods: 'the rod position and the reactivity', load: 'the turbine load', flow: 'the primary flow', boron: 'the boron concentration and its reactivity' };
 const FLOWS = { fromIodine: 'from iodine', fromFission: 'directly from fission', absorbed: 'by absorbing neutrons', decayed: 'by decay' } satisfies Record<XenonPart, string>;
 const raised = (isRaising: boolean): string => (isRaising ? 'raised' : 'lowered');
+/** 反応度の、前と後（起動の解説） */
+const moved = (what: string, { from, to, isUp }: ChangeWords): string => (from === null ? `${what} stays at ${to} pcm.` : `${what} ${isUp ? 'rose' : 'fell'} from ${from} to ${to} pcm.`);
+const gapsOf = ({ fuel, water }: GapWords): string => `Compared with the start, the fuel is at ${fuel} and the water at ${water}.`;
+const WARMED = { fuel: 'the fuel', water: 'the water', both: 'the fuel and the water' } as const;
+const capital = (sentence: string): string => `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`;
 const HEATED = { doppler: 'fuel', moderator: 'primary water', both: 'primary water and fuel' } as const;
 
 export const en: Text = {
@@ -176,10 +182,10 @@ export const en: Text = {
     pendings: PENDINGS,
     autoScram: { on: 'The reactor scrams by itself when a condition is met.', off: 'The reactor does not scram by itself, even when a condition is met.' },
     heat: {
-      both: (power, share, fission, decay) => `Thermal power is ${power} MW (${share} of rated). Fission gives ${fission} MW and decay heat ${decay} MW.`,
-      decayOnly: (decay, share) => `Fission has almost stopped, but decay heat still gives ${decay} MW (${share} of rated power).`,
-      fissionOnly: (power, share) => `Thermal power is ${power} MW (${share} of rated), all from fission. Decay heat is turned off.`,
-      none: (power) => `Fission has almost stopped, and thermal power is ${power} MW. Decay heat is turned off.`,
+      both: (power, share, fission, decay) => `Thermal power is ${power} (${share} of rated). Fission gives ${fission} and decay heat ${decay}.`,
+      decayOnly: (decay, share) => `Fission has almost stopped, but decay heat still gives ${decay} (${share} of rated power).`,
+      fissionOnly: (power, share) => `Thermal power is ${power} (${share} of rated), all from fission. Decay heat is turned off.`,
+      none: (power) => `Fission has almost stopped, and thermal power is ${power}. Decay heat is turned off.`,
     },
     cooling: {
       drives: {
@@ -216,9 +222,9 @@ export const en: Text = {
     },
     calm: {
       main: (power, reactivity) => `The reactor is steady. Thermal power is ${power} and reactivity is ${reactivity} pcm.`,
-      balance: (power, turbine) => `The heat made, ${power} MW, balances the heat the turbine uses, ${turbine} MW.`,
-      balanceWithDump: (power, turbine, dump) => `The heat made, ${power} MW, balances the heat going out (turbine ${turbine} MW, dump valve ${dump} MW).`,
-      split: (electric, waste) => `Of that, ${electric} MW becomes electricity and ${waste} MW is waste heat.`,
+      balance: (power, turbine) => `The heat made, ${power}, balances the heat the turbine uses, ${turbine}.`,
+      balanceWithDump: (power, turbine, dump) => `The heat made, ${power}, balances the heat going out (turbine ${turbine}, dump valve ${dump}).`,
+      split: (electric, waste) => `Of that, ${electric} becomes electricity and ${waste} is waste heat.`,
     },
     since: {
       lessons: {
@@ -534,6 +540,61 @@ export const en: Text = {
       zeroRod: 'Critical rod position at the starting temp.',
       trips: (startup, usual) => `${startup} is the limit during startup (${usual} at rated operation).`,
     },
+    story: {
+      stopped: (under) => `All the control rods are in, and reactivity is ${under} pcm below critical. The neutrons have settled where they balance the source. This level is taken as 1.`,
+      reached: ({ time, rod, times: multiple, cause, isBack }) =>
+        `At ${time}, ${cause === null ? '' : cause === 'rods' ? 'the rods were pulled out and ' : 'the water cooled and '}the reactor became critical (rods at ${rod}, ${multiple} the start). ${isBack ? 'Reactivity then turned negative again, and the reactor is now below critical.' : 'From here on, there is no level where the neutrons balance the source.'}`,
+      multiples: {
+        now: (to) => `The neutrons are at ${to} the start.`,
+        same: (to) => `The neutrons stay at ${to} the start.`,
+        moved: (from, to, isUp) => `The neutrons ${isUp ? 'rose' : 'fell'} from ${from} the start to ${to}.`,
+        turned: ({ isPeak, time, from, turn, to }) => `The neutrons went from ${from} the start ${isPeak ? 'up' : 'down'} to ${turn} (${time}), and then to ${to}.`,
+      },
+      shift: {
+        same: (total, isCold) => `${isCold ? 'Hardly any heat has come out yet, so reactivity' : 'Reactivity'} stays at ${total} pcm.`,
+        rods: (total, isOut) => (total.from === null || total.isUp !== isOut ? `The rods moved ${isOut ? 'out' : 'in'}, but ${moved('reactivity', total)}` : `The rods moved ${isOut ? 'out' : 'in'}, so ${moved('reactivity', total)}`),
+        warmth: (value) => (value === null ? 'Temperature has hardly changed it yet.' : `The part from temperature stays at ${value} pcm.`),
+        returned: (isOut, rod, farthest, total) => `The rods went ${isOut ? 'out' : 'in'} to ${rod} and came back. Reactivity went ${isOut ? 'up' : 'down'} to ${farthest} pcm on the way, and is ${total} pcm now.`,
+        warmed: ({ warmed, isUp, gaps, total, doppler, moderator }) =>
+          `${warmed.length === 0 ? `The fuel and the water ${isUp ? 'warmed' : 'cooled'} very slightly (under 0.1 ℃).` : `${capital(warmed.map(({ what, isUp: isWarmer }) => `${WARMED[what]} ${isWarmer ? 'warmed' : 'cooled'}`).join(', and '))}.`} ${gaps === null ? '' : `${gapsOf(gaps)} `}${capital(moved('reactivity', total))} The parts from temperature: Doppler ${doppler}, moderator ${moderator} pcm.`,
+        loaded: 'Hardly any heat is coming out, so the reactor cools by as much heat as the load takes.',
+        both: (rods, warmth, total) =>
+          `In reactivity, the part from the rods went from ${rods.from ?? rods.to} to ${rods.to}, and the part from temperature from ${warmth.from ?? warmth.to} to ${warmth.to} pcm. ${total.from === null ? 'They cancel out, and' : 'Together,'} ${moved('reactivity', total)}`,
+        wandered: (low, high, total) => `Reactivity moved between ${low} and ${high} pcm on the way, and is ${total} pcm now.`,
+      },
+      heading: {
+        edge: (way) => `The reactor is just below critical.${way === null ? '' : { moving: ' The rods are still moving.', up: ' The neutrons keep rising by what the source adds.', down: ' The neutrons are falling now.' }[way]}`,
+        moving: (goal) => `The rods are moving, so the level that balances the source is moving too (${goal} now).`,
+        settled: (goal) => `They have almost settled: less than 1% from ${goal}, where they balance the source.`,
+        heat: (goal, isWarming, isFlat) =>
+          `They are close to the present balance with the source (${goal}). ${isFlat ? `The water is ${isWarming ? 'warming' : 'cooling'}, but both temperature coefficients are 0, so that level stays.` : `But the water is ${isWarming ? 'warming' : 'cooling'}, so that level is moving too.`}`,
+        passing: (goal, way) => `They are ${way === null ? '' : way === 'up' ? 'rising and ' : 'falling and '}passing near ${goal}, where they would balance the source. They have not settled yet.`,
+        away: (goal, way, isToward) =>
+          way === null ? `The balance with the source is at ${goal}.` : `They are ${way === 'up' ? 'rising' : 'falling'} now, ${isToward ? `toward the balance with the source at ${goal}` : `but the balance with the source is at ${goal}`}.`,
+      },
+      pace: {
+        time: (time) => `At this pace, they grow 10 times in ${time}.`,
+        none: { settled: 'They have almost settled.', falling: 'They are not rising now.', slow: 'They are rising very slowly now.' },
+      },
+      average: (time, multiple, tenfold) => `In the ${time} before heat began to come out, they grew to ${multiple} what they were. On average, that is 10 times every ${tenfold}.`,
+      guess: {
+        points: ([one, two]) => `The balance with the source is at ${one.times} with the rods at ${one.rod}, and at ${two.times} at ${two.rod}.`,
+        rod: (rod, isWarmed) => `From these two points, the reactor would become critical with the rods at about ${rod}${isWarmed ? ', at the present water temperature' : ''}.`,
+        beyond: 'From these two points, it would not become critical even with all the rods out.',
+        caution: 'How strongly the rods act depends on where they are, so the farther from critical, the less reliable this estimate is.',
+        none: {
+          warmth: 'The water temperature differs from the start, so the critical rod position cannot be estimated. It can be, once the neutrons settle at another rod position where the multiple differs by 1.1 times or more, at this same temperature.',
+          little: 'The neutrons have hardly risen yet, so the critical rod position cannot be estimated.',
+        },
+      },
+      balanceByDump: (power, dump) => `The heat made, ${power}, balances the heat the dump valve lets out, ${dump}.`,
+      warmth: {
+        small: 'The temperatures are still less than 0.1 ℃ from the start.',
+        gaps: gapsOf,
+        parts: ([rods, doppler, moderator], total) => `Reactivity: rods ${rods}, Doppler ${doppler}, moderator ${moderator}, which add up to ${total} pcm.`,
+        flat: (total) => `Both temperature coefficients are 0, so the temperature does not change reactivity (${total} pcm).`,
+      },
+    },
   },
   bwr: {
     controls: {
@@ -627,8 +688,8 @@ export const en: Text = {
       going: (list) => `Heat now goes to ${series(list.map(({ place, heat }) => `${BWR_GOING[place]} (${heat})`))}.`,
       coming: (list) => `Stored heat is coming out of ${series(list.map(({ place, heat }) => `${BWR_PLACES[place]} (${heat})`))}.`,
       places: { fuel: BWR_PLACES.fuel, steam: BWR_PLACES.steam, water: BWR_PLACES.water },
-      balanceWithRelief: (power, turbine, relief) => `The heat made, ${power} MW, balances the heat going out (turbine ${turbine} MW, relief valve ${relief} MW).`,
-      split: (electric, waste) => `Of the heat going to the turbine, ${electric} MW becomes electricity and ${waste} MW is waste heat.`,
+      balanceWithRelief: (power, turbine, relief) => `The heat made, ${power}, balances the heat going out (turbine ${turbine}, relief valve ${relief}).`,
+      split: (electric, waste) => `Of the heat going to the turbine, ${electric} becomes electricity and ${waste} is waste heat.`,
       lessons: {
         flow: (isRaising) => `The rods are where they were at the start, yet the recirculation flow has changed thermal power. The voids ${raised(isRaising)} reactivity, and ${isRaising ? 'warmer' : 'cooler'} fuel cancels that out.`,
         rods: 'Only the rod position differs from the start. Unlike in a pressurized water reactor, the turbine valve follows the pressure, so thermal power does not come all the way back to where it started.',

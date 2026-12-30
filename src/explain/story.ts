@@ -2,7 +2,7 @@ import type { EventOf, HistoryRecord, Plant, PlantOf, ReactorType, Readings } fr
 import type { Digest } from './digest';
 import type { Happened } from './happenings';
 import type { Course } from './leg';
-import type { HeatTopic, Headline, PowerTopic, ReliefTopic, Story } from './topics';
+import type { HeatTopic, Headline, Point, PowerTopic, ReliefTopic, Story } from './topics';
 
 // どちらの炉型の解説にも使うもの（docs/architecture.md 5.9・7.9）。
 
@@ -15,6 +15,8 @@ export interface Told<T extends ReactorType = ReactorType> {
   readonly records: readonly [HistoryRecord<T>, ...HistoryRecord<T>[]];
   /** `records` の要約をつなげたもの。区間が無いか、分からなければ null */
   readonly digest: Digest<T> | null;
+  /** 臨界の棒の位置の見込みに使う、前に落ち着いた点（8.9）。起動の原子炉だけで、`findPast` で探す。無ければ、始めの点を使う */
+  readonly past?: Point | null;
 }
 
 /** 本文の段落の数の上限 */
@@ -25,7 +27,7 @@ export const EVENTS = 3;
 export const NOTABLE = 0.001;
 
 /** 見出しに書く順 */
-const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out'] as const satisfies readonly EventOf<ReactorType>['kind'][];
+const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out', 'critical'] as const satisfies readonly EventOf<ReactorType>['kind'][];
 
 /** 記録の間に、時間が過ぎたか。操作だけなら過ぎていない */
 export const hasPassed = <T extends ReactorType>({ before, records }: Told<T>): boolean => before !== null && before.state.tick < (records.at(-1) as HistoryRecord<T>).state.tick;
@@ -60,10 +62,13 @@ export function powerTopics<T extends ReactorType>({ extreme, legs }: Course<T>)
   if (extreme === null) return [{ kind: 'power', leg: legs[0], extreme, half: null }];
   return [{ kind: 'power', leg: legs[0], extreme, half: 'before' }, { kind: 'power', leg: legs[1], extreme, half: 'after' }];
 }
-/** 止まった後の熱。`fission` が `NOTABLE` に届かなければ、書かない */
-export function heatTopic({ rated, kinetics }: Plant, { power, decayPower }: Pick<Readings, 'power' | 'decayPower'>): HeatTopic {
+/**
+ * 止まった後の熱。核分裂の熱が、定格の `NOTABLE` に届かなければ、書かない。
+ * 起動の原子炉では、いまの熱出力に対する割合で決める。小さい出力で止めると、核分裂の熱のほうが、崩壊熱より大きいことがある（8.9）
+ */
+export function heatTopic({ rated, kinetics, startup }: Plant, { power, decayPower }: Pick<Readings, 'power' | 'decayPower'>): HeatTopic {
   const fission = power - decayPower;
-  return { kind: 'heat', power, share: power / rated.power, fission: fission >= NOTABLE * rated.power ? fission : null, decay: kinetics.decayGroups.length === 0 ? null : decayPower };
+  return { kind: 'heat', power, share: power / rated.power, fission: fission >= NOTABLE * (startup === null ? rated.power : power) ? fission : null, decay: kinetics.decayGroups.length === 0 ? null : decayPower };
 }
 
 /** 話題と、話題に書いていないできごとから、解説を作る */

@@ -3,6 +3,7 @@ export { createDigester, type Digest, type Digester, joinDigests } from './diges
 export { explain } from './explain';
 export { type Happened, happenedIn, type Happening, happeningsOf } from './happenings';
 export type { BwrPart, Extreme, Leg, Mover, Part, PartOf, Reason } from './leg';
+export { findPast, pointOf } from './startup';
 export type { Told } from './story';
-export type { BwrPending, BwrPlace, BwrScramReason, BwrTopic, Compared, Destination, Difference, Drive, HeatTopic, Headline, Pending, Place, PowerTopic, Story, Topic, VoidReason, XenonPart } from './topics';
+export type { BwrPending, BwrPlace, BwrScramReason, BwrTopic, Change, Compared, Destination, Difference, Drive, Heading, HeatTopic, Headline, Multiples, Pending, Place, Point, PowerTopic, Reached, Shift, StartupTopic, Story, Topic, VoidReason, Warmth, XenonPart } from './topics';
 export type { VoidCause } from './voids';

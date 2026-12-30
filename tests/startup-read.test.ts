@@ -44,7 +44,7 @@ function moveAfterSettled(from: State, seconds: number, of: Plant = plant): { re
 
 describe('源と釣り合う量（PHY-26）', () => {
   it('始めは、釣り合う量そのもの。1 倍で、落ち着いている', () => {
-    expect(read(still)).toEqual({ stage: 'below', times: 1, goal: expect.closeTo(1, 12) as number, isSettled: true, tenfold: 'settled' });
+    expect(read(still)).toEqual({ stage: 'below', times: 1, goal: expect.closeTo(1, 12) as number, isSettled: true, unsettled: null, tenfold: 'settled' });
     expect(Object.isFrozen(read(still))).toBe(true);
   });
 

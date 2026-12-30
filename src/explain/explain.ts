@@ -1,17 +1,18 @@
 import type { ReactorType } from '../engine';
-import { type HistoryRecord, inspect, type Plant, type Readings, type State } from '../engine/pwr-only';
+import { type HistoryRecord, inspect, type Plant, type Readings, readStartup, type State } from '../engine/pwr-only';
 import { explainBwr } from './bwr';
 import { type Digest as AnyDigest, isCalm, NOTABLE_STORE, storesOf, written } from './digest';
 import { happenedIn, type Happened as AnyHappened } from './happenings';
 import { courseOf } from './leg';
 import { backTopics, isStill, offsetTopics, rodsOutTopic, xenonTopics } from './slow';
 import { EVENTS, hasPassed, heatTopic, isChange, NOTABLE, plannedNext, powerTopics, reliefTopics, storyOf, type Told, TOPICS } from './story';
-import type { Destination, Difference, Drive, Pending, Story, Topic } from './topics';
+import { startupTopics, stoppedTopic } from './startup';
+import type { Destination, Difference, Drive, Pending, Point, Story, Topic } from './topics';
 
 type Digest = AnyDigest<'pwr'>;
 type Happened = AnyHappened<'pwr'>;
 
-// 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.9）。沸騰水型は、bwr.ts で選ぶ。
+// 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.9）。沸騰水型は bwr.ts、起動の原子炉だけの話題は startup.ts で選ぶ。
 
 /** 水が浮く力が、こすれの力のこの割合より小さければ、勢いで流れているとみなす（1B-05） */
 const CARRIED = 0.8;
@@ -85,7 +86,7 @@ function sinceTopics({ start, rated, slow }: Plant, { controls, slow: now }: Sta
   const shown = ({ key }: Difference, value: number): number => written(key === 'power' ? value * 100 : value - 273.15);
   const differences = all.filter((one) => shown(one, one.from) !== shown(one, one.to));
   if (differences.length === 0) return [];
-  const [isPowerMoved, isRodMoved, isLoadMoved] = [differences.some(({ key }) => key === 'power'), controls.rod !== start.rod, controls.load !== start.power];
+  const [isPowerMoved, isRodMoved, isLoadMoved] = [differences.some(({ key }) => key === 'power'), controls.rod !== start.rod, controls.load !== start.load];
   // ホウ素も動かしていれば、見どころを分けられない。ホウ素だけなら、制御棒と同じ見どころを書く（6.9）
   const isBoronMoved = slow !== null && now !== null && now.boron !== slow.start.boron;
   const isPumpSame = controls.pump && controls.pumpSpeed === 1;
@@ -100,15 +101,21 @@ function sinceTopics({ start, rated, slow }: Plant, { controls, slow: now }: Sta
   return [{ kind: 'since', differences, power: share, reactivity, lesson: lessonFor() }];
 }
 
-/** 運転中の、熱出力と反応度の動きと、熱のたまる所。落ち着いていれば、始めとの違い */
-function runningTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null): readonly Topic[] {
-  if (digest === null) return standingTopics(plant, readings);
+/** 運転中の、熱出力と反応度の動き。落ち着いていれば、そのことだけ */
+function runningTopic(plant: Plant, state: State, readings: Readings, digest: Digest | null): readonly Topic[] {
+  if (digest === null) return [standingTopic(plant, readings)];
   const course = courseOf<'pwr'>(plant, digest);
-  if (course.extreme === null && course.legs[0].reason === 'same' && isCalm(plant, digest) && isStill(plant, state, readings)) return [calmTopic(plant, readings), ...sinceTopics(plant, state, readings)];
-  return [...powerTopics(course), ...unsettledTopics(readings)];
+  return course.extreme === null && course.legs[0].reason === 'same' && isCalm(plant, digest) && isStill(plant, state, readings) ? [calmTopic(plant, readings)] : powerTopics(course);
 }
-/** 区間か、いまの状態の話題。スクラムの後か、キセノンとホウ素を計算しているかで、順が違う（6.9 の表） */
-function sectionTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null, happened: readonly Happened[]): readonly Topic[] {
+/** 運転中の話題。続けて、熱のたまる所か、落ち着いていれば、始めとの違い */
+function runningTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null): readonly Topic[] {
+  const topics = runningTopic(plant, state, readings, digest);
+  return [...topics, ...(topics[0]?.kind === 'calm' ? sinceTopics(plant, state, readings) : unsettledTopics(readings))];
+}
+/** 区間か、いまの状態の話題。スクラムの後か、キセノンとホウ素を計算しているかで、順が違う（6.9 の表）。起動の原子炉は、8.9 の表 */
+function sectionTopics(plant: Plant, state: State, readings: Readings, digest: Digest | null, happened: readonly Happened[], past: Point | null): readonly Topic[] {
+  const startup = state.scram === null ? readStartup(plant, state) : null;
+  if (startup !== null) return startupTopics({ plant, state, readings, digest, happened, past }, startup, () => runningTopic(plant, state, readings, digest), unsettledTopics(readings));
   const xenon = xenonTopics(plant, readings, digest);
   if (state.scram === null) {
     const offset = digest === null ? [] : offsetTopics(plant, digest);
@@ -121,7 +128,7 @@ function sectionTopics(plant: Plant, state: State, readings: Readings, digest: D
   if (crossing !== null) return [rodsOutTopic(readings, crossing), ...xenon, heat];
   return xenon[0]?.kind === 'xenon' ? [...xenon, rodsOutTopic(readings, null), heat] : [heat, cooling, ...xenon];
 }
-const standingTopics = ({ rated }: Plant, readings: Readings): readonly Topic[] => [{ kind: 'standing', power: readings.power / rated.power, reactivity: readings.reactivity.total }, ...unsettledTopics(readings)];
+const standingTopic = ({ rated }: Plant, readings: Readings): Topic => ({ kind: 'standing', power: readings.power / rated.power, reactivity: readings.reactivity.total });
 
 /** 話題に書いたので、「できごと」の行には並べないもの */
 function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
@@ -139,23 +146,24 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
       return topics.some((topic) => topic.kind === 'changed' && topic.changes.some((change) => change.what === what)) || (has('scram') && !isChange<'pwr'>({ what }));
     case 'rods-out':
       return topics.some((topic) => topic.kind === 'rods-out' && topic.crossing === what);
+    case 'critical':
+      return topics.some((topic) => 'reached' in topic && topic.reached?.tick === what.tick);
     case 'rod-arrived':
     case 'boron-arrived':
-    case 'critical':
       return false;
   }
 }
 
 /** 前の記録が無いときの話題。始まりは釣り合っている（DEF-04） */
-function firstTopics(plant: Plant, record: HistoryRecord, readings: Readings): readonly Topic[] {
+function firstTopics(plant: Plant, record: HistoryRecord, readings: Readings, past: Point | null): readonly Topic[] {
   const { cause, state } = record;
-  if (cause.kind !== 'initial') return sectionTopics(plant, state, readings, null, []);
+  if (cause.kind !== 'initial') return sectionTopics(plant, state, readings, null, [], past);
   const next = plannedNext(plant, record);
-  return [calmTopic(plant, readings), ...(next === null ? [] : [{ kind: 'planned', next } as const]), { kind: 'guide' }];
+  return [plant.startup === null ? calmTopic(plant, readings) : stoppedTopic(readings), ...(next === null ? [] : [{ kind: 'planned', next } as const]), { kind: 'guide' }];
 }
 
 function explainPwr(told: Told<'pwr'>): Story<'pwr'> {
-  const { plant, before, records, digest } = told;
+  const { plant, before, records, digest, past = null } = told;
   const last = records.at(-1) as HistoryRecord;
   const { state } = last;
   const readings = inspect(plant, state);
@@ -164,10 +172,11 @@ function explainPwr(told: Told<'pwr'>): Story<'pwr'> {
     ...(readings.end === null ? [] : [{ kind: 'end', reason: readings.end, readings } as const]),
     ...scramTopics(happened, readings),
     ...reliefTopics(happened, state.reliefOpen),
-    ...changeTopics(happened),
   ];
-  const usual = before === null ? firstTopics(plant, last, readings) : hasPassed(told) ? sectionTopics(plant, state, readings, digest, happened) : pendingTopics(happened, state);
-  const topics = [...urgent, ...usual].slice(0, TOPICS);
+  const usual = before === null ? firstTopics(plant, last, readings, past) : hasPassed(told) ? sectionTopics(plant, state, readings, digest, happened, past) : pendingTopics(happened, state);
+  // 「臨界に届いた」が入った段落は、操作より先に書く（8.9）
+  const lead = usual.filter((topic) => 'reached' in topic && topic.reached !== null);
+  const topics = [...urgent, ...lead, ...changeTopics(happened), ...usual.filter((topic) => !lead.includes(topic))].slice(0, TOPICS);
   return storyOf(told, topics, happened.filter((one) => !isTold(one, topics)));
 }
 

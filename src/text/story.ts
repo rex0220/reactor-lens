@@ -4,9 +4,10 @@ import { tellBwr } from './bwr-story';
 import { eventText } from './events';
 import * as f from './format';
 import type { Text } from './index';
+import { tellStartup } from './startup-story';
 import { amountsOf, digitsFor, happenedText, megawatts, tellShared, unless } from './story-parts';
 
-// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9）。言い回しは、言語ごとの辞書が持つ。沸騰水型の話題は bwr-story.ts。
+// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9）。言い回しは、言語ごとの辞書が持つ。沸騰水型の話題は bwr-story.ts、起動の原子炉だけの話題は startup-story.ts。
 
 type Story = AnyStory<'pwr'>;
 type Readings = ReadingsOf<'pwr'>;
@@ -96,13 +97,15 @@ function coolingText(drive: Drive, flow: number, destinations: readonly Destinat
   ].join(gap);
 }
 
-function calmText({ power, turbine, dump, electric, reactivity }: Readings, share: number, { story: { calm: t }, gap }: Text): string {
-  const written = megawatts(dump);
-  return [
-    t.main(f.percent(share, 1), f.pcm(reactivity.total)),
-    written === '0' ? t.balance(megawatts(power), megawatts(turbine)) : t.balanceWithDump(megawatts(power), megawatts(turbine), written),
-    t.split(megawatts(electric), megawatts(turbine - electric + dump)),
-  ].join(gap);
+/** 釣り合いには、使っていない行き先を書かない。タービンが使う熱が 0 になるのは、起動の原子炉だけ（8.9） */
+function calmText({ plant }: Story, { power, turbine, dump, electric, reactivity }: Readings, share: number, { story: { calm: t }, startup, gap }: Text): string {
+  const { heat, share: shareText } = f.writerFor(plant);
+  const isReleasing = heat(dump) !== heat(0);
+  const balance = (): readonly string[] => {
+    if (plant.startup !== null && heat(turbine) === heat(0)) return [startup.story.balanceByDump(heat(power), heat(dump))];
+    return [isReleasing ? t.balanceWithDump(heat(power), heat(turbine), heat(dump)) : t.balance(heat(power), heat(turbine)), t.split(heat(electric), heat(turbine - electric + dump))];
+  };
+  return [t.main(shareText(share), f.pcm(reactivity.total)), ...balance()].join(gap);
 }
 function sinceText({ plant }: Story, { differences, power, reactivity, lesson }: Extract<Topic, { kind: 'since' }>, { story: { since: t }, reactivity: { parts }, gap }: Text): string {
   const all = (['rods', 'doppler', 'moderator', 'xenon', 'boron'] as const).map((part) => [parts[part], f.pcm(reactivity[part])] as const);
@@ -180,7 +183,7 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
     case 'cooling':
       return coolingText(topic.drive, topic.flow, topic.destinations, topic.isFaint, text);
     case 'calm':
-      return calmText(topic.readings, topic.share, text);
+      return calmText(story, topic.readings, topic.share, text);
     case 'since':
       return sinceText(story, topic, text);
     case 'xenon':
@@ -195,6 +198,13 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
       return backText(topic, text);
     case 'unsettled':
       return t.unsettled[topic.rate > 0 ? 'filling' : 'emptying'](t.places[topic.place], f.fixed(Math.abs(topic.rate) / 1e6, 1));
+    case 'stopped':
+    case 'neutrons':
+    case 'guess':
+    case 'no-guess':
+    case 'growth':
+    case 'warmth':
+      return tellStartup(plant, topic, text);
     default:
       return tellShared<'pwr'>(story, topic, text);
   }

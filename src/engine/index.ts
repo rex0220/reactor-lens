@@ -15,7 +15,7 @@ export { rodShare } from './constants';
 export type { Change, ChangeOf, Controls, ControlsOf, Energy, EnergyOf, EventOf, Glance, GlanceOf, Plant, PlantDefinition, PlantEvent, PlantOf, RangeEnd, RangeEndOf, ReactorType, Readings, ReadingsOf, State, StateOf } from './kinds';
 export type { Failure } from './reactor';
 export type { SlowState, XenonRates } from './slow';
-export type { Scram, ScramReason, StartupStage } from './state';
+export { type Scram, type ScramReason, stageAt, type StartupStage } from './state';
 export { type NoTenfold, readStartup, type StartupReadings } from './startup';
 export { initialState, inspect, skippedIn } from './reactors';
 export { advance, type Advance, isMajor, SECTION_LENGTHS, type SectionLength, type SectionRun, startSection, stateAt, type Watcher } from './section';

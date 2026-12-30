@@ -2,6 +2,7 @@ import { stopText, tellStory, type Text } from '../../text';
 import { clock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
 import { Panel } from './Panel';
+import { Said } from './Said';
 
 type StoryPanelProps = Pick<PlayerHandle, 'player' | 'teller'> & { readonly text: Text };
 
@@ -17,9 +18,15 @@ export function StoryPanel({ player: { plant, stop, working }, teller: { story }
         <div role="status">{reason === null ? null : <p className="font-semibold text-changed">{reason}</p>}</div>
         {working === null ? null : <p className="text-here">{t.working(clock(working.tick / plant.ticksPerSecond, text.time))}</p>}
         {topics.map((topic, i) => (
-          <p key={i}>{topic}</p>
+          <p key={i}>
+            <Said text={text}>{topic}</Said>
+          </p>
         ))}
-        {events === null ? null : <p className="text-muted">{events}</p>}
+        {events === null ? null : (
+          <p className="text-muted">
+            <Said text={text}>{events}</Said>
+          </p>
+        )}
       </div>
     </Panel>
   );

@@ -3,6 +3,7 @@ import { type ControlChange, initialState, inspect, type PlantEvent, type RangeE
 import type { Destination, Drive, Leg, Mover, Pending, Reason, Topic, XenonPart } from '../src/explain';
 import { SAMPLES } from '../src/samples';
 import { tellStory, type Text, TEXTS } from '../src/text';
+import { placesOf, watched } from './dictionary';
 import { plantOf } from './helpers';
 import { readable } from './judge';
 import type { Happened, Headline, Story } from './pwr';
@@ -205,17 +206,9 @@ describe('解説の文（UI-05、設計書 5.9）', () => {
 });
 
 describe('解説の辞書（UI-05・GEN-04）', () => {
-  /** 使った文の場所を覚える、辞書の写し */
-  const watched = (value: unknown, seen: Set<string>, where = 'story'): unknown => {
-    if (typeof value === 'function') return (...values: unknown[]): unknown => (seen.add(where), (value as (...all: unknown[]) => unknown)(...values));
-    if (typeof value !== 'object' || value === null) return value;
-    return Object.defineProperties({}, Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, { enumerable: true, get: () => (typeof inner === 'string' && seen.add(`${where}.${key}`), watched(inner, seen, `${where}.${key}`)) }])));
-  };
-  const placesOf = (value: unknown, where = 'story'): string[] => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, inner]) => placesOf(inner, `${where}.${key}`)) : [where]);
-
   it.each(Object.entries(TEXTS))('%s: 上の例で、どの文も 1 度は使う。使わない文は無い', (_, text) => {
     const seen = new Set(['story.title', 'story.working']); // 欄の名前と、計算中の表示は、画面が使う
-    const spy: Text = { ...text, story: watched(text.story, seen) as Text['story'] };
+    const spy: Text = { ...text, story: watched(text.story, seen) };
     const stories = [...TOPICS.map(([topic]) => storyOf([topic])), ...HEADLINES.map(([headline]) => storyOf([], headline)), storyOf([], section, OTHERS.map((what) => happened(what)))];
     for (const story of stories) expect(tellStory(story, spy)).toEqual(tellStory(story, text));
     expect([...seen].sort()).toEqual(placesOf(text.story).sort());

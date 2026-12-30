@@ -1,6 +1,6 @@
 // 解説のテストで使う道具（UI-05・UI-15）
 import { type Change, type HistoryRecord, inspect, type Plant, type SectionLength, type State, stateAt } from '../src/engine/pwr-only';
-import { explain, joinDigests, type Topic } from '../src/explain';
+import { explain, findPast, joinDigests, type Point, pointOf, type Topic } from '../src/explain';
 import { createPlayer } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';
 import { SAMPLES } from '../src/samples';
@@ -84,20 +84,32 @@ export function checker(sum: Counts): (at: ReturnType<typeof stage>, from?: numb
   let past: { readonly record: HistoryRecord; readonly lead: Lead } | null = null;
   let wasCalm = false;
   let watch: ReturnType<typeof waterWatch> | null = null;
+  /** 状態ごとの、見込みに使う点の控え */
+  const points = new WeakMap<State, Point | null>();
+  const pointAt = (plant: Plant, state: State): Point | null => {
+    if (!points.has(state)) points.set(state, pointOf<'pwr'>(plant, state));
+    return points.get(state)!;
+  };
   return ({ player, tell }, from = player.record.position - 1, traced = undefined) => {
     const { plant, record } = player;
     const { state } = record;
     const before = player.recordAt(from);
     const records = Array.from({ length: record.position - from }, (_, i) => player.recordAt(from + 1 + i)) as [HistoryRecord, ...HistoryRecord[]];
+    function* history(): Iterable<State> {
+      for (let at = record.position - 1; at >= player.oldest; at -= 1) yield player.recordAt(at).state;
+    }
+    function* pasts(): Iterable<Point | null> {
+      for (const each of history()) yield pointAt(plant, each);
+    }
     const joined = (): Story => {
       const digests = records.filter(({ cause }) => cause.kind === 'section').map((each) => player.digestOf(each) as Digest);
-      return explain({ plant, before, records, digest: digests.reduce((all, digest) => joinDigests(all, digest)) });
+      return explain({ plant, before, records, digest: digests.reduce((all, digest) => joinDigests(all, digest)), past: findPast<'pwr'>(plant, pointAt(plant, state), pasts()) });
     };
     const story = records.length === 1 ? tell() : joined();
     readable(story);
     let lead = past?.record === before ? past.lead : null;
     const leadIn = (): Lead => (lead ??= leadTo(player, from));
-    const { isCalm, states } = judge(plant, before, records, story, sum, leadIn, traced);
+    const { isCalm, states } = judge(plant, before, records, story, sum, leadIn, traced, history);
     const isOperated = before.cause.kind === 'control' || records.some(isOperation);
     // 10 秒より短い区間は、その前の分も合わせて覚える
     const own = latest(plant, states);

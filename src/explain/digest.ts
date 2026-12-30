@@ -1,4 +1,5 @@
 import type { GlanceOf, Plant, PlantOf, Readings, ReadingsOf, ReactorType, StateOf, XenonRates } from '../engine';
+import { joinClimbs, type StartupDigest, watchClimb } from './climb';
 import { joinShares, type VoidShares, watchVoids } from './voids';
 
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
@@ -6,6 +7,12 @@ import { joinShares, type VoidShares, watchVoids } from './voids';
 
 /** 画面に書く桁（小数 n 桁。ふつうは 0.1）での値を、整数にしたもの。上がった・下がった・同じは、書いた数字どうしで決める（1RB-07）。丸め方は、書くとき（src/text/format.ts の `fixed`）と同じ */
 export const written = (value: number, n: 1 | 2 | 3 = 1): number => Math.round(Number(value.toFixed(n)) * 10 ** n) || 0;
+/** 起動の原子炉で、書いた数（8.8）。割合（%）は、1% より小さければ 2 桁、大きければ小数 1 桁。倍率は 3 桁。書くとき（src/text/format.ts の `smallPercent` と `multiple`）と同じ丸め方 */
+export const writtenPercent = (value: number): number => {
+  const near = Number(value.toPrecision(2));
+  return near >= 1 ? Number(value.toFixed(1)) : near;
+};
+export const writtenTimes = (value: number): number => Number(value.toPrecision(3));
 
 /** ある間の、熱出力（W）と反応度の幅 */
 export interface Band {
@@ -33,6 +40,8 @@ export interface Digest<T extends ReactorType = ReactorType> {
   readonly flows: XenonRates | null;
   /** 泡の割合の動きの内訳（7.9）。加圧水型では null */
   readonly voids: VoidShares | null;
+  /** 中性子の山と谷など（8.9）。起動の原子炉でなければ null */
+  readonly startup: StartupDigest | null;
 }
 /** `scale` 倍した `rates` を足す */
 const addRates = (sum: XenonRates, rates: XenonRates, scale: number): XenonRates => ({
@@ -124,6 +133,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
   let flows = slow && NO_FLOWS;
   let past: { readonly tick: number; readonly rates: XenonRates } | null = null;
   const voids = watchVoids<T>(plant);
+  const climb = watchClimb<T>(plant);
   const see = (turn: Turn<T> | null, isNew: boolean, now: GlanceOf<T>, here: Band, whole: Band): Turn<T> =>
     turn === null || isNew ? { at: now, before: whole, after: here } : { at: turn.at, before: turn.before, after: wider(turn.after, here) };
   return {
@@ -132,6 +142,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
       first ??= now;
       last = now;
       voids?.tick(now);
+      climb?.tick(now);
       all = all === null ? here : wider(all, here);
       top = see(top, top !== null && now.power > top.at.power, now, here, all);
       bottom = see(bottom, bottom !== null && now.power < bottom.at.power, now, here, all);
@@ -149,7 +160,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
       if (past !== null) flows = addRates(addRates(flows, past.rates, half), rates, half);
       past = { tick, rates };
     },
-    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows, voids: voids === null ? null : voids.end() })),
+    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows, voids: voids === null ? null : voids.end(), startup: climb === null ? null : climb.end() })),
   };
 }
 
@@ -165,5 +176,6 @@ export function joinDigests<T extends ReactorType>(a: Digest<T>, b: Digest<T>): 
     calm: b.calm,
     flows: a.flows && b.flows && addRates(a.flows, b.flows, 1),
     voids: a.voids && b.voids && joinShares(a.voids, b.voids),
+    startup: a.startup && b.startup && joinClimbs(a.startup, b.startup),
   };
 }

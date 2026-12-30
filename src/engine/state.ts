@@ -97,12 +97,10 @@ export function rodsOut({ reactivity }: Plant, parts: ReactivityParts): number {
 
 /** 起動の段。臨界の手前、臨界を越えた、熱が出ている（設計書 8.4） */
 export type StartupStage = 'below' | 'rising' | 'hot';
+/** 核分裂の出力（定格を 1 とする）と、反応度の合計で決まる段 */
+export const stageAt = (neutron: number, reactivity: number): StartupStage => (neutron >= HOT_POWER ? 'hot' : reactivity < 0 ? 'below' : 'rising');
 /** 起動の原子炉の、いまの段。起動の原子炉でなければ `null` */
-export function stageOf(plant: Plant, state: State): StartupStage | null {
-  if (!plant.startup) return null;
-  if (state.neutron >= HOT_POWER) return 'hot';
-  return totalReactivity(currentReactivity(plant, state)) < 0 ? 'below' : 'rising';
-}
+export const stageOf = (plant: Plant, state: State): StartupStage | null => (plant.startup ? stageAt(state.neutron, totalReactivity(currentReactivity(plant, state))) : null);
 
 /** 沸騰までの余裕（K）。圧力から求めた沸点と、炉心の出口の温度の差 */
 export const boilingMargin = (plant: Plant, state: State): number =>

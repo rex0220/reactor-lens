@@ -34,6 +34,8 @@ const CHECKS: Record<CheckName, readonly [parts: number, total: number]> = {
   'TST-17 臨界を越える': [20, 4096],
   'TST-17 係数がどちらも 0': [4, 1024],
   'TST-18 起動のでたらめな操作': [20, 500],
+  'UI-27 起動の解説、決めた操作': [25, 25],
+  'UI-27 起動の解説、でたらめな操作': [40, 200],
 };
 
 export default defineConfig({

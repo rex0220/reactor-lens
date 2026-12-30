@@ -85,11 +85,12 @@ function steamText({ route, valve, destinations, isFaint }: TopicOf<'steam'>, { 
 }
 
 function calmText({ readings: { power, turbine, relief, electric, reactivity }, share: ofRated }: TopicOf<'calm'>, { story: { calm }, bwr: { story: t }, gap }: Text): string {
-  const written = megawatts(relief);
+  const { heat } = f.writerFor({ startup: null });
+  const isClosed = heat(relief) === heat(0);
   return [
     calm.main(share(ofRated), f.pcm(reactivity.total)),
-    written === '0' ? calm.balance(megawatts(power), megawatts(turbine)) : t.balanceWithRelief(megawatts(power), megawatts(turbine), written),
-    (written === '0' ? calm : t).split(megawatts(electric), megawatts(turbine - electric)),
+    isClosed ? calm.balance(heat(power), heat(turbine)) : t.balanceWithRelief(heat(power), heat(turbine), heat(relief)),
+    (isClosed ? calm : t).split(heat(electric), heat(turbine - electric)),
   ].join(gap);
 }
 function sinceText({ differences, reactivity, lesson }: TopicOf<'since'>, text: Text): string {
@@ -120,7 +121,7 @@ export function tellBwr(story: Story, topic: BwrTopic, text: Text): string {
     case 'voids':
       return voidsText(topic, text);
     case 'bend':
-      return [extremeText(topic.extreme, story.plant, text), common.legs.facts(legWords(topic))].join(gap);
+      return [extremeText(topic.extreme, story.plant, text), common.legs.facts(legWords(story.plant, topic))].join(gap);
     case 'steam':
       return steamText(topic, text);
     case 'calm':
