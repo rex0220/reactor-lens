@@ -6,6 +6,8 @@ import bwrVoid1 from './bwr-void-1.json';
 import loadDrop1 from './load-drop-1.json';
 import pumpStop1 from './pump-stop-1.json';
 import rodOut1 from './rod-out-1.json';
+import startupApproach1 from './startup-approach-1.json';
+import startupCritical1 from './startup-critical-1.json';
 import steady1 from './steady-1.json';
 import xenonDay1 from './xenon-day-1.json';
 import xenonPit1 from './xenon-pit-1.json';
@@ -40,3 +42,10 @@ const idsOf = <S extends string>(samples: Readonly<Record<S, unknown>>): readonl
 export const SAMPLE_IDS = Object.freeze({ pwr: idsOf(PWR), bwr: idsOf(BWR) });
 export const typeOf = <S extends SampleId>(sample: S): TypeOf<S> => (Object.hasOwn(BWR, sample) ? 'bwr' : 'pwr') as TypeOf<S>;
 export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
+
+/** 起動の 2 つの実験（設計書 8.7）。画面と共有 URL が起動を扱うまで（8.13 の 3）、選べる実験の一覧とは分けておく */
+export const STARTUP_SAMPLES = Object.freeze({
+  'startup-approach-1': startupApproach1,
+  'startup-critical-1': startupCritical1,
+});
+export type StartupSampleId = keyof typeof STARTUP_SAMPLES;

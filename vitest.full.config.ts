@@ -30,6 +30,10 @@ const CHECKS: Record<CheckName, readonly [parts: number, total: number]> = {
   'TST-13 沸騰水型のでたらめな操作': [20, 1000],
   'UI-22 圧力と泡の解説、21 の操作': [21, 21],
   'UI-22 圧力と泡の解説、でたらめな操作': [40, 200],
+  'TST-17 臨界に近づける': [4, 4096],
+  'TST-17 臨界を越える': [20, 4096],
+  'TST-17 係数がどちらも 0': [4, 1024],
+  'TST-18 起動のでたらめな操作': [20, 500],
 };
 
 export default defineConfig({

@@ -1,5 +1,5 @@
 // でたらめな定義と操作（ENG-07・TST-02・PHY-07）。区間ごとに `advance()` で進め、同じ区間を 1 刻みずつもう一度進めて、途中も調べる
-import { advance, initialState, SECTION_LENGTHS, type State, withControls } from '../../src/engine/pwr-only';
+import { advance, initialState, SECTION_LENGTHS, type SectionLength, type State, withControls } from '../../src/engine/pwr-only';
 import { PRESSURE_LIMIT, VOLUME_LIMIT } from '../../src/engine/constants';
 import { type Change, compilePlant, type Plant } from '../../src/engine/definition/compile';
 import { totalReactivity } from '../../src/engine/kinetics';
@@ -29,6 +29,40 @@ const SLOW_LENGTHS = [...LENGTHS, 3600, 3600, 3600] as const;
 /** 収支の残りの下限（J。PHY-07、P40）。丸め誤差がいつも同じ向きに出ると、1 時間で、標準の熱容量なら 90 J、20% 増やした定義なら 107 J までになる（付録 C.16） */
 const REST = 110;
 
+/**
+ * `advance()` で 1 区間進め、同じ区間を 1 刻みずつもう一度進めて、途中の値・収支・範囲の端を調べる。途中の状態は、1 刻み前のものと一緒に `see` に渡す。
+ * おかしければ `fail` で知らせる。計算できなければ `null` を返す。
+ */
+export function walkSection(plant: Plant, state: State, length: SectionLength, tally: Tally, fail: (what: string) => void, see: (now: State, before: State) => void) {
+  const result = advance(plant, state, length);
+  if (result.kind !== 'advanced') {
+    fail(`${result.kind} ${result.reason}`);
+    return null;
+  }
+  const next = stepper(plant);
+  let [now, before] = [state, state];
+  while (now.tick < result.state.tick) {
+    before = now;
+    ({ state: now } = next(now));
+    if (isBroken(now)) fail(`${now.tick} 刻みの値がおかしい`);
+    see(now, before);
+  }
+  if (JSON.stringify(now) !== JSON.stringify(result.state)) fail('1 刻みずつ進めた状態と違う');
+
+  const { fission, decay, residual } = result.energy;
+  if (!(Math.abs(residual) <= Math.max(REST, (fission + decay) * 1e-6))) fail(`収支の残り ${residual} J`);
+  tally.count('区間');
+  tally.width('収支の残り J', Math.abs(residual));
+  const end = endOf(result.events);
+  if ((rangeEnd(plant, result.state) ?? undefined) !== end) fail('範囲の端の知らせが合わない');
+  if (end) {
+    if (rangeEnd(plant, before)) fail('1 刻みより多く超えた');
+    const [name, amount] = OVERSHOOT[end as RangeEnd];
+    tally.width(name, amount(plant, result.state));
+  }
+  return result;
+}
+
 /** 1 つの種で、`runs` 件の原子炉を、それぞれ 20 区間まで動かす。`isSlow` なら、キセノンとホウ素を計算し、ホウ素の操作と 1 時間の区間を足す（TST-09）。何時間も進めるので、`ticksPerSecond` で刻みを粗くできる */
 export function checkRandom(seed: number, runs: number, { isSlow = false, ticksPerSecond = 200 } = {}): Report {
   const tally = new Tally();
@@ -45,7 +79,6 @@ export function checkRandom(seed: number, runs: number, { isSlow = false, ticksP
     put('core.moderator', pick([0, -20, -40]))(json);
     if (isSlow) Object.assign(json, slowItems(pick([1, 10, 800, 2000, 1 + 1999 * random()])));
     const plant = compilePlant(plantOf(json).definition, ticksPerSecond);
-    const next = stepper(plant);
     let state = initialState(plant);
     let end: string | undefined;
     const fail = (what: string): void => void tally.failures.push(`種 ${seed}・${run} 件目・${state.tick} 刻み: ${what}`);
@@ -64,38 +97,17 @@ export function checkRandom(seed: number, runs: number, { isSlow = false, ticksP
         const result = withControls(plant, state, change);
         if (result.kind === 'changed') ({ state } = result);
       }
-      const result = advance(plant, state, pick(isSlow ? SLOW_LENGTHS : LENGTHS));
-      if (result.kind !== 'advanced') {
-        fail(`${result.kind} ${result.reason}`);
-        break;
-      }
-      // 同じ区間を、1 刻みずつ
-      let [now, before] = [state, state];
       let [moved, neutron, reactivity] = [0, 0, -Infinity];
-      while (now.tick < result.state.tick) {
-        before = now;
-        ({ state: now } = next(now));
-        if (isBroken(now)) fail(`${now.tick} 刻みの値がおかしい`);
+      const result = walkSection(plant, state, pick(isSlow ? SLOW_LENGTHS : LENGTHS), tally, fail, (now, before) => {
         moved = Math.max(moved, Math.abs(now.pressure - before.pressure));
         neutron = Math.max(neutron, now.neutron);
         if (now.tick % 20 === 0) reactivity = Math.max(reactivity, totalReactivity(currentReactivity(plant, now)));
-      }
+      });
+      if (result === null) break;
       tally.width('1 刻みで動く圧力 MPa', moved / 1e6);
       tally.width('核分裂の出力の最大 %', neutron * 100);
       if (reactivity > -Infinity) tally.width('反応度の最大 pcm', reactivity * 1e5);
-      if (JSON.stringify(now) !== JSON.stringify(result.state)) fail('1 刻みずつ進めた状態と違う');
-
-      const { fission, decay, residual } = result.energy;
-      if (!(Math.abs(residual) <= Math.max(REST, (fission + decay) * 1e-6))) fail(`収支の残り ${residual} J`);
-      tally.count('区間');
-      tally.width('収支の残り J', Math.abs(residual));
       end = endOf(result.events);
-      if ((rangeEnd(plant, result.state) ?? undefined) !== end) fail('範囲の端の知らせが合わない');
-      if (end) {
-        if (rangeEnd(plant, before)) fail('1 刻みより多く超えた');
-        const [name, amount] = OVERSHOOT[end as RangeEnd];
-        tally.width(name, amount(plant, result.state));
-      }
       if (result.state.slow) tally.width('キセノンの量', result.state.slow.xenon);
       for (const event of result.events) if (event.kind === 'rods-out' || event.kind === 'boron-arrived') tally.count(kindOf(event));
       ({ state } = result);

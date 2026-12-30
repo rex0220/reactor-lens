@@ -12,12 +12,16 @@ import { every, type Report } from '../checks/report';
 import { checkReturns, RETURNS } from '../checks/returns';
 import { checkSlowOutcomes, compared, compareTicks } from '../checks/slow-outcomes';
 import { checkStart } from '../checks/start';
+import { checkStartupOutcomes, distinct, type StartupCaseName } from '../checks/startup-outcomes';
+import { checkStartupRandom } from '../checks/startup-random';
 import { checkSteps } from '../checks/steps';
 import { checkLongStay, checkStories } from '../checks/stories';
 import { together } from '../checks/unused';
 
 /** 沸騰水型の実験の、1 つの組（TST-12） */
 const outcomesOf = (name: BwrCaseName) => (part: number, parts: number): Report => checkBwrOutcomes(name, bwrIndexes(name, part, parts));
+/** 起動の実験の、1 つの組（TST-17） */
+const startupOf = (name: StartupCaseName) => (part: number, parts: number): Report => checkStartupOutcomes(name, distinct(name, together(part, parts)));
 
 const CHECKS = {
   'TST-03 定格運転': (part: number, parts: number) => checkOutcomes('steady-1', together(part, parts)),
@@ -49,6 +53,10 @@ const CHECKS = {
   'TST-13 沸騰水型のでたらめな操作': (part) => checkBwrRandom(part + 1, 50),
   'UI-22 圧力と泡の解説、21 の操作': (part) => checkBwrCase(STORY_CASES[part]!),
   'UI-22 圧力と泡の解説、でたらめな操作': (part) => checkBwrStories(part + 1, 5),
+  'TST-17 臨界に近づける': startupOf('臨界に近づける'),
+  'TST-17 臨界を越える': startupOf('臨界を越える'),
+  'TST-17 係数がどちらも 0': startupOf('臨界を越える、係数がどちらも 0'),
+  'TST-18 起動のでたらめな操作': (part) => checkStartupRandom(part + 1, 25),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

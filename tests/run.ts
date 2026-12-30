@@ -3,11 +3,11 @@ import { applySchedule } from '../src/engine/section';
 import { advanceTick } from '../src/engine/tick';
 
 /**
- * 初めから 1 刻みずつ進め、すべての刻みの状態を `watch` に渡す。`seconds` 秒か、範囲の端で終わる。
+ * 初めから 1 刻みずつ進め、すべての刻みの状態を `watch` に渡す。`seconds` 秒か、範囲の端で終わる。`watch` が `false` を返しても終わる。
  * `advance()` は区間の終わりの状態しか返さないので、途中の最大や刻みの誤差を調べるときに使う。
  * 終わりの状態とできごとが `advance()` と同じことは、samples.test.ts で確かめる。
  */
-export function runTicks(plant: Plant, seconds: number, watch: (state: State) => void = () => {}): { state: State; events: PlantEvent[] } {
+export function runTicks(plant: Plant, seconds: number, watch: (state: State) => void | boolean = () => {}): { state: State; events: PlantEvent[] } {
   const next = stepper(plant);
   const events: PlantEvent[] = [];
   let state = initialState(plant);
@@ -15,8 +15,7 @@ export function runTicks(plant: Plant, seconds: number, watch: (state: State) =>
     const result = next(state);
     ({ state } = result);
     events.push(...result.events);
-    watch(state);
-    if (endOf(events)) break;
+    if (watch(state) === false || endOf(events)) break;
   }
   return { state, events };
 }
