@@ -10,18 +10,21 @@ const SHARED = ['power', 'neutron', 'electric', 'reactivity', 'fuel', 'pressure'
 export const QUANTITIES = [...SHARED, 'water'] as const;
 /** キセノンとホウ素を計算する原子炉だけの値。ヨウ素とキセノンの量、棒を全部抜いたときの反応度（6.8） */
 export const SLOW_QUANTITIES = ['iodine', 'xenon', 'rodsOut'] as const;
+/** 起動の原子炉だけの値。核分裂の出力が、10 の何乗か（8.8） */
+export const STARTUP_QUANTITIES = ['level'] as const;
 /** 沸騰水型の値。泡の割合と、再循環の流量（7.8） */
 export const BWR_QUANTITIES = [...SHARED, 'void', 'flow'] as const;
-export type Quantity = (typeof QUANTITIES)[number] | (typeof SLOW_QUANTITIES)[number] | (typeof BWR_QUANTITIES)[number];
+export type Quantity = (typeof QUANTITIES)[number] | (typeof SLOW_QUANTITIES)[number] | (typeof STARTUP_QUANTITIES)[number] | (typeof BWR_QUANTITIES)[number];
 /** その原子炉の値 */
-export const quantitiesOf = ({ type, slow }: Pick<Plant, 'type' | 'slow'>): readonly Quantity[] => (type === 'bwr' ? BWR_QUANTITIES : slow === null ? QUANTITIES : [...QUANTITIES, ...SLOW_QUANTITIES]);
-/** ある時刻（刻み）の値。熱出力・核分裂の出力・発電・流量は、定格を 1 とする。反応度と泡の割合は比、温度は K、圧力は Pa。ヨウ素とキセノンは、定格で釣り合った量を 1 とする */
+export const quantitiesOf = ({ type, slow, startup }: Pick<Plant, 'type' | 'slow' | 'startup'>): readonly Quantity[] =>
+  type === 'bwr' ? BWR_QUANTITIES : [...QUANTITIES, ...(slow === null ? [] : SLOW_QUANTITIES), ...(startup === null ? [] : STARTUP_QUANTITIES)];
+/** ある時刻（刻み）の値。熱出力・核分裂の出力・発電・流量は、定格を 1 とする。反応度と泡の割合は比、温度は K、圧力は Pa。ヨウ素とキセノンは、定格で釣り合った量を 1 とする。`level` は、核分裂の出力の、10 を底とする対数 */
 export type Point = { readonly tick: number } & Readonly<Record<(typeof SHARED)[number], number>> & Partial<Readonly<Record<Quantity, number>>>;
 /** その点の値。その原子炉に無い値を読まないこと */
 export const valueAt = (point: Point, key: Quantity): number => point[key] as number;
 
-/** 直線で結んだときに許すずれ。出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001、泡の割合 0.02 ポイント、流量 0.05% */
-export const TOLERANCE: Readonly<Record<Quantity, number>> = { power: 0.0005, neutron: 0.0005, electric: 0.0005, reactivity: 0.000001, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 0.000001, void: 0.0002, flow: 0.0005 };
+/** 直線で結んだときに許すずれ。出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001、泡の割合 0.02 ポイント、流量 0.05%、出力の対数 0.01（2.3%） */
+export const TOLERANCE: Readonly<Record<Quantity, number>> = { power: 0.0005, neutron: 0.0005, electric: 0.0005, reactivity: 0.000001, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 0.000001, void: 0.0002, flow: 0.0005, level: 0.01 };
 
 /** 記録 1 件の線 */
 export interface Line {
@@ -43,7 +46,7 @@ function sampleOf(plant: Plant, state: State): Sample {
   const reach = Math.max(...Object.values(rho).map(Math.abs)); // キセノンとホウ素は、計算しなければ 0
   if (readings.type === 'bwr') return { point: { ...shared, void: readings.void, flow: readings.flow }, reach };
   const { water, slow, rodsOut } = readings;
-  const point: Point = { ...shared, water };
+  const point: Point = { ...shared, water, ...(plant.startup === null ? {} : { level: Math.log10(neutron) }) };
   // 「全部抜くと」の棒は、計算する原子炉の図だけにある
   return slow === null ? { point, reach } : { point: { ...point, iodine: slow.iodine, xenon: slow.xenon, rodsOut }, reach: Math.max(reach, Math.abs(rodsOut)) };
 }

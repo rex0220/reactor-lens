@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { SampleId } from '../../samples';
 import { type BuildKey, type BuildSettings, type NumberKey, plantOf, settingsOf } from '../../share/experiment';
-import { FIRST_LOOK, type Look, wavesOf } from '../../share/look';
+import { carryLook, type Look } from '../../share/look';
 import { hasMoved } from '../model/compare';
 import { type Notice, type Opened, openStart, openText, textOf } from '../model/opened';
 import { createPlayer, type Player } from '../model/player';
@@ -18,7 +18,7 @@ interface Experiment {
   readonly sample: SampleId;
   readonly drafts: Drafts;
   readonly comparison: ComparisonKey;
-  /** 見え方。実験を選び直しても、組み替えても引き継ぐ */
+  /** 見え方。組み替えても引き継ぐ。実験を選び直したときの決まりは、`carryLook()` にある */
   readonly look: Look;
   readonly notice: Notice | null;
 }
@@ -82,9 +82,7 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const see: ExperimentHandle['see'] = (changes) => setExperiment((now) => ({ ...now, look: { ...now.look, ...changes } }));
   const choose: ExperimentHandle['choose'] = (next) => {
     const plant = plantOf(next);
-    // 「キセノン」の波形は、計算する実験だけで選べる
-    const wave = wavesOf(plant).includes(look.wave) ? look.wave : FIRST_LOOK.wave;
-    change({ sample: next, drafts: {}, comparison: 'operation', look: { ...look, wave } });
+    change({ sample: next, drafts: {}, comparison: 'operation', look: carryLook(look, handle.player.plant, plant) });
     restart(createPlayer(plant), null);
   };
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {

@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react';
 import type { PlantOf, ReactorType, SectionLength, SessionOptions } from '../../src/engine';
 import type { SampleId, TypeOf } from '../../src/samples';
 import { plantOf } from '../../src/share/experiment';
-import { FIRST_LOOK, type Look } from '../../src/share/look';
+import { FIRST_LOOK, firstLookOf, type Look } from '../../src/share/look';
 import { TEXTS } from '../../src/text';
 import type { ExperimentHandle } from '../../src/ui/hooks/use-experiment';
 import { type PlayerHandle, usePlayer } from '../../src/ui/hooks/use-player';
@@ -26,7 +26,7 @@ export function mount<T extends ReactorType>(plant: PlantOf<T>, options: Pick<Se
   function Stage(): ReactNode {
     const [player] = useState(() => createPlayer<T>(plant, options));
     handle = usePlayer(player as unknown as Player);
-    const [look, setLook] = useState<Look>({ ...FIRST_LOOK, ...first });
+    const [look, setLook] = useState<Look>({ ...firstLookOf(plant), ...first });
     const see = (changes: Partial<Look>): void => setLook((now) => ({ ...now, ...changes }));
     return (
       <>

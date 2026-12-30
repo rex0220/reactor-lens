@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import type { PwrSampleId as SampleId } from '../src/samples';
-import { createLines, pointOf, type Point, QUANTITIES, type Quantity, SLOW_QUANTITIES, TOLERANCE, valueAt } from '../src/ui/model/line';
+import { createLines, pointOf, type Point, QUANTITIES, type Quantity, SLOW_QUANTITIES, STARTUP_QUANTITIES, TOLERANCE, valueAt } from '../src/ui/model/line';
 import { createPlayer } from '../src/ui/model/player';
 import { SAMPLES } from '../src/samples';
-import { FAST_SAMPLE_IDS, plantOf, randomNumbers, SLOW_SAMPLE_IDS } from './helpers';
+import { FAST_SAMPLE_IDS, plantOf, randomNumbers, SLOW_SAMPLE_IDS, STARTUP_SAMPLE_IDS } from './helpers';
 import type { Player } from './pwr';
 
 // 波形に残す点（UI-06、AD-25。設計書 5.8）。残した点を結んだ線を、0.1 秒ごとの状態を取り直した値と比べる。
@@ -26,14 +26,15 @@ function step(player: Player, length: SectionLength): void {
 const sampleOf = (id: SampleId): Plant => plantOf(SAMPLES[id]);
 const PLANTS = FAST_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
 const SLOW_PLANTS = SLOW_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
+const STARTUP_PLANTS = STARTUP_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
 /** その原子炉の点に残す値 */
-const keysOf = ({ slow }: Plant): readonly Quantity[] => (slow === null ? QUANTITIES : [...QUANTITIES, ...SLOW_QUANTITIES]);
+const keysOf = ({ slow, startup }: Plant): readonly Quantity[] => [...QUANTITIES, ...(startup === null ? [] : STARTUP_QUANTITIES), ...(slow === null ? [] : SLOW_QUANTITIES)];
 
 /** 画面に出す値を、`inspect()` から、別の書き方で求める */
 function valuesOf(plant: Plant, state: State): Point {
   const r = inspect(plant, state);
   const { rods, doppler, moderator, xenon, boron } = r.reactivity;
-  const usual = { tick: state.tick, power: r.power / 3e9, neutron: state.neutron, electric: r.electric / 1e9, reactivity: rods + doppler + moderator + xenon + boron, fuel: state.fuel, water: state.water, pressure: state.pressure };
+  const usual = { tick: state.tick, power: r.power / 3e9, neutron: state.neutron, electric: r.electric / 1e9, reactivity: rods + doppler + moderator + xenon + boron, fuel: state.fuel, water: state.water, pressure: state.pressure, ...(plant.startup === null ? {} : { level: Math.log10(state.neutron) }) };
   return state.slow === null ? usual : { ...usual, iodine: state.slow.iodine, xenon: state.slow.xenon, rodsOut: r.rodsOut };
 }
 /** `from` から `to` までの、0.1 秒ごとと終わりの状態 */
@@ -73,11 +74,11 @@ function check(player: Player, position: number): void {
 
 describe('波形に残す点（UI-06、AD-25）', () => {
   it('許すずれは、設計書 5.8・7.8 の表のとおり（1C-07）', () => {
-    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）、泡の割合 0.02 ポイント、流量 0.05%（7.8）。中は、比と SI 単位
-    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6, void: 0.02 / 100, flow: 0.05 / 100 });
+    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）、泡の割合 0.02 ポイント、流量 0.05%（7.8）、核分裂の出力の桁 0.01（8.8）。中は、比と SI 単位
+    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6, void: 0.02 / 100, flow: 0.05 / 100, level: 0.01 });
   });
 
-  it.each([...PLANTS, ...SLOW_PLANTS])('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {
+  it.each([...PLANTS, ...SLOW_PLANTS, ...STARTUP_PLANTS])('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {
     const player = createPlayer(plant);
     for (const length of [1, 60, 0.1, 1, 60, 600, 600] as const) step(player, length);
     for (let position = 1; position <= player.latest; position += 1) check(player, position);
@@ -88,12 +89,16 @@ describe('波形に残す点（UI-06、AD-25）', () => {
     for (const [, plant] of SLOW_PLANTS) expect(Object.keys(pointOf(plant, initialState(plant)))).toEqual(['tick', ...QUANTITIES, ...SLOW_QUANTITIES]);
   });
 
-  it.each([['計算しない', PLANTS, 8], ['キセノンとホウ素を計算する', SLOW_PLANTS, 4]] as const)('%s実験の、でたらめな操作と区間の長さでも、離れない。過去位置で操作した後の記録も、自分の線を持つ（1A-07）', (_, plants, seeds) => {
+  it('核分裂の出力の対数は、起動の原子炉の点だけが持つ（8.8）', () => {
+    for (const [, plant] of STARTUP_PLANTS) expect(Object.keys(pointOf(plant, initialState(plant)))).toEqual(['tick', ...QUANTITIES, 'level']);
+  });
+
+  it.each([['計算しない', PLANTS, 8], ['キセノンとホウ素を計算する', SLOW_PLANTS, 4], ['起動の', STARTUP_PLANTS, 4]] as const)('%s実験の、でたらめな操作と区間の長さでも、離れない。過去位置で操作した後の記録も、自分の線を持つ（1A-07）', (_, plants, seeds) => {
     for (let seed = 1; seed <= seeds; seed += 1) {
       const random = randomNumbers(seed);
       const player = createPlayer(plants[seed % plants.length]![1]);
       const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
-      const changes: readonly (() => Change)[] = [() => ({ rod: random() * 0.5 }), () => ({ load: random() * 1.1 }), () => ({ pump: random() < 0.7 }), () => ({ autoScram: random() < 0.5 }), ...(player.plant.slow ? [() => ({ boron: 1 + random() * 1999 })] : [])];
+      const changes: readonly (() => Change)[] = [() => ({ rod: random() * 0.5 }), () => ({ load: random() * (player.plant.startup?.loadMax ?? 1.1) }), () => ({ pump: random() < 0.7 }), () => ({ autoScram: random() < 0.5 }), ...(player.plant.slow ? [() => ({ boron: 1 + random() * 1999 })] : [])];
       for (let move = 0; move < 14; move += 1) {
         if (random() < 0.3) player.seek(Math.floor(random() * (player.latest + 1)));
         if (random() < 0.4) player.control(pick(changes)());

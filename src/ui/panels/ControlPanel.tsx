@@ -78,8 +78,8 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const t = text.controls;
   const { record, oldest, latest, plant, planned } = player;
   const { scram } = record.state;
-  // キセノンとホウ素を計算する実験では、できごとと、目盛りの間隔が違う（P31）
-  const notes = plant.slow === null ? { nextEvent: t.nextEventNote, stopsAtEvents: t.stopsAtEventsNote } : t.slowNotes;
+  // キセノンとホウ素を計算する実験では、できごとと、目盛りの間隔が違う（P31）。起動では、臨界に届いたときも止まる（STP-18）
+  const notes = plant.startup !== null ? text.startup.notes : plant.slow === null ? { nextEvent: t.nextEventNote, stopsAtEvents: t.stopsAtEventsNote } : t.slowNotes;
   /** 長い計算の間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = player.working !== null;
   /** 押せないわけ。長い計算の途中なら、それを先に書く */

@@ -1,8 +1,8 @@
-import { type Energy, type EnergyOf, inspect, type ReactorType, type ReadingsOf } from '../../engine';
+import { type Energy, type EnergyOf, inspect, readStartup, type ReactorType, type ReadingsOf } from '../../engine';
 import { controlOf } from '../../share/experiment';
 import { type Tab, TABS } from '../../share/look';
-import type { Text } from '../../text';
-import { celsius, clock, concentration, cubicMetres, fixed, megajoules, megawatts, percent, pressure, reactivity, signed } from '../../text/format';
+import { multipleText, tenfoldText, type Text } from '../../text';
+import { celsius, clock, concentration, cubicMetres, fixed, knobPercent, megajoules, percent, type PowerWriter, pressure, reactivity, signed, smallJoules, writerFor } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Player } from '../model/player';
@@ -11,15 +11,19 @@ import { ComparePanel } from './ComparePanel';
 import { HistoryPanel } from './HistoryPanel';
 import { Panel } from './Panel';
 import { RebuildPanel } from './RebuildPanel';
+import { Said } from './Said';
 
 type Row = readonly [name: string, value: string, note?: string];
-function Rows({ rows }: { readonly rows: readonly Row[] }) {
+/** `isWordy` なら、値に文が入るので、狭い欄では折り返す */
+function Rows({ rows, text, isWordy = false }: { readonly rows: readonly Row[]; readonly text: Text; readonly isWordy?: boolean }) {
   return (
     <dl className="readings">
       {rows.map(([name, value, note]) => (
         <div key={name} title={note} className="flex flex-wrap justify-between gap-x-2 border-b border-raised">
           <dt className="text-muted">{name}</dt>
-          <dd className="ml-auto font-mono whitespace-nowrap tabular-nums">{value}</dd>
+          <dd className={`ml-auto font-mono ${isWordy ? 'text-right' : 'whitespace-nowrap'} tabular-nums`}>
+            <Said text={text}>{value}</Said>
+          </dd>
         </div>
       ))}
     </dl>
@@ -56,17 +60,19 @@ function Balance({ player: { plant, shown, oldest, recordAt }, text }: ValuesPro
   const timeOf = (tick: number): string => clock(tick / plant.ticksPerSecond, text.time);
   const heats = heatsOf(plant.type, energy, text);
   const largest = Math.max(...heats.map(([, joules]) => Math.abs(joules)));
+  const write = plant.startup === null ? megajoules : smallJoules;
   return (
     <>
       <h3 className="font-semibold text-muted">{t.balance(timeOf(recordAt(shown.position - 1).state.tick), timeOf(state.tick))}</h3>
-      <Rows rows={[...heats.map(([name, joules]): Row => [name, megajoules(joules, largest)]), [t.residual, megajoules(energy.residual, largest), t.residualNote]]} />
+      <Rows text={text} rows={[...heats.map(([name, joules]): Row => [name, write(joules, largest)]), [t.residual, write(energy.residual, largest), t.residualNote]]} />
     </>
   );
 }
 
 const HOUR = 3600;
 /** キセノンとホウ素の値。計算しない原子炉では、そう書く（UI-13・PHY-16） */
-function SlowReadings({ player: { plant, shown }, text: { values: t, reactivity: r, bwr } }: ValuesProps) {
+function SlowReadings({ player: { plant, shown }, text }: ValuesProps) {
+  const { values: t, reactivity: r, bwr } = text;
   const now = inspect(plant, shown.state);
   if (now.type === 'bwr') return <p className="mt-1 text-muted">{bwr.reactivity.noSlow}</p>;
   const { slow, rodsOut } = now;
@@ -79,6 +85,7 @@ function SlowReadings({ player: { plant, shown }, text: { values: t, reactivity:
     <>
       <h3 className="mt-1 font-semibold text-muted">{t.slow}</h3>
       <Rows
+        text={text}
         rows={[
           [t.rodsOut, reactivity(rodsOut), t.rodsOutNote],
           [t.iodine, amount(slow.iodine)],
@@ -89,6 +96,7 @@ function SlowReadings({ player: { plant, shown }, text: { values: t, reactivity:
       />
       <h3 className="mt-1 font-semibold text-muted">{t.rates}</h3>
       <Rows
+        text={text}
         rows={[
           [t.fromIodine, hourly(fromIodine)],
           [t.fromFission, hourly(fromFission)],
@@ -100,8 +108,36 @@ function SlowReadings({ player: { plant, shown }, text: { values: t, reactivity:
   );
 }
 
-const power = (watts: number): string => `${megawatts(watts)} MW`;
-const pwrRows = ({ fuelToWater, waterToSteam, turbine, dump, electric, inlet, outlet, steamSide, flow, pressurizerWater }: ReadingsOf<'pwr'>, efficiency: Row, { values: t }: Text): readonly Row[] => [
+/** 起動の原子炉だけの値（8.8）。源と釣り合う量と、10 倍になるまでの時間は、出さないときに、わけを書く */
+function StartupReadings({ player: { plant, shown }, text }: ValuesProps) {
+  if (plant.type !== 'pwr' || shown.state.type !== 'pwr') return null;
+  const readings = readStartup(plant, shown.state);
+  if (readings === null) return null;
+  const { startup, meters } = text;
+  const { values: t } = startup;
+  const { stage, times, goal } = readings;
+  const { delayedFraction } = plant.kinetics;
+  const missing = { below: t.near, rising: t.rising, hot: t.hot }[stage];
+  const { reactivity: rho } = inspect(plant, shown.state);
+  return (
+    <>
+      <h3 className="mt-1 font-semibold text-muted">{t.title}</h3>
+      <Rows
+        isWordy
+        text={text}
+        rows={[
+          [t.times, startup.times(multipleText(times, text))],
+          [t.goal, goal === null ? missing : startup.times(multipleText(goal, text)), t.goalNote],
+          [t.tenfold, tenfoldText(readings, text)?.text ?? (shown.state.scram === null ? t.unknown : t.scrammed)],
+          [t.ratio, meters.reactivityNote(signed(rho.total / delayedFraction, 3), fixed(delayedFraction * 1e5, 0))],
+          [t.zeroRod, knobPercent(plant.reactivity.zeroRod)],
+        ]}
+      />
+    </>
+  );
+}
+
+const pwrRows = ({ fuelToWater, waterToSteam, turbine, dump, electric, inlet, outlet, steamSide, flow, pressurizerWater }: ReadingsOf<'pwr'>, efficiency: Row, { values: t }: Text, { heat: power }: PowerWriter): readonly Row[] => [
   [t.fuelToWater, power(fuelToWater)],
   [t.waterToSteam, power(waterToSteam)],
   [t.turbine, power(turbine)],
@@ -114,7 +150,7 @@ const pwrRows = ({ fuelToWater, waterToSteam, turbine, dump, electric, inlet, ou
   [t.flow, percent(flow, 1)],
   [t.pressurizerWater, cubicMetres(pressurizerWater)],
 ];
-const bwrRows = ({ fuelToWater, steamToWater, turbine, bypass, relief, electric, valve, valveGoal, flow, exitQuality, balancedVoid }: ReadingsOf<'bwr'>, efficiency: Row, { values: t, bwr: { values: b } }: Text): readonly Row[] => [
+const bwrRows = ({ fuelToWater, steamToWater, turbine, bypass, relief, electric, valve, valveGoal, flow, exitQuality, balancedVoid }: ReadingsOf<'bwr'>, efficiency: Row, { values: t, bwr: { values: b } }: Text, { heat: power }: PowerWriter): readonly Row[] => [
   [t.fuelToWater, power(fuelToWater)],
   [b.steamToWater, power(steamToWater)],
   [t.turbine, power(turbine)],
@@ -132,16 +168,20 @@ const bwrRows = ({ fuelToWater, steamToWater, turbine, bypass, relief, electric,
 function Readings({ player: { plant, shown }, text }: ValuesProps) {
   const { values: t } = text;
   const { rated, trips } = plant;
+  const write = writerFor(plant);
+  /** 起動では、起動の条件（25%）を先に越える（PHY-29） */
+  const startupPower = 'startupPower' in trips ? trips.startupPower : null;
   const now = inspect(plant, shown.state);
   const efficiency: Row = [t.efficiency, percent(rated.electric / rated.power, 1), t.efficiencyNote];
   return (
     <>
       <h3 className="mt-1 font-semibold text-muted">{t.now}</h3>
-      <Rows rows={now.type === 'bwr' ? bwrRows(now, efficiency, text) : pwrRows(now, efficiency, text)} />
+      <Rows text={text} rows={now.type === 'bwr' ? bwrRows(now, efficiency, text, write) : pwrRows(now, efficiency, text, write)} />
       <p className="mt-1 text-muted">
         {'lowPressure' in trips
-          ? t.trips(percent(trips.power, 0), pressure(trips.highPressure), pressure(trips.lowPressure), percent(trips.flow, 0))
+          ? t.trips(percent(startupPower ?? trips.power, 0), pressure(trips.highPressure), pressure(trips.lowPressure), percent(trips.flow, 0))
           : text.bwr.values.trips(percent(trips.power, 0), pressure(trips.highPressure, 3))}
+        {startupPower === null ? null : ` ${text.startup.values.trips(percent(startupPower, 0), percent(trips.power, 0))}`}
         {shown.state.controls.autoScram ? null : <span className="text-changed"> {t.tripsOff}</span>}
       </p>
     </>
@@ -166,6 +206,7 @@ export function ValuesPanel({ handle, experiment, tab, onTab, text }: ValuesPane
     return (
       <>
         <Balance {...handle} text={text} />
+        <StartupReadings {...handle} text={text} />
         <Readings {...handle} text={text} />
         <SlowReadings {...handle} text={text} />
       </>

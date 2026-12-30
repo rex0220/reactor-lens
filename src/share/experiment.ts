@@ -60,10 +60,14 @@ const STEADY = { pwr: plantOf('steady-1'), bwr: plantOf('bwr-steady-1') } as con
 /** 標準の値。定格運転の始めの値とする */
 export const STANDARD = { pwr: settingsOf(STEADY.pwr), bwr: settingsOf(STEADY.bwr) } as const satisfies Record<ReactorType, Settings>;
 export const standardOf = ({ type }: Pick<Plant, 'type'>): Settings => STANDARD[type];
-/** 操作の値の標準。ホウ素の目標だけは、その実験の始めの濃度とする（6.8）。計算しない実験では null */
+/**
+ * 操作の値の標準。ホウ素の目標だけは、その実験の始めの濃度とする（6.8）。計算しない実験では null。
+ * 起動の原子炉では、棒と負荷を、起動の始めの値とする（8.8）
+ */
 export function standardControls<T extends ReactorType>(plant: PlantOf<T>): ControlsOf<T>;
-export function standardControls({ type, slow }: Plant): Controls {
-  return type === 'bwr' ? initialState(STEADY.bwr).controls : { ...initialState(STEADY.pwr).controls, boron: slow && slow.start.boron };
+export function standardControls({ type, slow, startup, start }: Plant): Controls {
+  if (type === 'bwr') return initialState(STEADY.bwr).controls;
+  return { ...initialState(STEADY.pwr).controls, boron: slow && slow.start.boron, ...(startup === null ? {} : { rod: start.rod, load: start.load }) };
 }
 export type ControlKey = keyof ControlsOf<'pwr'> | keyof ControlsOf<'bwr'>;
 /** 並べる順。操作の欄と同じ */

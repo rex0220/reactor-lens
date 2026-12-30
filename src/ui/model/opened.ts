@@ -1,6 +1,6 @@
 import { decodeShare, encodeShare, type Shared, type ShareProblem } from '../../share';
 import { plantOf } from '../../share/experiment';
-import { FIRST_LOOK, type Look } from '../../share/look';
+import { firstLookOf, type Look } from '../../share/look';
 import { createPlayer, type Player } from './player';
 
 // 共有 URL と画面の間（docs/architecture.md 5.12）。アドレスを読み書きするのは hooks/use-address.ts。
@@ -27,7 +27,10 @@ export interface Opened {
 const FIRST: Shared['sample'] = 'steady-1';
 
 /** 何も書かれていない URL で開く画面。定格運転の初め */
-export const openStart = (notice: Notice | null = null): Opened => ({ sample: FIRST, player: createPlayer(plantOf(FIRST)), look: FIRST_LOOK, notice });
+export function openStart(notice: Notice | null = null): Opened {
+  const plant = plantOf(FIRST);
+  return { sample: FIRST, player: createPlayer(plant), look: firstLookOf(plant), notice };
+}
 
 /** `#` の後ろの文字を開く。だめなら、その理由 */
 export function openText(text: string): Opened | ShareProblem {

@@ -13,4 +13,5 @@ export const languageFor = (preferred: string): Language => (/^ja\b/i.test(prefe
 export const TEXTS: Readonly<Record<Language, Text>> = { ja, en };
 export { type Around, changeText, controlName, endText, eventText, stopText } from './events';
 export { COEFFICIENT_UNITS, differenceText, longestOf, rangeOf, readBoron, readNumber, settingText, writeBoron, writeNumber } from './settings';
+export { multipleText, tenfoldText } from './startup';
 export { tellStory, type ToldStory } from './story';

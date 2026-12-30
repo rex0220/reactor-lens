@@ -4,9 +4,9 @@ import { parsePlant as parseAny } from '../src/engine';
 import { type Change, initialState, inspect, type Plant, readStartup, type State, withControls } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
 import { firstTrip, stageOf } from '../src/engine/state';
-import { SAMPLE_IDS, SAMPLES } from '../src/samples';
+import { SAMPLES } from '../src/samples';
 import { bwrJson } from './bwr/helpers';
-import { acting, isDeepFrozen, type Json, plantOf, problems, put, slowItems, standard, startupJson } from './helpers';
+import { acting, isDeepFrozen, type Json, plantOf, problems, put, slowItems, standard, startupJson, USUAL_SAMPLE_IDS } from './helpers';
 import { endOf, named, runTicks } from './run';
 
 const pcm = (reactivity: number): number => reactivity * 1e5;
@@ -59,7 +59,7 @@ describe('起動の定義（DEF-15、設計書 8.3）', () => {
   });
 
   it('いままでの定義は、いままでどおりに読む。起動だけの値は `null` で、反応度の 0 は始めの位置（DEF-16）', () => {
-    for (const id of SAMPLE_IDS.pwr) {
+    for (const id of USUAL_SAMPLE_IDS) {
       const usual = plantOf(SAMPLES[id]);
       expect([usual.startup, usual.trips.startupPower, usual.reactivity.zeroRod, usual.start.load]).toEqual([null, null, usual.start.rod, usual.start.power]);
       expect(readStartup(usual, initialState(usual))).toBeNull();

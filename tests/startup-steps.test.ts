@@ -1,10 +1,10 @@
 // 起動の、刻みの粗さの誤差（ENG-05・TST-16。設計書 8.12、付録 G.5）
 import { describe, expect, it } from 'vitest';
-import { STARTUP_SAMPLES } from '../src/samples';
+import { SAMPLES } from '../src/samples';
 import { differences, type Gaps } from './checks/steps';
 import { type Json, put, startupJson } from './helpers';
 
-const { 'startup-approach-1': approach, 'startup-critical-1': critical } = STARTUP_SAMPLES;
+const { 'startup-approach-1': approach, 'startup-critical-1': critical } = SAMPLES;
 const loaded: Json = { ...critical, schedule: [...critical.schedule, { at: 3600, set: { load: 5 } }, { at: 5400, set: { load: 10 } }] };
 const pulled = (autoScram: boolean): Json => startupJson(put('schedule', [{ at: 10, set: { rod: 0 } }]), put('start.autoScram', autoScram));
 

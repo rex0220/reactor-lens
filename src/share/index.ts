@@ -1,9 +1,9 @@
 import { initialState, type Opening, type Plant, type PlantOf, type ReactorType, restoreState, SECTION_LENGTHS, type SectionLength, type State, type StateOf } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
 import { buildPlant, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf, usualOf } from './experiment';
-import { FIGURES, FIRST_LENGTH, FIRST_LOOK, type Look, SPANS, TABS, wavesOf } from './look';
+import { FIGURES, FIRST_LENGTH, firstLookOf, type Look, SPANS, TABS, wavesOf } from './look';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・7.10、SHR-01〜07）。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・7.10・8.10、SHR-01〜08）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
@@ -135,6 +135,7 @@ function readChoice<T extends string | number>(text: string | undefined, choices
 export function encodeShare<T extends ReactorType>({ sample, plant, opening: { state, before = null }, look, length }: Shared<T>): string | null {
   if ([state, before].some((each) => each !== null && restoreState<T>(plant, each) === null)) return null;
   const settings = settingsOf(plant);
+  const first = firstLookOf(plant);
   const now = writeState(state);
   const choose = <T extends string | number>(value: T, first: T): string => (value === first ? '' : String(value));
   /** 省けるものは空 */
@@ -144,10 +145,10 @@ export function encodeShare<T extends ReactorType>({ sample, plant, opening: { s
     set: differing(usualOf(sample), settings).map((key) => `${key}:${write(settings[key] as Written)}`).join(),
     now: before === null && now === writeState(initialState<T>(plant)) ? '' : now,
     last: before === null ? '' : writeState(before),
-    fig: choose(look.figure, FIRST_LOOK.figure),
-    wave: choose(look.wave, FIRST_LOOK.wave),
-    span: choose(look.span, FIRST_LOOK.span),
-    tab: choose(look.tab, FIRST_LOOK.tab),
+    fig: choose(look.figure, first.figure),
+    wave: choose(look.wave, first.wave),
+    span: choose(look.span, first.span),
+    tab: choose(look.tab, first.tab),
     len: choose(length, FIRST_LENGTH),
   };
   return KEYS.flatMap((key) => (values[key] === '' ? [] : [`${key}=${values[key]}`])).join('&');
@@ -191,10 +192,11 @@ export function decodeShare(text: string): ShareResult {
   const before = givenBefore === undefined ? undefined : restoreState(plant, givenBefore);
   if (state === null || before === null) return no('impossible');
 
-  const figure = readChoice(values.get('fig'), FIGURES, FIRST_LOOK.figure);
-  const wave = readChoice(values.get('wave'), wavesOf(plant), FIRST_LOOK.wave);
-  const span = readChoice(values.get('span'), SPANS, FIRST_LOOK.span);
-  const tab = readChoice(values.get('tab'), TABS, FIRST_LOOK.tab);
+  const first = firstLookOf(plant);
+  const figure = readChoice(values.get('fig'), FIGURES, first.figure);
+  const wave = readChoice(values.get('wave'), wavesOf(plant), first.wave);
+  const span = readChoice(values.get('span'), SPANS, first.span);
+  const tab = readChoice(values.get('tab'), TABS, first.tab);
   const length = readChoice(values.get('len'), SECTION_LENGTHS, FIRST_LENGTH);
   if (figure === null || wave === null || span === null || tab === null || length === null) return no('unreadable');
   return { ok: true, shared: { sample, plant, opening: { state, before }, look: { figure, wave, span, tab }, length } };

@@ -27,7 +27,10 @@ interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
 export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled, reason }: KnobSliderProps) {
   /** つまみをつかんでいる指（`pointerId`） */
   const held = useRef<number | null>(null);
-  const { draft, record, shown } = player;
+  const { draft, record, shown, plant } = player;
+  const { min, max } = RANGES[name];
+  /** かけられる負荷の上の端は、起動の原子炉だけ違う（STP-17） */
+  const most = name === 'load' && plant.startup !== null ? plant.startup.loadMax * 100 : max;
   const chosen = draft?.key === name ? draft.value : (controlOf(record.state.controls, name) as number | null);
   const value = chosen ?? (shown.state.type === 'bwr' ? shown.state.valve : 0);
   const written = chosen === null ? percent(value, 1) : knobPercent(value);
@@ -53,8 +56,8 @@ export function KnobSlider({ player, act, name, label, ariaLabel, step, disabled
       {label}
       <input
         type="range"
-        min={RANGES[name].min}
-        max={RANGES[name].max}
+        min={min}
+        max={most}
         step={step}
         value={Math.round(value * 1e6) / 1e4}
         disabled={disabled}

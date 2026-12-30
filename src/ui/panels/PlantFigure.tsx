@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { inspect, type ReactorType } from '../../engine';
 import type { Text } from '../../text';
-import { celsius, megawatts, percent, pressure } from '../../text/format';
+import { celsius, megawatts, percent, pressure, smallPercent, writerFor } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
 import type { Size } from '../hooks/use-size';
 import { drawingOf, frameFor, type Shape } from '../model/plant';
 import { BwrPlantFigure } from './BwrPlantFigure';
+import { widthOf } from './chart';
 import { lettering, Machinery, type MachineryPlaces, Marks, Pipe, type Place, Valve } from './plant-parts';
 
 /** 2 次系の置き方。1 次系の形は、どちらの並びでも同じ */
@@ -142,7 +143,8 @@ function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>
 
   const { word, pair } = lettering({ letter, isShort, isBare });
 
-  const waste = `${megawatts(reading.turbine - reading.electric + reading.dump)} MWt`;
+  const write = writerFor(plant);
+  const waste = write.thermal(reading.turbine - reading.electric + reading.dump);
   const [wasteX, wasteY, wasteAnchor] = labels.condenser;
   // 右の端では、1 行に入らない
   const condenser = isTall
@@ -150,6 +152,14 @@ function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>
     : [word('condenser', labels.condenser, t.condenser), pair('waste', [wasteX, wasteY + letter * 1.12, wasteAnchor], t.waste, waste)];
 
   const rods = percent(rod, 0);
+  const fissionX = 112;
+  /** 起動の小さい出力は、字が長い。名前を省く大きさでは、1 桁の数字で書く。それでも図の左の端を越えるなら、沸騰水型の逃がし弁と同じく「<1%」にする（8.8） */
+  const briefly = (share: number): string => {
+    const written = `${smallPercent(share * 100, 1).text}%`;
+    // 太い字の幅は見積もりなので、1 割の余裕を見る
+    return share < 0.01 && widthOf(written, letter) * 1.1 > fissionX - Number(viewBox.split(' ')[0]) ? '<1%' : written;
+  };
+  const fission = isShort && plant.startup !== null ? briefly(state.neutron) : write.share(state.neutron);
   const flow = percent(state.flow, state.flow < 0.1 ? 1 : 0);
   const relief = `${t.relief} ${isReliefOpen ? t.open : t.shut}`;
   const pump = `${t.pump} ${isPumpOn ? controls.on : controls.off}`;
@@ -158,7 +168,7 @@ function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>
       <Parts handle={handle} secondary={secondary} />
       {pair('rods', [112, 122, 'end'], t.rods, isShort ? rods : t.inserted(rods))}
       {pair('fuel', [112, 214, 'end'], t.fuel, celsius(reading.fuel, 0))}
-      {pair('fission', [112, 214 + letter * (isShort ? 1.6 : 2.6), 'end'], t.fission, percent(state.neutron, 1))}
+      {pair('fission', [fissionX, 214 + letter * (isShort ? 1.6 : 2.6), 'end'], t.fission, fission)}
       {pair('pressurizer', [292, 72, 'start'], t.pressurizer, pressure(state.pressure))}
       {word('relief', [250, Math.max(26, letter), 'end'], isShort ? (isReliefOpen ? t.open : '') : relief)}
       {pair('outlet', [218, 218, 'start'], t.outlet, celsius(reading.outlet, 1))}
@@ -168,7 +178,7 @@ function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>
       {word('turbine', labels.turbine, isShort ? percent(flows.turbine, 0) : `${t.turbine} ${percent(flows.turbine, 0)}`, isShort)}
       {pair('generator', labels.generator, t.generator, `${megawatts(reading.electric)} MWe`)}
       {isShort ? null : condenser}
-      {isShort ? null : word('dump', labels.dump, `${t.dump} ${flows.dump > 0 ? percent(flows.dump, 1) : t.shut}`)}
+      {isShort ? null : word('dump', labels.dump, `${t.dump} ${flows.dump > 0 ? write.share(flows.dump) : t.shut}`)}
     </svg>
   );
 }

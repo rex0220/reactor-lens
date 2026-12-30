@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Controls, initialState, parsePlant } from '../src/engine/pwr-only';
 import { type PwrSampleId as SampleId, SAMPLE_IDS, SAMPLES } from '../src/samples';
 import { changesFrom, differing, plantOf, type Settings, settingsOf, STANDARD, standardControls } from '../src/share/experiment';
-import { isDeepFrozen } from './helpers';
+import { isDeepFrozen, STARTUP_SAMPLE_IDS } from './helpers';
 
 // 組み替える値と、標準と違う値（UI-10、DEF-05。設計書 5.11、AD-26）
 
@@ -11,7 +11,9 @@ describe('組み替え（UI-10）', () => {
     expect(STANDARD.pwr).toEqual({ doppler: -2.5, moderator: -20, decay: true, auto: true });
     expect(standardControls(plantOf('steady-1'))).toEqual({ rod: 0.2, pump: true, pumpSpeed: 1, load: 1, autoScram: true, boron: null });
     // ホウ素の目標は、その実験の始めの濃度（6.8）
-    expect(SAMPLE_IDS.pwr.map((id) => standardControls(plantOf(id)).boron)).toEqual([null, null, null, null, 10, 800, 800]);
+    expect(SAMPLE_IDS.pwr.map((id) => standardControls(plantOf(id)).boron)).toEqual([null, null, null, null, 10, 800, 800, null, null]);
+    // 起動では、棒を全部入れて、負荷が無い（UI-25・8.9）
+    for (const id of STARTUP_SAMPLE_IDS) expect(standardControls(plantOf(id))).toEqual({ rod: 1, pump: true, pumpSpeed: 1, load: 0, autoScram: true, boron: null });
   });
 
   it.each(SAMPLE_IDS.pwr)('%s: 値を渡さなければ、実験の定義のまま', (id) => {

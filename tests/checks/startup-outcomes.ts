@@ -3,8 +3,8 @@ import { type Plant, readStartup, type State } from '../../src/engine/pwr-only';
 import { HOT_POWER } from '../../src/engine/constants';
 import { thermalPower, totalReactivity } from '../../src/engine/kinetics';
 import { currentReactivity } from '../../src/engine/state';
-import { STARTUP_SAMPLES, type StartupSampleId } from '../../src/samples';
-import { type Json, plantOf, put, TWELVE, variant } from '../helpers';
+import { SAMPLES } from '../../src/samples';
+import { type Json, plantOf, put, type StartupSampleId, TWELVE, variant } from '../helpers';
 import { runTicks } from '../run';
 import { type Report, Tally } from './report';
 import { cover, watchUse } from './unused';
@@ -115,7 +115,7 @@ export const STARTUP_CASE_NAMES = Object.keys(STARTUP_CASES) as StartupCaseName[
 /** 場合の定義。`index` が `null` なら、標準の値 */
 export function startupCaseJson(name: StartupCaseName, index: number | null): Json {
   const { id, change }: Case = STARTUP_CASES[name];
-  const json: Json = index === null ? structuredClone(STARTUP_SAMPLES[id]) : variant(STARTUP_SAMPLES[id], index);
+  const json: Json = index === null ? structuredClone(SAMPLES[id]) : variant(SAMPLES[id], index);
   change(json);
   return json;
 }

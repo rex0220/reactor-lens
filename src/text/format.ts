@@ -72,3 +72,108 @@ export function shortClock(seconds: number): string {
   const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
   return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
 }
+
+// 小さい値（設計書 8.8）。定格の 100 億分の 1 から定格までを、大きさの分かる字で書く。起動の原子炉だけで使う。
+// 先に桁を丸め、丸めた数から、書き方を選んで字を作る。丸めるのは 1 回だけ。
+
+/** 書いた字と、丸めた数。増えたか減ったかは、この数で比べる */
+export interface Written {
+  readonly text: string;
+  readonly value: number;
+}
+/** いちばん下の桁が、10 の何乗の位かも持つ */
+export interface Placed extends Written {
+  readonly place: number;
+}
+
+/** n 桁の数字に丸めた数 */
+const roughly = (value: number, n: number): number => Number(value.toPrecision(n));
+/** 10 の何乗の位から始まる数か */
+const exponentOf = (value: number): number => Number(value.toExponential().split('e')[1]);
+const RAISED = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const powerOfTen = (exponent: number): string => `10${exponent < 0 ? '⁻' : ''}${[...String(Math.abs(exponent))].map((digit) => RAISED[Number(digit)]).join('')}`;
+/** 丸めた数を、n 桁の数字で書く */
+const digitsOf = (near: number, n: number): string => fixed(near, Math.max(0, n - 1 - exponentOf(near)));
+/** 「7.7×10⁻⁸」 */
+const scientific = (near: number, n: number): string => `${near.toExponential(n - 1).split('e')[0]}×${powerOfTen(exponentOf(near))}`;
+/** 大きさだけを `write` で書き、負の数に「−」を付ける */
+function mirrored(value: number, write: (size: number) => Placed): Placed {
+  const written = write(Math.abs(value));
+  return value < 0 && written.value !== 0 ? { ...written, text: `−${written.text}`, value: -written.value } : written;
+}
+/** 書いた数どうしの差を、同じ書き方で書く。桁は、2 つの数の、粗いほうにそろえる。`write` は、値と、数字の桁を受け取る */
+export function gapText(from: Placed, to: Placed, write: (value: number, n: number) => Placed): string {
+  const gap = roughly(to.value - from.value, 12); // 引き算の丸めを除く
+  if (gap === 0) return `±${write(0, 1).text}`;
+  const { text } = write(gap, Math.max(exponentOf(gap) - Math.max(from.place, to.place) + 1, 1));
+  return gap > 0 ? `+${text}` : text;
+}
+
+/** これより小さい割合（%）は、10 の何乗かを付けて書く。波形の目盛りの字も、同じ境で分ける */
+const LEAST_PLAIN = -4;
+/** 割合（%）の数。`n` は、1% より小さいときの、数字の桁 */
+export const smallPercent = (value: number, n = 2): Placed =>
+  mirrored(value, (size) => {
+    const near = roughly(size, n);
+    if (near === 0) return { text: '0', value: 0, place: -Infinity };
+    if (near >= 1) return { text: fixed(size, 1), value: rounded(size, 1), place: -1 };
+    return { text: exponentOf(near) >= LEAST_PLAIN ? digitsOf(near, n) : scientific(near, n), value: near, place: exponentOf(near) + 1 - n };
+  });
+/** 1 目盛りごとに 10 倍になる縦軸の、目盛りの字 */
+export const decade = (exponent: number): string => (exponent >= LEAST_PLAIN ? fixed(10 ** exponent, Math.max(0, -exponent)) : powerOfTen(exponent));
+
+/** これより小さい熱（W）は、10 の何乗かを付けて書く */
+const LEAST_WATTS = 0.001;
+/** 熱（W を受け取る）。`large` は、100 万 W 以上のときの単位 */
+export const smallHeat = (watts: number, large: 'MWt' | 'MW'): Placed =>
+  mirrored(watts, (size) => {
+    const near = roughly(size, 3);
+    if (near === 0) return { text: '0 W', value: 0, place: -Infinity };
+    if (near >= 1e8) return { text: `${megawatts(size)} ${large}`, value: rounded(size / 1e6, 0) * 1e6, place: 6 };
+    if (near < LEAST_WATTS) return { text: `${scientific(near, 3)} W`, value: near, place: exponentOf(near) - 2 };
+    const [unit, name] = near >= 1e6 ? [1e6, large] : near >= 1e3 ? [1e3, 'kW'] : [1, 'W'];
+    return { text: `${digitsOf(near / unit, 3)} ${name}`, value: near, place: exponentOf(near) - 2 };
+  });
+/** 出入りした熱（J を受け取る）。`megajoules()` と同じく、いちばん大きいものにそろえる。小さければ、単位も替える */
+export function smallJoules(joules: number, largest: number): string {
+  if (largest >= 1e6) return megajoules(joules, largest);
+  return largest >= 1e3 ? `${signed(joules / 1e3, 2)} kJ` : `${signed(joules, 2)} J`;
+}
+
+/** 倍率に付ける、大きい数の単位。大きいものから */
+export type LargeUnits = readonly (readonly [least: number, name: string])[];
+/** 倍率の数。`n` は、数字の桁 */
+export const multiple = (value: number, units: LargeUnits, n = 3): Placed =>
+  mirrored(value, (size) => {
+    const near = roughly(size, n);
+    if (near === 0) return { text: '0', value: 0, place: -Infinity };
+    const place = exponentOf(near) + 1 - n;
+    if (near < 0.01) return { text: scientific(near, n), value: near, place };
+    const [unit, name] = units.find(([least]) => near >= least) ?? [1, ''];
+    return { text: `${digitsOf(near / unit, n)}${name}`, value: near, place };
+  });
+
+/** 10 倍になるまでの時間（秒を受け取る）。`under` は、1 秒より短いときの字 */
+export function tenfoldTime(seconds: number, { hour, minute, second }: TimeUnits, under: string): Written {
+  if (seconds < 1) return { text: under, value: 0 };
+  const whole = Math.round(seconds);
+  if (whole < 60) return { text: `${whole} ${second}`, value: whole };
+  if (whole < 3600) return { text: `${Math.floor(whole / 60)} ${minute} ${whole % 60} ${second}`, value: whole };
+  return { text: `${fixed(whole / 3600, 1)} ${hour}`, value: rounded(whole / 3600, 1) * 3600 };
+}
+
+/** 「10⁻⁸」を、読み上げられる字に替える。無ければ、そのまま */
+export const spoken = (written: string, say: (exponent: string) => string): string => written.replace(/10(⁻?)([⁰¹²³⁴-⁹]+)/g, (_, minus: string, digits: string) => say(`${minus && '-'}${[...digits].map((digit) => RAISED.indexOf(digit)).join('')}`));
+
+/** 出力と熱の書き方。割合は定格を 1 とし、熱は W */
+export interface PowerWriter {
+  readonly share: (share: number) => string;
+  /** 原子炉の熱（MWt） */
+  readonly thermal: (watts: number) => string;
+  /** 出入りする熱（MW） */
+  readonly heat: (watts: number) => string;
+}
+const USUAL: PowerWriter = { share: (share) => percent(share, 1), thermal: (watts) => `${megawatts(watts)} MWt`, heat: (watts) => `${megawatts(watts)} MW` };
+const SMALL: PowerWriter = { share: (share) => `${smallPercent(share * 100).text}%`, thermal: (watts) => smallHeat(watts, 'MWt').text, heat: (watts) => smallHeat(watts, 'MW').text };
+/** その原子炉の書き方。起動の原子炉だけ、小さい値の書き方にする */
+export const writerFor = ({ startup }: { readonly startup: object | null }): PowerWriter => (startup === null ? USUAL : SMALL);

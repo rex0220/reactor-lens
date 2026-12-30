@@ -1,5 +1,5 @@
 // 製品の画面の動きを調べる（設計書 5.14、付録 C.7）。使い方は check-screen.mjs と同じ。node check-move.mjs [組: keys / form / run / wave / step / compare / back] [波形の組] [横軸の番号]。form は、キーボードだけで組み替えて戻す。compare は、「前と後」を開いて run と同じことをする。後ろに速さを書けば、それだけ。run help は、使い方の案内を開いたまま測る。back は、「前と後」を開いたまま、10 分の区間の途中へ戻る。slow は、キセノンの波形を 2 日ぶん出したまま、動かして、1 時間と 24 時間を進める
-// SAMPLE=xenon-day-1 のように書けば、keys と run で使う実験を替える（設計書 付録 C.17）
+// SAMPLE=xenon-day-1 のように書けば、keys と run と wave で使う実験を替える（設計書 付録 C.17）
 import { launch } from './chrome.mjs';
 const part = process.argv[2];
 const sample = process.env.SAMPLE;
@@ -53,7 +53,7 @@ if (part === 'form') {
   await key('Tab', 9); console.log('次の Tab:', await focused());
 }
 // wave は、波形を大きくして、run と同じことをする
-if (part === 'wave') { await click('波形'); await click(process.argv[3] ?? '出力と反応度'); await page.run(`document.querySelector('[role=group][aria-label="横軸の長さ"]').children[${process.argv[4] ?? 0}].click()`); }
+if (part === 'wave') { if (sample) await choose(sample); await click('波形'); await click(process.argv[3] ?? '出力と反応度'); await page.run(`document.querySelector('[role=group][aria-label="横軸の長さ"]').children[${process.argv[4] ?? 0}].click()`); }
 // 組み替える前を、10 分ずつ 4 時間動かしておく。同じ時刻の値は、区間の途中から計算し直すことになる
 const rebuild = async () => {
   await choose('rod-out-1'); await click('10 分'); for (let i = 0; i < 24; i += 1) { await click('Step ▶'); await sleep(700); }
@@ -70,6 +70,8 @@ if (part === 'slow') {
 }
 if (part === 'run' || part === 'wave' || part === 'compare' || part === 'slow') for (const speed of part === 'compare' ? process.argv.slice(3) : ['1 倍', '10', '100', '1000']) {
   if (part === 'compare') await rebuild(); else if (part !== 'slow') await choose(sample ?? 'rod-out-1');
+  // 起動の実験は、臨界のできごとで止まる。測っている間は止めない
+  if (sample?.startsWith('startup')) await page.run(`(() => { const e = [...document.querySelectorAll('.controls label')].find((x) => x.textContent.trim() === 'できごとで止める').querySelector('input'); if (e.checked) e.click(); })()`);
   await click(speed); await click('▶ Run');
   if (part === 'run' && process.argv[3] === 'help') await page.run(`void (document.querySelector('dialog') ?? document.querySelector('header button[aria-haspopup=dialog]').click())`);
   await sleep(300);

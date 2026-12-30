@@ -1,6 +1,5 @@
 // 共有 URL の書き方・検査・開いた履歴（SHR-01〜05、STP-10、設計書 5.12）
 import { describe, expect, it } from 'vitest';
-import type { State as AnyState } from '../src/engine';
 import { createSession, initialState, inspect, LAST_TICK, type Plant, restoreState, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
 import { SAMPLE_IDS, type PwrSampleId as SampleId, SAMPLES } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH, type Shared, type ShareProblem } from '../src/share';
@@ -10,30 +9,7 @@ import { openStart, textOf } from '../src/ui/model/opened';
 import { createPlayer } from '../src/ui/model/player';
 import { FAST_SAMPLE_IDS, randomNumbers } from './helpers';
 import { productRecords } from './records';
-import { checkReopen, go, opened, play, problem, read, settle, written } from './share-tools';
-
-/** 状態の中の、すべての値。文書の表の順に並べる（5.12）。加圧水型だけ */
-const valuesOf = (state: AnyState): readonly unknown[] => {
-  if (state.type !== 'pwr') throw new Error('加圧水型の状態ではありません');
-  return pwrValues(state);
-};
-const pwrValues = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls: c }: State): readonly unknown[] => [
-  tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', c.rod, c.pump, c.pumpSpeed, c.load,
-  ...(slow === null ? [] : [slow.iodine, slow.xenon, slow.boron, c.boron]),
-  c.autoScram,
-];
-const isSame = (one: AnyState, other: AnyState): boolean => {
-  const [left, right] = [valuesOf(one), valuesOf(other)];
-  return left.length === right.length && one.applied === other.applied && left.every((value, i) => Object.is(value, right[i]));
-};
-/** 1 つの鍵の中身 */
-const partOf = (text: string, key: string): string => text.split('&').find((item) => item.startsWith(`${key}=`))!.slice(key.length + 1);
-/** 1 つの鍵の、いくつめかの値を書き換える */
-const swap = (text: string, key: string, index: number, value: string): string => {
-  const values = partOf(text, key).split(',');
-  values[index] = value;
-  return text.replace(`${key}=${partOf(text, key)}`, `${key}=${values.join()}`);
-};
+import { checkReopen, go, isSame, opened, partOf, play, problem, read, settle, swap, valuesOf, written } from './share-tools';
 
 describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
   it.each([1, 2, 3, 4])('種 %d: 組み替えと操作を混ぜた、すべての記録と直前の記録が、ビットまで同じに戻り、2,000 文字に収まる', (seed) => {
@@ -66,7 +42,7 @@ describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
 
   it('見え方と 1 区間の長さの、すべての組（SHR-03）', () => {
     let count = 0;
-    for (const sample of ['rod-out-1', 'xenon-pit-1'] as const) {
+    for (const sample of ['rod-out-1', 'xenon-pit-1', 'startup-critical-1'] as const) {
       const player = go(play(sample), 1);
       for (const figure of FIGURES) for (const wave of wavesOf(player.plant)) for (const span of SPANS) for (const tab of TABS) for (const length of SECTION_LENGTHS) {
         const look: Look = { figure, wave, span, tab };
@@ -75,8 +51,8 @@ describe('共有 URL の往復（SHR-01・SHR-03・SHR-05）', () => {
         count += 1;
       }
     }
-    // 「キセノン」の波形は、計算する実験だけにある
-    expect(count).toBe(3 * (2 + 3) * 5 * 4 * 5);
+    // 「キセノン」の波形は、計算する実験だけに、「起動」の波形は、起動の実験だけにある（SHR-03）
+    expect(count).toBe(3 * (2 + 3 + 3) * 5 * 4 * 5);
   });
 });
 

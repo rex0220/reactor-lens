@@ -1,11 +1,12 @@
 import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type PlantOf, type ReactorType, type Readings, type ReadingsOf, type State } from '../../engine';
 import { differing, type SettingKey, type Settings, settingsOf } from '../../share/experiment';
 import { COEFFICIENT_UNITS, endText, settingText, type Text, writeNumber } from '../../text';
-import { clock, fixed, inCelsius, signed, subtract } from '../../text/format';
+import { clock, fixed, gapText, inCelsius, multiple, type Placed, signed, smallPercent, subtract } from '../../text/format';
 import { COMPARISONS, type ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Operation, Rebuild, Side } from '../model/compare';
 import { Button, Segments } from './Button';
+import { Said } from './Said';
 
 /** 並べる値 1 つ。`T` は炉型 */
 interface Column<T extends ReactorType = ReactorType> {
@@ -14,9 +15,14 @@ interface Column<T extends ReactorType = ReactorType> {
   readonly of: (readings: ReadingsOf<T>, plant: PlantOf<T>) => number;
   /** キセノンとホウ素を計算する原子炉だけの値か */
   readonly isSlow?: boolean;
+  /** 小さい値の書き方（8.8）。`n` は、数字の桁。無ければ、小数 `digits` 桁 */
+  readonly write?: (value: number, n?: number) => Placed;
 }
 // 並べる値（5.11・7.8）。単位と桁は、計測の欄と解説にそろえる
 const POWER: Column = { unit: '%', digits: 1, of: ({ power }, { rated }) => (power / rated.power) * 100 };
+/** 起動では、熱出力も、小さい値の書き方にする */
+const SMALL_POWER: Column = { ...POWER, write: smallPercent };
+const powerFor = ({ startup }: Plant): Column => (startup === null ? POWER : SMALL_POWER);
 const ELECTRIC: Column = { unit: 'MWe', digits: 0, of: ({ electric }) => electric / 1e6 };
 const RODS: Column = { unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity.rods * 1e5 };
 const DOPPLER: Column = { unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity.doppler * 1e5 };
@@ -24,7 +30,7 @@ const FUEL: Column = { unit: '℃', digits: 1, of: ({ fuel }) => inCelsius(fuel)
 const FLOW: Column = { unit: '%', digits: 1, of: ({ flow }) => flow * 100 };
 const pressureOf = (digits: number): Column => ({ unit: 'MPa', digits, of: ({ pressure }) => pressure / 1e6 });
 const pcm = (key: 'moderator' | 'xenon' | 'boron'): Column<'pwr'> => ({ unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity[key] * 1e5 });
-const PWR: Readonly<Record<keyof Text['compare']['quantities'], Column<'pwr'>>> = {
+const PWR: Readonly<Record<Exclude<keyof Text['compare']['quantities'], 'times'>, Column<'pwr'>>> = {
   power: POWER,
   electric: ELECTRIC,
   rods: RODS,
@@ -40,8 +46,13 @@ const PWR: Readonly<Record<keyof Text['compare']['quantities'], Column<'pwr'>>> 
   flow: FLOW,
 };
 type Named<T extends ReactorType> = readonly [name: string, column: Column<T>];
-const pwrColumns = ({ slow }: Plant, { compare: { quantities } }: Text): readonly Named<'pwr'>[] =>
-  (Object.keys(PWR) as (keyof typeof PWR)[]).filter((key) => slow !== null || !PWR[key].isSlow).map((key) => [quantities[key], PWR[key]]);
+function pwrColumns(plant: Plant, { compare: { quantities, timesUnit }, startup: { large } }: Text): readonly Named<'pwr'>[] {
+  const keys = (Object.keys(PWR) as (keyof typeof PWR)[]).filter((key) => plant.slow !== null || !PWR[key].isSlow);
+  if (plant.startup === null) return keys.map((key) => [quantities[key], PWR[key]]);
+  // 起動で見るのは、熱出力と中性子の倍率。並べて先頭に置く
+  const times: Column<'pwr'> = { unit: timesUnit, digits: 0, of: ({ neutron }, { start }) => neutron / start.power, write: (value, n) => multiple(value, large, n) };
+  return [[quantities.power, SMALL_POWER], [quantities.times, times], ...keys.filter((key) => key !== 'power').map((key): Named<'pwr'> => [quantities[key], PWR[key]])];
+}
 const bwrColumns = ({ compare: { quantities: t }, bwr: { compare: b } }: Text): readonly Named<'bwr'>[] => [
   [t.power, POWER],
   [t.electric, ELECTRIC],
@@ -64,9 +75,14 @@ interface Moment {
 const timeOf = ({ ticksPerSecond }: Plant, tick: number, { time }: Text): string => clock(tick / ticksPerSecond, time);
 
 /** 2 つの数。反応度は、釣り合いからの変化なので、符号を付ける */
-function rowOf(name: string, { unit, digits }: Pick<Column, 'unit' | 'digits'>, from: number, to: number, { compare: t }: Text, note?: string): Row {
+function rowOf(name: string, { unit, digits, write: writeSmall }: Pick<Column, 'unit' | 'digits' | 'write'>, from: number, to: number, { compare: t }: Text, note?: string): Row {
+  const named = t.named(name, note === undefined ? unit : `${unit}${t.joint}${note}`);
+  if (writeSmall !== undefined) {
+    const [before, after] = [writeSmall(from), writeSmall(to)];
+    return [named, before.text, after.text, gapText(before, after, writeSmall)];
+  }
   const write = unit === 'pcm' ? signed : fixed;
-  return [t.named(name, note === undefined ? unit : `${unit}${t.joint}${note}`), write(from, digits), write(to, digits), subtract(from, to, digits)];
+  return [named, write(from, digits), write(to, digits), subtract(from, to, digits)];
 }
 /** 2 つの瞬間の値。どちらも、同じ炉型の原子炉 */
 function readingRows(before: Moment, after: Moment, text: Text): readonly Row[] {
@@ -89,7 +105,8 @@ interface TableProps {
   readonly rows: readonly Row[];
   readonly text: Text;
 }
-function Table({ label, columns, rows, text: { compare: t } }: TableProps) {
+function Table({ label, columns, rows, text }: TableProps) {
+  const { compare: t } = text;
   return (
     <table className="compare w-full" aria-label={label}>
       <thead>
@@ -107,9 +124,11 @@ function Table({ label, columns, rows, text: { compare: t } }: TableProps) {
         {rows.map(([name, before, after, change]) => (
           <tr key={name}>
             <th scope="row">{name}</th>
-            <td>{before}</td>
-            <td>{after}</td>
-            <td>{change}</td>
+            {[before, after, change].map((written, i) => (
+              <td key={i}>
+                <Said text={text}>{written}</Said>
+              </td>
+            ))}
           </tr>
         ))}
       </tbody>
@@ -150,7 +169,7 @@ function RebuildTable({ rebuild, text }: { readonly rebuild: Rebuild | null; rea
   const rows: readonly Row[] = [
     ...(changed.length > 0 ? changed : [both(t.unchanged.name, () => t.unchanged.value)]),
     power,
-    rowOf(t.highest, POWER, (before.highest / before.plant.rated.power) * 100, (after.highest / after.plant.rated.power) * 100, text, since === 0 ? undefined : t.since(timeOf(after.plant, since, text))),
+    rowOf(t.highest, powerFor(after.plant), (before.highest / before.plant.rated.power) * 100, (after.highest / after.plant.rated.power) * 100, text, since === 0 ? undefined : t.since(timeOf(after.plant, since, text))),
     both(t.scram.name, ({ plant, state: { scram } }) => (scram === null ? t.scram.none : t.scram.at(timeOf(plant, scram.tick, text), events.scrams[scram.reason]))),
     both(t.end.name, ({ plant, state }) => {
       const { end } = inspect(plant, state);

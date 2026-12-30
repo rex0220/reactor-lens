@@ -31,6 +31,8 @@ export interface BwrPlant {
   readonly trips: { readonly power: number; readonly highPressure: number };
   /** キセノンとホウ素は計算しない（Q27） */
   readonly slow: null;
+  /** 起動は、加圧水型だけ（DEF-15） */
+  readonly startup: null;
   /** 計算の範囲の端にする、燃料の温度（K） */
   readonly fuelLimit: number;
   /** 釣り合った初めの状態。反応度は、ここからの変化で表す */
@@ -94,6 +96,7 @@ export function compileBwr(definition: BwrDefinition, ticksPerSecond = TICKS_PER
     flowRate: fromPercent(recirculation.rate),
     trips: { power: fromPercent(trips.power), highPressure: trips.highPressure * MPA },
     slow: null,
+    startup: null,
     fuelLimit: toKelvin(core.fuelLimit),
     start: {
       power: startPower,

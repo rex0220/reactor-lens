@@ -4,7 +4,7 @@ import { SAMPLES } from '../src/samples';
 import { SPANS } from '../src/share/look';
 import { type Point, QUANTITIES, SLOW_QUANTITIES, valueAt } from '../src/ui/model/line';
 import { createPlayer } from '../src/ui/model/player';
-import { currentOf, digitsFor, labelsFor, pastOf, pathOf, rangeOf, reachOf, thinned, ticksOf, timesIn, visibleOf, widthFor } from '../src/ui/model/plot';
+import { currentOf, decadesOf, digitsFor, labelsFor, pastOf, pathOf, rangeOf, reachOf, thinned, ticksOf, timesIn, visibleOf, widthFor } from '../src/ui/model/plot';
 import { plantOf, randomNumbers } from './helpers';
 import type { Player } from './pwr';
 
@@ -146,6 +146,16 @@ describe('縦と横の目盛り（UI-06）', () => {
     expect(ticksOf(0, 0, 4, 20).values).toEqual([-10, -5, 0, 5, 10]);
     expect(ticksOf(0.5, 1, 4, 10, true).values).toEqual([0, 5, 10]);
     expect(ticksOf(15.5, 15.5, 4, 0.2, true).values).toEqual([15.4, 15.45, 15.5, 15.55, 15.6]);
+  });
+  it('10 倍ごとの目盛り: 下は 10⁻⁸ か、値の入る所まで。上は、値が入る、いちばん小さい 10 の何乗か。2 桁より狭くしない（8.8）', () => {
+    const range = (least: number, most: number): readonly number[] => {
+      const { low, high, step: size, values } = decadesOf(least, most);
+      expect([size, values]).toEqual([1, Array.from({ length: high - low + 1 }, (_, i) => low + i)]);
+      return [low, high];
+    };
+    // 始め、10 倍を越える前と後、ちょうど目盛りの上（対数の丸めを含む）、1 時間後、定格の 138 倍
+    expect([[-7.11, -7.11], [-7.11, -6.001], [-7.11, -5.999], [-7.11, -5], [-7.11, -5 + 1e-12], [-7.11, 0.34], [-7.11, 4.14]].map(([least, most]) => range(least!, most!))).toEqual([[-8, -6], [-8, -6], [-8, -5], [-8, -5], [-8, -5], [-8, 1], [-8, 5]]);
+    expect([[-8, -7.5], [-8.001, -7.5], [-9.2, -8.7], [-9.2, -6.5], [-321.3, -321.3]].map(([least, most]) => range(least!, most!))).toEqual([[-8, -6], [-9, -7], [-10, -8], [-10, -6], [-322, -320]]);
   });
   it('目盛りの数は、刻みに要る桁で書く', () => {
     expect([1000, 10, 1, 0.5, 0.2, 0.05, 0.001].map(digitsFor)).toEqual([0, 0, 0, 1, 1, 2, 3]);

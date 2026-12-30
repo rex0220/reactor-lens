@@ -10,7 +10,7 @@ const only = process.env.ONLY?.split(',');
 const sizes = SIZES.filter(([w, h]) => only?.includes(`${w}x${h}`) ?? true);
 const picked = process.env.SCENES?.split(',');
 // 前の場面の続きになる場面は、同じ組に入れる
-const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉'], ['泡でスクラム'], ['開き始めの逃がし弁']];
+const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉'], ['泡でスクラム'], ['開き始めの逃がし弁'], ['起動', '棒を抜いた後'], ['熱が出た後', '起動のスクラム']];
 const scenes = CHAINS.map((chain) => chain.filter((scene) => picked?.includes(scene) ?? true)).filter((chain) => chain.length > 0).filter((_, i) => i % parts === part).flat();
 const shots = process.argv[5];
 // 公開した版と比べるときは、その版のビルドを別のポートで出し、ADDRESS=http://localhost:4418/ のように選ぶ
@@ -104,7 +104,20 @@ const tools = `(() => {
       segments(['大きく見る図', 'Large figure']).children[0].click(); await drawn();
       if (one('[data-part=relief]').dataset.open !== 'true' || !/1% 未満/.test(one('.figure svg').getAttribute('aria-label'))) add('逃がし弁が開き始めでない', one('.figure svg').getAttribute('aria-label'));
     },
+    // 起動。波形の組は 3 つで、小さい値の書き方。始めは「7.7×10⁻⁸%」（8.8）
+    '起動': () => choose('startup-approach-1'),
+    // 動いている間の「いまの増え方で、10 倍まで 59 分 59 秒」と「釣り合う量は 1.90 倍」。棒は、つまみで抜く
+    '棒を抜いた後': async () => {
+      await slide(0, 100, 0.5, 60); await press(NEXT); await long('1 分'); await step();
+      if (!/いまの増え方で、10 倍まで \\d+ 分 \\d+ 秒/.test(one('.meters').textContent)) add('10 倍までの時間が出ない', one('.meters').textContent);
+    },
+    // 1 時間後。倍率が「2,840 万倍」「28.4 million」になる
+    '熱が出た後': async () => { await choose('startup-critical-1'); for (let i = 0; i < 3; i += 1) await press(NEXT); if (!/2,8\\d0 万倍/.test(one('.meters').textContent)) add('倍率が違う', one('.meters').textContent); },
+    // 波形の反応度の段に「−10,000」と書く
+    '起動のスクラム': async () => { controls().findLast((e) => e.textContent === 'スクラム').click(); await drawn(); await long('1 分'); await step(); await step(); },
   };
+  /** 1 区間の長さを選ぶ */
+  const long = async (name) => { [...segments(['1 区間', 'Section']).children].find((e) => e.textContent === name).click(); await drawn(); };
   const step = () => press(controls().findIndex((e) => e.textContent === 'Step ▶'));
   /** 操作のつまみと入り切りを、日本語の名前で選ぶ。見える字の始まりで比べる */
   const labels = () => [...document.querySelectorAll('.controls label')].filter((e) => !e.querySelector('label'));
@@ -117,23 +130,24 @@ const tools = `(() => {
   const copy = async () => { one('header button').click(); await new Promise((ok) => setTimeout(ok, 100)); await drawn(); };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
   const resized = async (w, h) => { for (let i = 0; i < 100 && (innerWidth !== w || innerHeight !== h); i += 1) await new Promise((ok) => requestAnimationFrame(ok)); if (innerWidth !== w || innerHeight !== h) throw new Error('窓が替わらない ' + w + '×' + h); };
-  let scene = '', turn = 0, lang = 'ja', fig = 0, isSlow = false, isBwr = false;
+  let scene = '', turn = 0, lang = 'ja', fig = 0, isSlow = false, isBwr = false, isStartup = false;
   /** 場面を作る。図の数を返す */
   const start = async (name) => {
     [scene, turn] = [name, Object.keys(SCENES).indexOf(name)];
     one('button[lang=ja]').click(); await drawn(); // 前の場面は、英語で終わっている
     await SCENES[name]();
     isSlow = one('.page.slow') !== null;
+    isStartup = one('select').value.startsWith('startup');
     isBwr = one('select').value.startsWith('bwr'); // 英語では字が長く、幅 1280 だけ 3 段になる（付録 C.23）
     if (isSlow !== SLOW.includes(scene)) add('計算する実験かどうかが違う', scene);
-    return isSlow ? 5 : 4;
+    return isSlow || isStartup ? 5 : 4;
   };
-  /** 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。横軸の長さと値の欄は、場面と図ごとに替える */
+  /** 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。起動では、波形が、起動・出力と反応度・温度と圧力の 3 つ。横軸の長さと値の欄は、場面と図ごとに替える */
   const show = async (language, figure) => {
     [lang, fig] = [language, figure];
     one('button[lang=' + lang + ']').click(); await drawn();
     segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
-    if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2, 0, 1][turn]].click(); await drawn(); }
+    if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2, 0, 1, 2, 1, 2, 2][turn]].click(); await drawn(); }
     segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
   };
   /** いまの場面を、窓の大きさを替えて調べる。狭い窓では、畳んだ欄を開いた所も */
@@ -163,7 +177,7 @@ const tools = `(() => {
       for (const svg of document.querySelectorAll('svg')) { const r = box(svg); if (r.width === 0) continue; const texts = [...svg.querySelectorAll('text')]; const boxes = texts.map(box);
         for (const t of texts) if (parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a < 11.99) add('図の文字が小さい', at);
         boxes.forEach((b, i) => { if (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 2) add('図の文字がはみ出す', at + ' ' + texts[i].textContent); boxes.slice(i + 1).forEach((c, j) => { if (hit(b, c, 2.5)) add('図の文字が重なる', at + ' ' + texts[i].textContent + ' × ' + texts[i + 1 + j].textContent); }); }); }
-      if (['定格', '谷', '沸騰水型'].includes(scene) && fig === 0 && lang === 'ja' && !open) (heights[here()] ??= {})[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
+      if (['定格', '谷', '沸騰水型', '起動'].includes(scene) && fig === 0 && lang === 'ja' && !open) (heights[here()] ??= {})[scene] = ({ page: document.documentElement.scrollHeight, figure: Math.round(box(area).height), values: Math.round(box(one('.values')).height), controls: Math.round(box(one('.controls')).height), text: one('.figure svg').getAttribute('font-size').slice(0, 4), mini: Math.round(box(one('.minis > section') ?? document.body).height) });
     }
   };
   const result = () => ({ count, heights, out: Object.fromEntries(Object.entries(out).map(([at, each]) => [at, Object.entries(each).map(([k, v]) => [k, v.length, v.slice(0, 3)])])) });

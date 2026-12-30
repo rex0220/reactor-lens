@@ -1,14 +1,13 @@
 // 起動の 2 つの実験（要件 13.5、設計書 8.7）。標準の値での結果
 import { describe, expect, it } from 'vitest';
 import { advance, type Change, initialState, inspect, type Plant, type PlantEvent, readStartup, type State, withControls } from '../src/engine/pwr-only';
-import { STARTUP_SAMPLES, type StartupSampleId } from '../src/samples';
+import { SAMPLES } from '../src/samples';
 import { every } from './checks/report';
 import { checkStartupOutcomes, distinct, forecastFrom, observeStartup, STARTUP_CASES, type StartupCaseName, startupCaseJson } from './checks/startup-outcomes';
-import { COMBINATIONS, plantOf, put, startupJson } from './helpers';
+import { COMBINATIONS, plantOf, put, STARTUP_SAMPLE_IDS, startupJson } from './helpers';
 import { named, runTicks } from './run';
 
-const IDS = Object.keys(STARTUP_SAMPLES) as StartupSampleId[];
-const critical = plantOf(STARTUP_SAMPLES['startup-critical-1']);
+const critical = plantOf(SAMPLES['startup-critical-1']);
 /** 予定の操作だけで、1 時間おいた「臨界を越える」 */
 const hour = runTicks(critical, 3600);
 /** `from` に操作を入れて、`seconds` 秒進める。範囲の端に着いたら例外にする */
@@ -34,8 +33,8 @@ const dumped = (state: State): number => (inspect(critical, state).dump / critic
 describe('2 つの実験の定義', () => {
   it('標準の値の起動の定義と違うのは、名前と予定の操作だけ', () => {
     const { name: _, schedule: __, ...values } = startupJson();
-    const all = IDS.map((id) => {
-      const { name, schedule, ...rest } = STARTUP_SAMPLES[id];
+    const all = STARTUP_SAMPLE_IDS.map((id) => {
+      const { name, schedule, ...rest } = SAMPLES[id];
       expect(rest).toEqual(values);
       return [id, name, schedule];
     });
@@ -45,8 +44,8 @@ describe('2 つの実験の定義', () => {
     ]);
   });
 
-  it.each(IDS)('%s: 1 刻みずつ進めるテストの道具は、advance() と同じ状態とできごとになる', (id) => {
-    const plant = plantOf(STARTUP_SAMPLES[id]);
+  it.each(STARTUP_SAMPLE_IDS)('%s: 1 刻みずつ進めるテストの道具は、advance() と同じ状態とできごとになる', (id) => {
+    const plant = plantOf(SAMPLES[id]);
     let state: State = initialState(plant);
     const events: PlantEvent[] = [];
     while (state.tick < 330 * 200) {
@@ -63,7 +62,7 @@ describe('2 つの実験の定義', () => {
 
 describe('臨界に近づける', () => {
   it('抜くたびに増えて、また落ち着く。臨界の見込みは、近づくほど当たる', () => {
-    const plant = plantOf(STARTUP_SAMPLES['startup-approach-1']);
+    const plant = plantOf(SAMPLES['startup-approach-1']);
     const { state, events } = runTicks(plant, 910);
     expect(named(plant, events)).toEqual(['scheduled 10.000', 'rod-arrived 86.000', 'scheduled 310.000', 'rod-arrived 321.400', 'scheduled 610.000', 'rod-arrived 617.600']);
     // 熱は出ていない

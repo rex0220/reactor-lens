@@ -1,10 +1,11 @@
-import type { ControlsOf, RangeEndOf, ReactorType, ScramReason, SectionLength } from '../engine';
+import type { ControlsOf, NoTenfold, RangeEndOf, ReactorType, ScramReason, SectionLength } from '../engine';
 import type { BwrPending, BwrPlace, Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';
 import type { ShareProblem } from '../share';
 import type { Figure, Span, Tab, Wave } from '../share/look';
 import type { BwrDestinationWords, BwrReliefWords, PressureWords, ReasonWords } from './bwr-story';
+import type { LargeUnits } from './format';
 import type { DestinationWords, OffsetWords, ReliefWords, XenonWords } from './story';
 import type { LegWords } from './story-parts';
 
@@ -42,6 +43,9 @@ const raised = (isRaising: boolean): string => (isRaising ? '増やし' : '減�
 const heated = (part: 'doppler' | 'moderator' | 'both', isRaising: boolean): string =>
   `${{ doppler: '燃料', moderator: '1 次系の水', both: '1 次系の水と燃料' }[part]}が${isRaising ? '冷えて' : '温まって'}`;
 
+/** 倍率。数に、大きい数の単位が付いていれば、間を空けない */
+const times = (multiple: string): string => (/[万億]$/.test(multiple) ? `${multiple}倍` : `${multiple} 倍`);
+
 export const ja = {
   title: 'Reactor Lens',
   language: '言語',
@@ -57,6 +61,8 @@ export const ja = {
     'xenon-pit-1': '止めた後のキセノン',
     'xenon-day-1': '負荷を下げて 1 日おく',
     'boron-dilute-1': 'ホウ素を薄める',
+    'startup-approach-1': '臨界に近づける',
+    'startup-critical-1': '臨界を越える',
     'bwr-steady-1': '定格運転',
     'bwr-flow-1': '再循環の流量を下げる',
     'bwr-valve-1': '圧力の調整を止める',
@@ -385,20 +391,21 @@ export const ja = {
   },
   wave: {
     title: '波形に出す値',
-    names: { power: '出力と反応度', heat: '温度と圧力', slow: 'キセノン' } satisfies Record<Wave, string>,
+    names: { power: '出力と反応度', heat: '温度と圧力', slow: 'キセノン', level: '起動' } satisfies Record<Wave, string>,
     heading: (name: string, span: string) => `波形: ${name}（${span}）`,
     span: '横軸の長さ',
     spans: { 60: '1 分', 600: '10 分', 3600: '1 時間', 86400: '1 日', 172800: '2 日' } satisfies Record<Span, string>,
-    quantities: { power: '熱出力', neutron: '核分裂の出力', electric: '発電', reactivity: '反応度の合計', fuel: '燃料の平均の温度', water: '1 次系の平均の温度', pressure: '1 次系の圧力', iodine: 'ヨウ素の量', xenon: 'キセノンの量', rodsOut: '棒を全部抜いたときの反応度' },
+    quantities: { power: '熱出力', neutron: '核分裂の出力', level: '核分裂の出力', electric: '発電', reactivity: '反応度の合計', fuel: '燃料の平均の温度', water: '1 次系の平均の温度', pressure: '1 次系の圧力', iodine: 'ヨウ素の量', xenon: 'キセノンの量', rodsOut: '棒を全部抜いたときの反応度' },
     rated: '定格を 100 とする',
     balanced: '定格で釣り合った量を 1 とする',
     lane: (name: string, unit: string) => `${name}（${unit}）`,
-    marks: { operation: '操作', scram: 'スクラム', relief: '逃がし弁', end: '範囲の端', short: '臨界に届かない', enough: '臨界に届く' },
+    marks: { operation: '操作', scram: 'スクラム', relief: '逃がし弁', end: '範囲の端', short: '臨界に届かない', enough: '臨界に届く', critical: '臨界' },
     joint: '・',
     /** 名前が入り切らないとき */
     others: (name: string) => `${name} ほか`,
     decay: '核分裂の出力が下がっても、崩壊熱が残るので、熱出力は同じ割合では下がらない。',
     scaled: '縦の範囲は、出ている線に合わせて変わる。',
+    level: '出力の段は、1 目盛りごとに 10 倍。縦の範囲は、出ている線に合わせて変わる。',
     dropped: (time: string) => `${time}より前の記録は、上限で捨てられました。`,
     opened: (time: string) => `共有 URL で開いたので、${time}より前の記録はありません。`,
   },
@@ -410,7 +417,7 @@ export const ja = {
     fuel: '燃料の平均の温度',
     pressure: '1 次系の圧力',
     margin: '沸騰までの余裕',
-    powerNote: (share: string, fission: string, decay: string) => `${share}、核分裂 ${fission}、崩壊熱 ${decay} MWt`,
+    powerNote: (share: string, fission: string, decay: string) => `${share}、核分裂 ${fission}、崩壊熱 ${decay}`,
     electricNote: (share: string) => `定格の ${share}`,
     reactivityNote: (ratio: string, delayed: string) => `${delayed} pcm の ${ratio} 倍`,
     fuelNote: (water: string) => `1 次系の平均 ${water}`,
@@ -493,7 +500,10 @@ export const ja = {
       pressure: '1 次系の圧力',
       margin: '沸騰までの余裕',
       flow: '1 次系の流量',
+      /** 起動の原子炉だけ */
+      times: '中性子の倍率',
     },
+    timesUnit: '倍',
     pick: 'この記録を「前」にする',
     kinds: { picked: '「前」は、選んだ記録です。', scheduled: '「前」は、予定の操作が入る直前の記録です。', start: '「前」は、始まりの記録です。', opened: '「前」は、共有 URL で開いた、いちばん古い記録です。' },
     noBefore: 'この履歴には、操作の前の記録がありません。「この記録を『前』にする」を押すと、いまの記録を「前」にして、その後と比べられます。',
@@ -518,6 +528,51 @@ export const ja = {
     planned: (change: string) => `${change} の予定`,
     plannedSkips: (names: string) => `（スクラムの後なので、${names}は入りません）`,
     older: (count: string) => `もっと古い ${count} 件も出す`,
+  },
+  /** 起動の実験だけの文（設計書 8.8）。ここに無いものは、上と同じ */
+  startup: {
+    /** 「次のできごとまで」と「できごとで止める」の説明 */
+    notes: {
+      nextEvent: 'スクラム、逃がし弁が開く、臨界に届く、予定の操作の直前、のどれかまで進めます。何も起きなければ、次の 1 時間の目盛りで止まります。',
+      stopsAtEvents: 'スクラムしたとき、逃がし弁が開いたとき、臨界に届いたときに、Run を止めます。計算の範囲の端では、いつも止まります。',
+    },
+    /** 倍率の、大きい数の単位 */
+    large: [[1e8, ' 億'], [1e4, ' 万']] as LargeUnits,
+    times,
+    /** 「10⁻⁸」の読み上げ */
+    power: (exponent: string) => `10 の${exponent.startsWith('-') ? `マイナス ${exponent.slice(1)}` : ` ${exponent}`} 乗`,
+    /** 10 倍になるまでの時間と、出さないわけ */
+    tenfold: {
+      under: '1 秒未満',
+      none: { settled: 'ほぼ落ち着いた', falling: '増えていない', slow: '増え方は、ごくわずか' } satisfies Record<NoTenfold, string>,
+    },
+    meters: {
+      times: '中性子の倍率',
+      /** 倍率の数を受け取る。英語では、欄に入らないので、数だけを書く */
+      value: times,
+      goal: (multiple: string) => `釣り合う量は ${times(multiple)}`,
+      near: '臨界のすぐ手前',
+      rising: '釣り合う量は無い',
+      hot: '始めを 1 とする',
+      tenfold: (time: string) => `いまの増え方で、10 倍まで ${time}`,
+    },
+    reactivityNote: '0 は臨界。制御棒は、始めの温度で臨界になる位置からの変化。ドップラーと減速材は、始めの温度からの変化（pcm）。',
+    values: {
+      title: '起動（中性子の倍率は、始めを 1 とする）',
+      times: '中性子の倍率',
+      goal: '源と釣り合う量',
+      goalNote: 'いまの反応度のままなら、中性子が落ち着く量。臨界の手前にだけ、あります。',
+      /** 釣り合う量を書かないわけ */
+      near: '臨界のすぐ手前',
+      rising: '無い',
+      hot: '熱が出ている間は、出さない',
+      tenfold: 'いまの増え方で、10 倍になるまで',
+      scrammed: 'スクラムの後は、出さない',
+      unknown: '計算できない',
+      ratio: '反応度と、遅発中性子の割合',
+      zeroRod: '始めの温度で臨界になる棒の位置',
+      trips: (startup: string, usual: string) => `${startup} は、起動のときの条件です（定格で動かすときは ${usual}）。`,
+    },
   },
   /** 沸騰水型だけの文。ここに無いものは、上と同じ */
   bwr: {

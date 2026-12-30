@@ -38,6 +38,11 @@ export type FastSampleId = (typeof FAST_SAMPLE_IDS)[number];
 /** キセノンとホウ素を計算する 3 つの実験（6.7） */
 export const SLOW_SAMPLE_IDS = ['xenon-pit-1', 'xenon-day-1', 'boron-dilute-1'] as const satisfies readonly SampleId[];
 export type SlowSampleId = (typeof SLOW_SAMPLE_IDS)[number];
+/** 出力のある状態から始まる 7 つ。v1.2.0 までの、加圧水型の実験の全部 */
+export const USUAL_SAMPLE_IDS = [...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS] as const;
+/** 止まっている状態から始まる 2 つの実験（8.7） */
+export const STARTUP_SAMPLE_IDS = ['startup-approach-1', 'startup-critical-1'] as const satisfies readonly SampleId[];
+export type StartupSampleId = (typeof STARTUP_SAMPLE_IDS)[number];
 
 /** キセノンとホウ素の項目。始めの濃度（ppm）だけを選べる（DEF-10） */
 export const slowItems = (start = 800): Json => ({

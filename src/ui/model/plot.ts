@@ -102,6 +102,16 @@ export function ticksOf(least: number, most: number, count: number, span: number
   const values = Array.from({ length: last(step) - first(step) + 1 }, (_, i) => Number(((first(step) + i) * step).toPrecision(12)));
   return { low: values[0] ?? bottom, high: values.at(-1) ?? top, step, values };
 }
+/** 10 倍ごとの目盛りが、いつも含む下の端（10 の何乗）と、いちばん狭い幅（10 倍の数）。起動の始めは 7.7×10⁻⁸%（P87） */
+const LOWEST_DECADE = -8;
+const LEAST_DECADES = 2;
+/** 1 目盛りごとに 10 倍になる縦軸の目盛り。値は、10 の何乗か。`least` から `most` までを含む */
+export function decadesOf(least: number, most: number): Ticks {
+  // 端がちょうど目盛りの上にあるとき、対数の丸めで 1 つ余らせない
+  const low = Math.min(Math.floor(least + 1e-9), LOWEST_DECADE);
+  const high = Math.max(Math.ceil(most - 1e-9), low + LEAST_DECADES);
+  return { low, high, step: 1, values: Array.from({ length: high - low + 1 }, (_, i) => low + i) };
+}
 /** 目盛りの数を書く桁 */
 export const digitsFor = (step: number): number => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
 

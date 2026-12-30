@@ -54,7 +54,7 @@ function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps
   if (figure === 'reactivity')
     return (
       <>
-        {r.note}{' '}
+        {plant.startup === null ? r.note : text.startup.reactivityNote}{' '}
         <Key color="here" isLine={false}>
           {r.before}
         </Key>{' '}
@@ -62,7 +62,7 @@ function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps
       </>
     );
   // 崩壊熱を無しにすると、熱出力と核分裂の出力の線は重なる（1B-01）
-  const note = wave !== 'power' ? w.scaled : plant.kinetics.decayGroups.length > 0 ? w.decay : '';
+  const note = wave === 'level' ? w.level : wave !== 'power' ? w.scaled : plant.kinetics.decayGroups.length > 0 ? w.decay : '';
   const reason = blankReason(handle, span, text, (seconds) => clock(seconds, text.time));
   const { quantities } = namesOf(plant.type, text);
   return (
