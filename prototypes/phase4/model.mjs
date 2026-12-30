@@ -67,8 +67,34 @@ export const isNearGoal = (plant, state) => {
   const goal = goalOf(plant, state);
   return state.scram === null && state.rod === state.controls.rod && goal !== null && Math.abs(state.neutron - goal) < 0.01 * goal;
 };
-/** 「落ち着いた」（設計書 8.4 の `isSettled`）。負荷も着いていて、どの熱の差も 0.5 MW より小さい */
-export const isSettled = (plant, state) => isNearGoal(plant, state) && state.load === state.controls.load && heatOf(plant, state).stores.every((store) => Math.abs(store) < 0.5e6);
+/** いまの熱の差の合計が、そのまま 10 分続いたときに、源と釣り合う量が動く割合（設計書 8.4） */
+export function drift(plant, state) {
+  const { fuelCapacity, waterCapacity, steamSideCapacity } = plant.heat;
+  const warming = (heatOf(plant, state).stores.reduce((sum, store) => sum + store, 0) * 600) / (fuelCapacity + waterCapacity + steamSideCapacity);
+  return Math.abs(((plant.reactivity.doppler + plant.reactivity.moderator) * warming) / rho(plant, state));
+}
+/** 「落ち着いた」（設計書 8.4 の `isSettled`）。負荷も着いていて、どの熱の差も 0.5 MW より小さく、この先の 10 分で、釣り合う量が 0.1% より動かない */
+export const isSettled = (plant, state) => isNearGoal(plant, state) && state.load === state.controls.load && heatOf(plant, state).stores.every((store) => Math.abs(store) < 0.5e6) && drift(plant, state) < 0.001;
+/**
+ * 中性子が、この先に通る量。遅い群から k 個を、いまのままとし、残りは中性子と釣り合ったとみなす。k = 0 は、源と釣り合う量。
+ * 遅い群ほど、釣り合うまでに長くかかるので、速い群から順に釣り合っていくとみなしている（付録 G.3 の「通り過ぎる途中」）
+ */
+export function ahead(plant, state) {
+  const { source, generationTime, delayedFraction } = plant.kinetics;
+  let [supply, loss] = [source * generationTime, -rho(plant, state)];
+  const levels = [supply / loss];
+  DELAYED_GROUPS.slice(0, -1).forEach(({ share }, i) => {
+    supply += share * delayedFraction * state.precursors[i];
+    loss += share * delayedFraction;
+    levels.push(supply / loss);
+  });
+  return levels;
+}
+/** この先に通る量が、どれも、いまの量から、釣り合う量の 1% 以内か */
+export const isHeld = (plant, state) => {
+  const goal = goalOf(plant, state);
+  return goal !== null && ahead(plant, state).every((level) => Math.abs(level - state.neutron) < 0.01 * goal);
+};
 /** 1 刻み先まで進めて求めた、核分裂の出力の増える速さ（1/s） */
 export function growth(plant, state) {
   const next = advanceTick(plant, state);
@@ -76,8 +102,8 @@ export function growth(plant, state) {
 }
 export const tenfold = (rate) => Math.LN10 / rate;
 
-/** 「臨界に届いた」の決まり。`level`（定格の 0.01%）より小さい出力で、反応度が負から 0 以上に変わった */
-export const reached = (plant, before, after, level = 1e-4) => rho(plant, before) < 0 && rho(plant, after) >= 0 && after.neutron < level;
+/** 「臨界に届いた」の決まり。`level`（定格の 0.01%）より小さい出力から、反応度が負から 0 以上に変わった。出力は、刻みの初めで見る */
+export const reached = (plant, before, after, level = 1e-4) => rho(plant, before) < 0 && rho(plant, after) >= 0 && before.neutron < level;
 
 /** `ops` は [秒, 操作] の並び。`see(次の状態, 前の状態, できごと)` が値を返せば、そこで止める。スクラムと範囲の端でも止める（`through` なら、スクラムでは止めない） */
 export function run({ plant, state: from }, ops, seconds, see = () => null, through = false) {

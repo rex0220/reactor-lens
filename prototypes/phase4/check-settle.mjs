@@ -1,5 +1,5 @@
 // 臨界の手前で落ち着くまでの時間と、2 つの点から見込んだ臨界の位置（設計書 8.9、付録 G.3）
-import { balanced, build, growth, rho, run, tenfold } from './model.mjs';
+import { balanced, build, goalOf, growth, rho, run, tenfold } from './model.mjs';
 const made = build();
 const { plant, power } = made;
 console.log('棒を着けてから、源と釣り合う量との差が 1% 未満・0.1% 未満になるまで（秒）と、そのときの 10 倍になるまでの時間');
@@ -26,8 +26,8 @@ for (const stops of [[60, 54, 50], [60, 54, 50, 46, 44], [80, 60, 50, 45], [70, 
   run(made, ops, 10 + 300 * stops.length, (now) => {
     const rod = marks.get(now.tick);
     if (rod === undefined) return null;
-    const here = [rod, now.neutron / power];
-    told.push(`${rod}% ${here[1].toFixed(3)} 倍 → ${line(from, here).toFixed(1)}%（始めの点から ${line([100, 1], here).toFixed(1)}%）`);
+    const here = [rod, goalOf(plant, now) / power]; // 結ぶのは、源と釣り合う量どうし
+    told.push(`${rod}% ${(now.neutron / power).toFixed(3)} 倍（釣り合う ${here[1].toFixed(3)}） → ${line(from, here).toFixed(1)}%（始めの点から ${line([100, 1], here).toFixed(1)}%）`);
     from = here;
     return null;
   });
