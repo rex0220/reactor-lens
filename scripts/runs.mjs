@@ -73,6 +73,27 @@ export const BWR_RUNS = /** @type {const} */ ([
   ['bwr-steady-1', {}, [{ flow: 0.6 }, { rod: 0.4 }, [600, 1], { valve: 0 }, [1, 34], [0.1, 60], [60, 13]]],
 ]);
 
+/**
+ * v1.3.0 で足した、起動の 2 つの実験の動かし方。前の版には無いので、`compare-release.mjs` は飛ばす。
+ * 起動の条件（25%）と流量と手動のスクラム、臨界に届く（棒を抜いて・もう一度抜いて・水が冷えて）、範囲の端の 3 つ（加圧器の水が無くなる・圧力・即発臨界）、組み替えられる 4 つの値が、どれも入るようにする。
+ */
+export const STARTUP_RUNS = /** @type {const} */ ([
+  // 2 つの実験のまま。その後、自分で棒を抜いて臨界に届かせ、負荷をかける
+  ['startup-approach-1', {}, [[1, 14], [60, 16], { rod: 0.45 }, [60, 6], { rod: 0.415 }, [1, 22], [60, 9], [600, 6], { load: 0.04 }, [600, 3]]],
+  ['startup-critical-1', {}, [[1, 14], [600, 9], { load: 0.05 }, [60, 7], [600, 2], { load: 0.1 }, [600, 3], { scram: true }, [0.1, 26], [1, 5], [600, 2]]],
+  // フィードバックを無しにすると、起動の条件でスクラムする
+  ['startup-critical-1', { doppler: 0, moderator: 0 }, [[600, 8], [1, 5], [600, 2]]],
+  // 臨界を越えてから棒を戻し、もう一度抜く。係数と崩壊熱も替える
+  ['startup-critical-1', { doppler: -1.3, moderator: -33.3, decay: false }, [[60, 5], { rod: 0.5 }, [1, 21], [60, 6], { rod: 0.38 }, [600, 7]]],
+  // 熱が出る前に負荷をかけると、冷えて、加圧器の水が無くなる
+  ['startup-approach-1', { auto: false }, [{ load: 0.1 }, [1, 90]]],
+  // 水が冷えて、臨界に届く。落ち着いた後に、ポンプを止める
+  ['startup-approach-1', {}, [[600, 4], [1, 2], { rod: 0.44 }, [60, 9], { load: 0.01 }, [60, 9], { load: 0 }, [600, 6], { pump: false }, [1, 12], [600, 1]]],
+  // 自動スクラムを切ると、圧力の端と、即発臨界に着く
+  ['startup-critical-1', { doppler: 0, auto: false }, [[600, 9], { rod: 0.36 }, [60, 30]]],
+  ['startup-approach-1', { doppler: 0, moderator: 0, auto: false }, [[600, 4], [1, 2], { rod: 0 }, [1, 200]]],
+]);
+
 /** `root` の下の `src/` を、画面と同じように読む。TypeScript を、Vite に読ませる @param {string} root */
 export async function loaderOf(root) {
   const server = await createServer({ root, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false, ws: false } });

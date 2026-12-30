@@ -20,17 +20,16 @@ import { rangeOf } from '../src/ui/model/plot';
 import { createTeller } from '../src/ui/model/teller';
 import { type BwrFacts, bwrFacts } from './bwr/help-facts';
 import { TWELVE as BWR_TWELVE } from './bwr/helpers';
-import { FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, type SlowSampleId, TWELVE, USUAL_SAMPLE_IDS } from './helpers';
+import { FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, type SlowSampleId, STARTUP_SAMPLE_IDS, TWELVE } from './helpers';
 import { quickly } from './jump';
 import { stepResponse } from './point-kinetics';
 import type { Player } from './pwr';
+import { type StartupFacts, startupFacts } from './startup-help-facts';
 
-// 使い方の案内の文と決まり（HLP-02・04〜06、GEN-04〜07）と、README・LICENSE（REL-02）。docs/architecture.md 5.13・7.11。ダイアログは tests/ui/help.test.tsx。
+// 使い方の案内の文と決まり（HLP-02・04〜07、GEN-04〜07）と、README・LICENSE（REL-02）。docs/architecture.md 5.13・7.11・8.11。ダイアログは tests/ui/help.test.tsx。
 
 const BOTH = Object.keys(LANGUAGES) as Language[];
 const TYPES = ['pwr', 'bwr'] as const;
-/** 案内と README が説明している実験。起動の 2 つの説明は、実装の 5 で足す（設計書 8.13） */
-const HELPED = { pwr: USUAL_SAMPLE_IDS, bwr: SAMPLE_IDS.bwr } as const;
 const place = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
 
 /** 文字だけを、鍵の道と組にして並べる。関数の文は、画面の名前ではないので入れない */
@@ -118,7 +117,7 @@ describe('案内の中身（HLP-02）', () => {
     expect(HELP_TABS).toHaveLength(5);
     for (const language of BOTH) for (const type of TYPES) {
       const { rows } = HELP_TEXTS[language].start.experiments[type];
-      expect(rows.map(([name]) => name)).toEqual(HELPED[type].map((id) => `[${TEXTS[language].samples[id]}]`));
+      expect(rows.map(([name]) => name)).toEqual(SAMPLE_IDS[type].map((id) => `[${TEXTS[language].samples[id]}]`));
       expect(rows.filter(([, , look]) => look === undefined)).toEqual([]);
     }
   });
@@ -138,6 +137,8 @@ describe('案内の中身（HLP-02）', () => {
       const { power, electric, reactivity, fuel, pressure, margin } = t.meters;
       const meters = HELP_TEXTS[language].screen.flatMap(({ rows }) => rows).find(([name]) => name === `[${t.meters.title}]`)!;
       expect(namesIn(meters[1]).slice(0, 8)).toEqual([power, electric, reactivity, fuel, pressure, margin, t.bwr.meters.pressure, t.bwr.meters.void]);
+      // 起動では、6 つ目が替わり、反応度の下に、10 倍になるまでの時間が出る（UI-26）
+      expect(new Set(namesIn(meters[1]).slice(8, 11))).toEqual(new Set([margin, t.startup.meters.times, reactivity]));
     }
   });
 
@@ -187,6 +188,40 @@ describe('案内の中身（HLP-02）', () => {
     for (const word of ['always at the same temperature', 'The change in temperature of the water entering the core', 'Xenon and boron in the BWR', 'A good fit does not prove that the formulas are right']) expect(all('en')).toContain(word);
   });
 
+  it('起動の、ことばと、計算していないものが書いてある。どの実験も定格から始まる、とは読めない（HLP-07）', () => {
+    const names = (language: Language, tab: 'words' | 'about', heading: RegExp): readonly string[] => HELP_TEXTS[language][tab].find((section) => heading.test(section.heading))!.rows.map(([name]) => name);
+    expect(names('ja', 'words', /^起動/)).toEqual(['起動', '中性子の源', '中性子の倍率', '10 倍になるまでの時間', '臨界になる棒の位置の見込み']);
+    expect(names('en', 'words', /startup/)).toEqual(['Startup', 'Neutron source', 'Neutron multiple', 'Time to grow 10 times', 'Estimated rod position for criticality']);
+    expect(names('ja', 'about', /^起動/)).toEqual(['室温からの昇温', '約 10% から定格までの上げ方', '沸騰水型の起動', 'ポンプの熱', '起動のときのキセノンとホウ素', '中性子の源の強さ', '停止用の棒', '止まった直後の再起動']);
+    expect(names('en', 'about', /startup/)).toEqual(['Heating up from room temperature', 'From about 10% to rated power', 'Startup of a boiling water reactor', 'Heat from the pump', 'Xenon and boron during startup', 'Strength of the neutron source', 'Shutdown rods', 'Restarting soon after a scram']);
+    // 計算では決まらない言い切りは、文のまま比べる
+    const [notes, words, screen] = [(name: string) => rowOf('about', 3, name), (name: string) => rowOf('words', 0, name), (name: string, section = 0) => rowOf('screen', section, name)];
+    const fixed: readonly (readonly [Pick, string, string])[] = [
+      [look(7), '高温で止まっている原子炉から始まります', 'Starts from a reactor that is shut down but hot'],
+      [look(8), '[臨界に近づける] と同じ状態から始まります', 'Starts from the same state as [Approach criticality]'],
+      [notes('沸騰水型の起動'), '起動を計算するのは、加圧水型だけ', 'calculated for the pressurized water reactor only'],
+      [notes('起動のときのキセノンとホウ素'), '崩壊熱とキセノンは無いとみなします', 'there is no decay heat and no xenon'],
+      [notes('中性子の源の強さ'), 'いつも一定とします', 'It is always the same'],
+      [notes('停止用の棒'), '起動の前に、抜いてあるとします', 'They are taken to be out before the startup'],
+      [notes('止まった直後の再起動'), 'そこから起動し直すことは、扱いません', 'Starting up again from there is left out'],
+      // 臨界でなくても、源と釣り合えば、増えも減りもしない。反応度が負でも、源と釣り合う量より少なければ、増える
+      [words('臨界'), '中性子の源に頼らずに、増えも減りもしないで続く状態', 'neither grows nor shrinks, without help from a neutron source'],
+      [words('臨界'), '臨界の手前でも、源があれば、中性子は、源と釣り合う量で落ち着きます。見分けるのは、反応度が 0 か、負かです', 'Below critical, if there is a source, the neutrons settle where they balance it. To tell which it is, see whether reactivity is 0 or negative'],
+      [words('反応度'), '減っていく先は 0 ではなく、源と釣り合う量です。それより少なければ、負のままでも増えます', 'it falls to where it balances the source, not to 0. If it is lower than that, it rises even while reactivity is negative'],
+      // 起動では、反応度の 0 は臨界で、始めではない（PHY-27）
+      [screen('[反応度]'), '定格から始まる実験では、始めの釣り合いからの変化です。起動の実験では、0 が臨界なので、[合計] は負の値から始まります', 'In the experiments that start at rated power, they show the change from the starting balance. In the startup experiments, 0 is critical, so [Total] starts at a negative value'],
+      [screen('[反応度]'), '始めの温度で臨界になる位置からの変化', 'the change from the position that is critical at the starting temperature'],
+      // 臨界に届いたところで、止まる・区切る（STP-18）
+      [rowOf('moving', 0, '[Step]'), '起動の実験では、臨界に届いたときにも区切ります', 'In the startup experiments, a step also ends when the reactor becomes critical'],
+      [rowOf('moving', 0, '[次のできごとまで]'), '起動の実験では、臨界に届いたときにも止まります', 'In the startup experiments, it also stops when the reactor becomes critical'],
+      [rowOf('moving', 0, '[できごとで止める]'), '起動の実験では、臨界に届いたときにも止まります', 'In the startup experiments, it also stops when the reactor becomes critical'],
+    ];
+    for (const [pick, ja, en] of fixed) expect([pick(HELP_TEXTS.ja), pick(HELP_TEXTS.en)]).toEqual([expect.stringContaining(ja), expect.stringContaining(en)]);
+    // 「元の高さに戻る」のは、加圧水型のうち、定格から始まる実験だけ
+    expect(HELP_TEXTS.ja.start.experiments.bwr.note).toContain('定格から始まる加圧水型の実験のように、元の高さには戻りません');
+    expect(HELP_TEXTS.en.start.experiments.bwr.note).toContain('as it does in the pressurized water experiments that start at rated power');
+  });
+
   it('加圧水型だけの話と、沸騰水型だけの話は、どちらの型の話かが分かる（HLP-06、3B-11・3RB-06）', () => {
     expect(BOTH.map((language) => HELP_TEXTS[language].start.intro).map((intro) => [/加圧水型と沸騰水型|pressurized water reactor or a boiling water reactor/.test(intro)])).toEqual([[true], [true]]);
     // 片方の型にしか無い操作と、部品と、値
@@ -215,9 +250,9 @@ describe('案内の中身（HLP-02）', () => {
       [rowOf('about', 2, '沸騰水型のキセノンとホウ素'), 'どれでも計算していません', 'They are not calculated in any'],
       [rowOf('about', 2, '沸騰水型のキセノンとホウ素'), '沸騰水型では、キセノンが増減すると、熱出力も変わる', 'In a boiling water reactor, thermal power changes when xenon does'],
       [rowOf('about', 2, '水と金属の細かいところ'), '沸騰水型でも、金属の熱容量と、ポンプの熱は、入れていません', 'For the boiling water reactor too, the heat stored in the metal and the heat from the pump are not included'],
-      [rowOf('about', 3, '泡の場所による違い'), '炉心の上のほうほど多くなります', 'There are more voids toward the top of the core'],
-      [rowOf('about', 4, '圧力（沸騰水型）'), '高いほうは、安全弁の働きを計算していないため、低いほうは、水と蒸気の性質を求める式が、それより低い圧力に合わせていないため', 'The safety valves are not calculated, and the formulas for water and steam were not fitted to lower pressures'],
-      [noteOf('about', 6), '[圧力の調整を止める] では、圧力ではなく、核分裂の出力でスクラムする組み合わせがあります', 'In [Pressure control off], though, some combinations scram on fission power, not on pressure'],
+      [rowOf('about', 4, '泡の場所による違い'), '炉心の上のほうほど多くなります', 'There are more voids toward the top of the core'],
+      [rowOf('about', 5, '圧力（沸騰水型）'), '高いほうは、安全弁の働きを計算していないため、低いほうは、水と蒸気の性質を求める式が、それより低い圧力に合わせていないため', 'The safety valves are not calculated, and the formulas for water and steam were not fitted to lower pressures'],
+      [noteOf('about', 7), '[圧力の調整を止める] では、圧力ではなく、核分裂の出力でスクラムする組み合わせがあります', 'In [Pressure control off], though, some combinations scram on fission power, not on pressure'],
     ];
     for (const [pick, ja, en] of split) expect([pick(HELP_TEXTS.ja), pick(HELP_TEXTS.en)]).toEqual([expect.stringContaining(ja), expect.stringContaining(en)]);
     // 範囲の端・出典・仮の値は、どちらの型にも使うもののほかは、型を書く
@@ -304,6 +339,7 @@ interface Facts {
 }
 let facts: Facts;
 let bwr: BwrFacts;
+let startup: StartupFacts;
 /** 1 時間の、1 秒ごとの熱出力（定格を 1 とする）と、スクラム */
 function hourWith(definition: PlantDefinition): { readonly powers: readonly number[]; readonly scram: State['scram'] } {
   const plant = compilePlant(definition, 10);
@@ -339,6 +375,7 @@ const noteOf = (tab: Exclude<(typeof HELP_TABS)[number], 'start'>, section: numb
 
 beforeAll(() => {
   bwr = bwrFacts();
+  startup = startupFacts();
 
   // 制御棒を少し抜く。案内の手順の 2〜7 と同じに動かす
   const rod = playerOf('rod-out-1');
@@ -535,8 +572,8 @@ const CHECKS: Readonly<Record<string, () => void>> = {
   '実験の見どころ': () => {
     const { rod, load, pump, pit, day, boron } = facts;
     const [all, electric] = [count(core.power), count(secondary.electric)];
-    expect([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS]).toEqual(HELPED.pwr);
-    expectWords((texts) => texts.start.experiments.pwr.heading, [`加圧水型の ${HELPED.pwr.length} つの実験`], [`the ${HELPED.pwr.length} pressurized water experiments`]);
+    expect([...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS, ...STARTUP_SAMPLE_IDS]).toEqual(SAMPLE_IDS.pwr);
+    expectWords((texts) => texts.start.experiments.pwr.heading, [`加圧水型の ${SAMPLE_IDS.pwr.length} つの実験`], [`the ${SAMPLE_IDS.pwr.length} pressurized water experiments`]);
     expect(DEFINITION.schedule).toEqual([]);
     expectWords(look(0), ['反応度は 0 のまま', `出る熱 ${all} MW のうち`, `電気になるのは ${electric} MW`, `残りの ${WASTE} MW`], ['reactivity stays at 0', `the ${all} MW of heat`, `${electric} MW becomes electricity`, `The other ${WASTE} MW`]);
     const [out, drop, stop] = [SAMPLES['rod-out-1'], SAMPLES['load-drop-1'], SAMPLES['pump-stop-1']];
@@ -553,6 +590,74 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expect(SAMPLES['boron-dilute-1'].boron!.start).toBe(800);
     expectWords(look(6), [`${dilute.at} 秒に`, '800 ppm から 790 ppm に', `${boron.arrival} 分かけて`, `いちばん高いところでも ${boron.peak} で`, `10 分後には ${boron.settled} に戻って`, `平均で ${boron.water[0]} から ${boron.water[1]} に`], [`At ${dilute.at} s`, 'from 800 ppm to 790 ppm', `after ${boron.arrival} minutes`, `Even at its highest, thermal power is ${boron.peak}`, `at 10 minutes it is back at ${boron.settled}`, `goes from ${boron.water[0]} to ${boron.water[1]}`]);
     expectWords((texts) => texts.start.experiments.pwr.note!, ['2 つの係数を 0 にすると', `70% に下げると、出力は ${load.dumped} です`], ['With both coefficients at 0', `at a load of 70%, power is ${load.dumped}`]);
+  },
+  '起動の実験の見どころ（HLP-07）': () => {
+    const { approach, critical } = startup;
+    const [first, second, third] = approach.schedule as [(typeof approach.schedule)[number], (typeof approach.schedule)[number], (typeof approach.schedule)[number]];
+    const [a, b, c] = approach.multiples as [string, string, string];
+    const [wide, near, close] = approach.guesses as [string, string, string];
+    expect([approach.schedule.length, approach.multiples.length, approach.guesses.length]).toEqual([3, 3, 3]);
+    // 1 回目だけが大きく外れ、後の 2 回は、1 ポイントより近い
+    const misses = approach.guesses.map((guess) => Math.abs(Number.parseFloat(guess) - Number.parseFloat(approach.critical)));
+    expect([misses[0]! > 20, misses[1]! < 1, misses[2]! < 1, misses[2]! < misses[1]!]).toEqual([true, true, true, true]);
+    expectWords(
+      look(7),
+      [`制御棒を、${first.at} 秒に ${first.rod}、${second.at} 秒に ${second.rod}、${third.at} 秒に ${third.rod} まで、3 回に分けて抜きます`, `[次のできごとまで] を ${approach.presses} 回押すと、3 回の操作の直前と、最後に落ち着いたところ`, '抜くたびに増えて、また落ち着きます', `${a}、${b}、${c}です`, `1 回目は ${wide} で、大きく外れます。2 回目は ${near}、3 回目は ${close} で、本当の位置の ${approach.critical} に近づきます`],
+      [`The rods come out in 3 stages: to ${first.rod} at ${first.at} s, to ${second.rod} at ${second.at} s and to ${third.rod} at ${third.at} s`, `[Next event] ${approach.presses} times. It stops just before each of the 3 operations, and then where everything has settled`, 'the neutrons rise, and then settle again', `is ${[a, b, c].map((each) => each.replace(' 倍', '')).join(', ').replace(/, ([^,]+)$/, ' and $1')}`, `The first estimate is ${wide}, which is far off. The next ones are ${near} and ${close}, close to the true position of ${approach.critical}`],
+    );
+    const { early, multiple, power, loads, free } = critical;
+    const [low, high] = loads as [(typeof loads)[number], (typeof loads)[number]];
+    expectWords(
+      look(8),
+      [`${critical.at} 秒に、制御棒を ${critical.rod} まで、続けて抜きます。臨界になる ${approach.critical} を、わずかに越えた位置です`, `[1 区間] の [10 分] で [Step] を ${critical.presses} 回押すと、1 時間後まで`, `始めから ${critical.reachedMinutes} 分ほどで、臨界に届きます`, `約 ${critical.minutes} 分ごとに 10 倍になります`, `20 分後の熱出力は、定格の ${early} しかなく、温度も反応度も、ほとんど変わりません`, `燃料と水が${critical.isWarmer ? '温まり' : '冷え'}、反応度が${critical.isLower ? '下がります' : '上がります'}`, `1 時間後には、始めの ${multiple.ja}、定格の ${power} で、ほぼ落ち着きます`, `[負荷] を ${low.load} にすると ${low.power}、${high.load} にすると ${high.power} で落ち着きます`, `約 ${free.minutes} 分で、核分裂の出力が ${free.limit} を超えて`],
+      [`At ${critical.at} s, the rods start to come out to ${critical.rod} without a stop. That is slightly past ${approach.critical}, where the reactor becomes critical`, `Press [Step] ${critical.presses} times with [10 min] under [Section] to go on to 1 hour`, `critical about ${critical.reachedMinutes} minutes from the start`, `10 times about every ${critical.minutes} minutes`, `thermal power at 20 minutes is only ${early} of rated power, and the temperatures and reactivity hardly change`, `the fuel and the water ${critical.isWarmer ? 'warm up' : 'cool'}, and reactivity ${critical.isLower ? 'falls' : 'rises'}`, `At 1 hour, power has almost settled, at ${multiple.en} the start, or ${power} of rated power`, `settles at ${low.power} with [Load] at ${low.load}, and at ${high.power} with [Load] at ${high.load}`, `After about ${free.minutes} minutes, fission power goes over ${free.limit}`],
+    );
+    expectWords(look(7), [`制御棒は全部${approach.ways.isAllIn ? '入って' : '抜けて'}いて`], [`All the control rods are ${approach.ways.isAllIn ? 'in' : 'out'}`]);
+    expectWords(look(8), [`増えるのが${critical.free.isRising ? '止まらず' : '止まり'}`], [critical.free.isRising ? 'nothing stops the rise' : 'the rise stops']);
+    // 臨界の位置より深く抜いている
+    expect(Number.parseFloat(critical.rod)).toBeLessThan(Number.parseFloat(approach.critical));
+    for (const [pick, ja, en] of [
+      [look(8), '[ドップラーの係数] と [減速材の係数] を 0 にして', '[Doppler coefficient] and [Moderator coefficient] at 0'],
+      [(texts: HelpTexts) => texts.start.experiments.pwr.note!, `起動の ${STARTUP_SAMPLE_IDS.length} つの実験では、熱がほとんど出ていない間は、これが当てはまりません`, `In the ${STARTUP_SAMPLE_IDS.length} startup experiments, this does not hold while hardly any heat is made`],
+    ] as const) expectWords(pick, [ja], [en]);
+  },
+  '起動の、画面の見かたと、ことば（HLP-07）': () => {
+    const { approach } = startup;
+    const { start, look: view } = approach;
+    // 起動の実験を選ぶと、波形の組と横軸が替わる（P79）
+    expect([view.wave, TEXTS.ja.wave.names[view.wave], TEXTS.en.wave.names[view.wave], view.span]).toEqual(['level', '起動', 'Startup', 3600]);
+    expectWords(rowOf('screen', 0, '[波形]'), ['1 目盛りごとに 10 倍になる縦軸', `この組と [${TEXTS.ja.wave.spans[view.span]}] に替わります`], ['each line is 10 times the one below', `changes to this and to [${TEXTS.en.wave.spans[view.span]}]`]);
+    expectWords(rowOf('screen', 0, '[反応度]'), ['0 が臨界なので'], ['0 is critical']);
+    expectWords(rowOf('screen', 1, '[標準と違う値]'), [`起動の始めの [制御棒] ${start.rod}、[負荷] ${start.load} と比べます`], [`which are ${start.rod} for [Rods] and ${start.load} for [Load]`]);
+    expect(start.share).toContain('10⁻⁸');
+    expectWords(rowOf('screen', 1, '[計測]'), ['10 倍になるまでの時間', start.share, `10⁻⁸ は、${1e8 / 1e8} 億分の 1`], ['the time to grow 10 times', start.share, `10⁻⁸ is one part in ${1e8 / 1e6} million`]);
+    expectWords(rowOf('screen', 1, '[値]'), ['10 倍になるまでの時間'], ['the time to grow 10 times']);
+    expectWords(rowOf('moving', 2, '[負荷]・[ポンプ]'), [`[負荷] は ${approach.loadMax} までです`, '水が冷えていきます。冷えて縮み、加圧器の水が無くなると'], [`[Load] goes up to ${approach.loadMax} only`, 'It shrinks as it cools, and when the pressurizer runs out of water']);
+    expectWords(rowOf('words', 0, '臨界'), ['反応度が 0 か、負か'], ['without help from a neutron source', 'whether reactivity is 0 or negative']);
+    expectWords(rowOf('words', 0, '反応度'), ['減っていく先は 0 ではなく'], ['not to 0']);
+    // 落ち着くまでの長さと、反比例は、startup-help-facts.ts で確かめている
+    expectWords(rowOf('words', 5, '中性子の源'), ['中性子は 0 になりません', '臨界に近いほど、その量は多くなり、落ち着くまでに長くかかります'], ['never fall to 0', 'The closer to critical, the higher that level is, and the longer they take to settle']);
+    expectWords(rowOf('words', 5, '中性子の倍率'), ['始めの何倍か。始めの量を 1 倍', '反応度の大きさが半分になると、落ち着く量は 2 倍'], ['The level at the start is 1', 'the size of reactivity falls by half, the level where they settle becomes 2 times as high']);
+    expectWords(rowOf('words', 5, '10 倍になるまでの時間'), ['10 倍になるまでの時間', '10 倍になるまでにかかる時間', 'ほぼ同じ時間ごとに 10 倍'], ['Time to grow 10 times', 'take to grow 10 times', 'grow 10 times in almost the same time']);
+    // 見込みは、倍率の逆数を直線で結んで、0 になる位置（AD-54。startup-guess.test.ts）
+    expectWords(rowOf('words', 5, '臨界になる棒の位置の見込み'), ['落ち着いた 2 つの点から', '1 を中性子の倍率で割った値', '臨界で 0 になります', '2 つの点を直線で結んで、0 になる棒の位置'], ['from 2 points', '1 divided by the neutron multiple', 'is 0 at critical', 'through the 2 points', 'at which it would be 0']);
+    const { ways } = approach;
+    expectWords(rowOf('words', 5, '臨界になる棒の位置の見込み'), [`臨界に近づくほど${ways.isInverseSmaller ? '小さく' : '大きく'}なり`, '臨界から遠いほど、見込みは外れやすくなります'], [`gets ${ways.isInverseSmaller ? 'smaller' : 'larger'} toward critical`, 'the farther from critical, the less reliable the estimate']);
+    expectWords(rowOf('words', 5, '10 倍になるまでの時間'), ['反応度が同じ間は、出力がどれだけ小さくても'], ['however small the power is, as long as reactivity stays the same']);
+    expectWords(rowOf('moving', 2, '[負荷]・[ポンプ]'), [`出る熱より${ways.isLoadMore ? '多く' : '少な'}の熱を使うので、水が冷えて`], [`the water cools, because the turbine uses ${ways.isLoadMore ? 'more' : 'less'} heat than the core makes`]);
+    expectWords(rowOf('about', 3, '停止用の棒'), [ways.isShutdownIn ? 'スクラムすると、この棒も入ります' : 'スクラムしても、この棒は入りません'], [ways.isShutdownIn ? 'In a scram, they go in too' : 'In a scram, they stay out']);
+    expectWords(rowOf('about', 3, '止まった直後の再起動'), [`スクラムした後は、制御棒を動かせ${ways.isRodRefused ? 'ない' : 'る'}ので`], [`The rods ${ways.isRodRefused ? 'cannot' : 'can'} be moved after a scram`]);
+    // 始めから、熱が出始めるまで（startup-help-facts.ts で、水が 0.001 ℃ も動かないことを確かめている）
+    expectWords(rowOf('about', 3, 'ポンプの熱'), ['熱が出始めるまで、水の温度はほとんど動きません'], ['the water temperature hardly moves until heat begins to come out']);
+    // 熱が出始めるまで（`hot` の前）の解説だけに、倍率と見込みが出る（startup-tell.test.ts）
+    expectWords(rowOf('screen', 0, '[解説]'), ['起動の実験では、熱が出始めるまでは、中性子が始めの何倍になったか'], ['In the startup experiments, until heat begins to come out, it tells you how many times the start']);
+    // この計算について
+    expectWords(rowOf('about', 1, '起動（加圧水型）'), ['反応度の 0 を臨界に置く'], ['The 0 of reactivity is placed at critical']);
+    expectWords(rowOf('about', 1, '起動（加圧水型）'), [`起動の ${STARTUP_SAMPLE_IDS.length} つの実験`, '反応度の 0 を臨界に', `始めの反応度は ${start.reactivity} pcm`], [`In the ${STARTUP_SAMPLE_IDS.length} startup experiments`, 'The 0 of reactivity', `at the start is ${start.reactivity} pcm`]);
+    expect(new Set(start.temperature).size).toBe(1);
+    expectWords(rowOf('about', 3, '室温からの昇温'), [`温度は ${start.temperature[0]}、圧力は ${start.pressure}`], [`the temperature is ${start.temperature[0]} and the pressure is ${start.pressure}`]);
+    expectWords(rowOf('about', 3, '約 10% から定格までの上げ方'), [`約 ${approach.loadMax} から`, `負荷は ${approach.loadMax} まで`], [`From about ${approach.loadMax}`, `The load goes up to ${approach.loadMax} only`]);
+    expectWords(rowOf('about', 3, 'ポンプの熱'), ['負荷が 0 なら'], ['with a load of 0']);
   },
   '沸騰水型の実験の見どころ（HLP-06）': () => {
     const { flow, valve, positive } = bwr;
@@ -586,27 +691,27 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(look(3, 'bwr'), [`ふつうの沸騰水型では${pick(BWR.core.void > 0, '正', '負')}で`, '出力が上がると泡が増え、増えた泡が、出力をさらに上げます', '正なら必ず上がり続けるわけではありません'], [`In ordinary boiling water reactors [Void coefficient] is ${pick(BWR.core.void > 0, 'positive', 'negative')}`, 'more power makes more voids, and more voids raise the power further', 'A positive value does not always mean that power keeps rising']);
     // 棒を抜いた後も、流量を下げた後も、元の高さには戻らない（値は help-facts.ts）。加圧水型では戻る
     expect(facts.rod.settled).toBe('100.0%');
-    expectWords((texts) => texts.start.experiments.bwr.note!, ['[ボイド係数] が標準の負の値なら、制御棒を抜いたり、流量を変えたりすると、出力は、始めと違う高さで落ち着きます。加圧水型のように、元の高さには戻りません'], ['With [Void coefficient] at its standard negative value, when you pull the rods or change the flow, power settles at a different level from the start. It does not return to where it was, as it does in a pressurized water reactor']);
+    expectWords((texts) => texts.start.experiments.bwr.note!, ['[ボイド係数] が標準の負の値なら、制御棒を抜いたり、流量を変えたりすると、出力は、始めと違う高さで落ち着きます。定格から始まる加圧水型の実験のように、元の高さには戻りません'], ['With [Void coefficient] at its standard negative value, when you pull the rods or change the flow, power settles at a different level from the start. It does not return to where it was, as it does in the pressurized water experiments that start at rated power']);
     // ことば。棒を抜いて出力が上がったとき、流量を上げたとき、圧力が上がったとき
     expect([pulled.power, pulled.pressure]).toEqual([true, true]);
     expect(faster.void).toBe(closed.void);
-    expectWords(rowOf('words', 5, '泡の割合'), [`出力が上がると${pick(pulled.void, '増え', '減り')}、流量か圧力が上がると${pick(faster.void, '増えます', '減ります')}`], [`goes ${pick(pulled.void, 'up', 'down')} when the power goes up, and ${pick(faster.void, 'up', 'down')} when the flow or the pressure goes up`]);
-    expectWords(rowOf('words', 5, 'ボイド係数'), [`負なので、泡が増えると反応度が${pick(pulled.reactivity, '上がります', '下がります')}`], [`It is negative, so more voids mean ${pick(pulled.reactivity, 'more', 'less')} reactivity`]);
+    expectWords(rowOf('words', 6, '泡の割合'), [`出力が上がると${pick(pulled.void, '増え', '減り')}、流量か圧力が上がると${pick(faster.void, '増えます', '減ります')}`], [`goes ${pick(pulled.void, 'up', 'down')} when the power goes up, and ${pick(faster.void, 'up', 'down')} when the flow or the pressure goes up`]);
+    expectWords(rowOf('words', 6, 'ボイド係数'), [`負なので、泡が増えると反応度が${pick(pulled.reactivity, '上がります', '下がります')}`], [`It is negative, so more voids mean ${pick(pulled.reactivity, 'more', 'less')} reactivity`]);
     // 係数が正なら、反応度と出力の向きが、逆になる。だから、文には「負なら」と書く（3G-01）
     const { reversed } = bwr.ways;
     expect([reversed.slower.void, reversed.closed.void, reversed.closed.pressure]).toEqual([slower.void, closed.void, closed.pressure]);
     expect([reversed.slower.reactivity, reversed.slower.power, reversed.closed.reactivity, reversed.closed.power]).toEqual([!slower.reactivity, !slower.power, !closed.reactivity, !closed.power]);
     expectWords(
-      rowOf('words', 5, '再循環の流量'),
+      rowOf('words', 6, '再循環の流量'),
       [`増やすと泡が${pick(faster.void, '増え、減らすと減り', '減り、減らすと増え')}ます。ボイド係数が負なら、増やすと反応度が${pick(faster.reactivity, '上がり、減らすと下がる', '下がり、減らすと上がる')}`],
       [`More flow means ${more(faster.void)} voids, and less flow means ${pick(slower.void, 'more', 'fewer')}. With a negative void coefficient, reactivity goes ${pick(faster.reactivity, 'up', 'down')} with more flow and ${pick(slower.reactivity, 'up', 'down')} with less`],
     );
     expectWords(
-      rowOf('words', 5, '圧力の調整'),
+      rowOf('words', 6, '圧力の調整'),
       [`圧力が上がるとタービンの弁を${pick(pulled.valve, '開き、下がると絞って', '絞り、下がると開いて')}`, `ボイド係数が負のときは、これが無いと、圧力が上がったときに、泡が${pick(held.void, '増えて', '減って')}出力が${pick(held.power, '上がり', '下がり')}、圧力がさらに${pick(held.pressure, '上がります', '下がります')}`],
       [`${pick(pulled.valve, 'Opens', 'Closes')} the turbine valve when the pressure rises, and ${pick(pulled.valve, 'closes', 'opens')} it when the pressure falls`, `With a negative void coefficient and without this control, a rise in pressure means ${more(held.void)} voids and ${pick(held.power, 'more', 'less')} power, and the pressure ${pick(held.pressure, 'rises', 'falls')} further`],
     );
-    expectWords(rowOf('words', 5, '復水器への弁'), [`スクラムの後、蒸気が定格の ${bwr.bypass} を下回っている間、蒸気はタービンを通らず、この弁を通る`, 'その間、発電は 0 です'], [`after a scram, while the steam is under ${bwr.bypass} of the rated amount, it goes through this valve and not through the turbine`, 'During that time, no electricity is made']);
+    expectWords(rowOf('words', 6, '復水器への弁'), [`スクラムの後、蒸気が定格の ${bwr.bypass} を下回っている間、蒸気はタービンを通らず、この弁を通る`, 'その間、発電は 0 です'], [`after a scram, while the steam is under ${bwr.bypass} of the rated amount, it goes through this valve and not through the turbine`, 'During that time, no electricity is made']);
     expectWords(rowOf('words', 1, '減速材の効果'), ['加圧水型では、水が温まると薄くなります', '沸騰水型では、泡が増えると薄くなります'], ['In a pressurized water reactor, the water thins out when it warms', 'In a boiling water reactor, it thins out when there are more voids']);
     expectWords(rowOf('about', 1, '熱と圧力（沸騰水型）'), [`弁から出ていく蒸気より多いと${pick(closed.pressure, '上がります', '下がります')}`, '弁の開きと、圧力に比例します'], [`The pressure ${pick(closed.pressure, 'rises', 'falls')} when the core makes more steam than the valves let out`, 'proportional to its opening and to the pressure']);
     expectWords(rowOf('about', 1, '泡（沸騰水型）'), ['熱と流量の変化には、少し遅れて付いていきます'], ['It follows the heat and the flow with a short delay']);
@@ -666,10 +771,10 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('words', 4, '加圧器・逃がし弁'), [`${open} に届くと`, `${close} まで下がると`], [`reaches ${open}`, `falls to ${close}`]);
     expectWords(rowOf('words', 4, '2 次系の弁'), [`${secondary.dumpFrom} ℃ を超えると`], [`over ${secondary.dumpFrom} ℃`]);
     expectWords(rowOf('words', 4, '沸騰までの余裕'), ['あと何 ℃'], []);
-    expectWords(rowOf('words', 5, '泡の割合'), [`定格では ${bwr.void} です`], [`At rated power it is ${bwr.void}`]);
-    expectWords(rowOf('words', 5, 'ボイド係数'), ['1 ポイント増えたとき', `標準の値は −${-BWR.core.void} pcm で`], ['rises by 1 percentage point', `The standard value is −${-BWR.core.void} pcm`]);
+    expectWords(rowOf('words', 6, '泡の割合'), [`定格では ${bwr.void} です`], [`At rated power it is ${bwr.void}`]);
+    expectWords(rowOf('words', 6, 'ボイド係数'), ['1 ポイント増えたとき', `標準の値は −${-BWR.core.void} pcm で`], ['rises by 1 percentage point', `The standard value is −${-BWR.core.void} pcm`]);
     const [begins, full] = [BWR.vessel.reliefOpen, BWR.vessel.reliefFull].map((value) => `${value.toFixed(2)} MPa`);
-    expectWords(rowOf('words', 5, '逃がし弁'), [`${begins} を超えると開き始め、${full} で全開`], [`goes over ${begins}, and is fully open at ${full}`]);
+    expectWords(rowOf('words', 6, '逃がし弁'), [`${begins} を超えると開き始め、${full} で全開`], [`goes over ${begins}, and is fully open at ${full}`]);
   },
   '計算していること': () => {
     /** 内訳のうち、その実験で動くもの */
@@ -677,7 +782,7 @@ const CHECKS: Readonly<Record<string, () => void>> = {
       const { total: _, xenon, boron, ...parts } = inspect(plantOf(id), playerOf(id).record.state).reactivity;
       return Object.keys(parts).length + (plantOf(id).slow === null ? 0 : [xenon, boron].length);
     };
-    expect([FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS].map((ids) => [...new Set(ids.map(partsOf))])).toEqual([[3], [5]]);
+    expect([FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, STARTUP_SAMPLE_IDS].map((ids) => [...new Set(ids.map(partsOf))])).toEqual([[3], [5], [3]]);
     expectWords(rowOf('about', 1, '反応度'), ['加圧水型では、制御棒、ドップラー、減速材の、3 つの足し算', '5 つの足し算', '沸騰水型では、制御棒、ドップラー、泡の、3 つの足し算'], ['the sum of 3 parts: the rods, Doppler and the moderator', 'the sum of 5 parts', 'the sum of 3 parts: the rods, Doppler and the voids']);
     expect(Object.keys(inspect(plantOf('bwr-steady-1'), initialState(plantOf('bwr-steady-1'))).reactivity)).toEqual(['rods', 'doppler', 'void', 'total']);
     expectWords(rowOf('about', 1, '核分裂の出力'), ['炉心を 1 点とみなし', `${DELAYED_GROUPS.length} つの群`], ['treated as 1 point', `in ${DELAYED_GROUPS.length} groups`]);
@@ -696,47 +801,49 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     expectWords(rowOf('about', 2, '加圧水型の 4 つの実験のキセノンとホウ素'), ['加圧水型の 4 つの実験', '見どころは 1 時間までに'], ['in 4 PWR experiments', 'within 1 hour']);
     // 沸騰水型の見どころを、10 分までの計算から求めている（bwr/help-facts.ts）
     expectWords(rowOf('about', 2, '沸騰水型のキセノンとホウ素'), [`${SAMPLE_IDS.bwr.length} つの実験の、どれでも`, '始めから 10 分までに'], [`any of the ${SAMPLE_IDS.bwr.length} experiments`, 'within 10 minutes of the start']);
-    expectWords(rowOf('about', 3, '流量が少ないときの、出力の揺れ'), ['流量は 60% より下げられません'], ['the flow cannot go below 60%']);
+    expectWords(rowOf('about', 4, '流量が少ないときの、出力の揺れ'), ['流量は 60% より下げられません'], ['the flow cannot go below 60%']);
     expectWords(rowOf('about', 2, '発電の効率'), [`熱の ${EFFICIENCY} が電気`], [`${EFFICIENCY} of the heat`]);
   },
   '計算の範囲の端': () => {
     const limit = `${count(core.fuelLimit)} ℃`;
-    expectWords(rowOf('about', 4, '圧力（加圧水型）'), [f.pressure(PRESSURE_LIMIT)], [f.pressure(PRESSURE_LIMIT)]);
-    expectWords(rowOf('about', 4, '加圧器（加圧水型）'), [`残り ${VOLUME_LIMIT} m³`], [`Only ${VOLUME_LIMIT} m³`]);
-    expectWords(rowOf('about', 4, '即発臨界'), [`${core.delayedFraction} pcm に届いた`, '炉心を 1 点とみなす'], [`reaches ${core.delayedFraction} pcm`, 'the core as 1 point']);
-    expectWords(rowOf('about', 4, '燃料の温度'), [limit], [limit]);
+    expectWords(rowOf('about', 5, '圧力（加圧水型）'), [f.pressure(PRESSURE_LIMIT)], [f.pressure(PRESSURE_LIMIT)]);
+    expectWords(rowOf('about', 5, '加圧器（加圧水型）'), [`残り ${VOLUME_LIMIT} m³`], [`Only ${VOLUME_LIMIT} m³`]);
+    expectWords(rowOf('about', 5, '即発臨界'), [`${core.delayedFraction} pcm に届いた`, '炉心を 1 点とみなす'], [`reaches ${core.delayedFraction} pcm`, 'the core as 1 point']);
+    expectWords(rowOf('about', 5, '燃料の温度'), [limit], [limit]);
     expect([BWR.core.delayedFraction, BWR.core.fuelLimit]).toEqual([core.delayedFraction, core.fuelLimit]); // どちらの型も同じ
     const [safety, lowest] = [SAFETY_PRESSURE, DEPRESSURIZED].map((value) => f.pressure(value));
-    expectWords(rowOf('about', 4, '圧力（沸騰水型）'), [`安全弁の開く ${safety} に届いたときと、${lowest} まで下がったとき`], [`reaches ${safety}, where the safety valves open, or falls to ${lowest}`]);
+    expectWords(rowOf('about', 5, '圧力（沸騰水型）'), [`安全弁の開く ${safety} に届いたときと、${lowest} まで下がったとき`], [`reaches ${safety}, where the safety valves open, or falls to ${lowest}`]);
   },
   '出典のある値と、仮の値（GEN-05）': () => {
-    expectWords(rowOf('about', 5, '遅発中性子'), [`${DELAYED_GROUPS.length} つの群`], [`the ${DELAYED_GROUPS.length} groups`]);
+    expectWords(rowOf('about', 6, '遅発中性子'), [`${DELAYED_GROUPS.length} つの群`], [`the ${DELAYED_GROUPS.length} groups`]);
     // 表との差は、constants.test.ts で、1 日より先まで 2% 以内と確かめている
-    expectWords(rowOf('about', 5, '崩壊熱'), ['1 日後まで、表との差は 2% より小さく'], ['Up to 1 day after shutdown, the difference from the table is under 2%']);
+    expectWords(rowOf('about', 6, '崩壊熱'), ['1 日後まで、表との差は 2% より小さく'], ['Up to 1 day after shutdown, the difference from the table is under 2%']);
     const fall = 2.3;
     expect([scramShare(fall), scramShare(fall - 0.01) < 1]).toEqual([1, true]);
-    expectWords(rowOf('about', 5, '原子炉のつくり（加圧水型）'), [`平均の温度 ${core.fuelTemperature} ℃`, `${fall} 秒の落ち方`], [`temperature of ${core.fuelTemperature} ℃`, `its ${fall} s fall`]);
-    expectWords(rowOf('about', 5, '圧力と温度の設定（加圧水型）'), [`${trips.highPressure} MPa と ${trips.lowPressure} MPa`, '出力 0 で待つとき'], [`at ${trips.highPressure} MPa and ${trips.lowPressure} MPa`, 'wait at 0 power']);
+    expectWords(rowOf('about', 6, '原子炉のつくり（加圧水型）'), [`平均の温度 ${core.fuelTemperature} ℃`, `${fall} 秒の落ち方`], [`temperature of ${core.fuelTemperature} ℃`, `its ${fall} s fall`]);
+    expectWords(rowOf('about', 6, '圧力と温度の設定（加圧水型）'), [`${trips.highPressure} MPa と ${trips.lowPressure} MPa`, '出力 0 で待つとき'], [`at ${trips.highPressure} MPa and ${trips.lowPressure} MPa`, 'wait at 0 power']);
+    expect(SAMPLES['startup-critical-1'].trips.startupPower).toBe(25);
+    expectWords(rowOf('about', 6, '圧力と温度の設定（加圧水型）'), ['核分裂の出力 25% の自動スクラム'], ['scram at a fission power of 25%']);
     const { xenon, boron } = SAMPLES['xenon-pit-1'];
     for (const id of SLOW_SAMPLE_IDS) expect([id, SAMPLES[id].xenon, { ...SAMPLES[id].boron, start: 0 }]).toEqual([id, xenon, { ...boron, start: 0 }]);
-    expectWords(rowOf('about', 5, 'ヨウ素とキセノン'), [`効き目 ${count(xenon!.worth)} pcm`], [`effect of ${count(xenon!.worth)} pcm`]);
-    expectWords(rowOf('about', 5, 'ホウ素'), [`1 ppm あたり −${-boron!.worth} pcm`, `1 時間に ${boron!.dilution}%`, `${count(boron!.supply)} ppm の水`, `が ${boron!.boration}% で`], [`−${-boron!.worth} pcm for each ppm`, `at ${boron!.dilution}% per hour`, `at ${boron!.boration}% per hour`, `water of ${count(boron!.supply)} ppm`]);
+    expectWords(rowOf('about', 6, 'ヨウ素とキセノン'), [`効き目 ${count(xenon!.worth)} pcm`], [`effect of ${count(xenon!.worth)} pcm`]);
+    expectWords(rowOf('about', 6, 'ホウ素'), [`1 ppm あたり −${-boron!.worth} pcm`, `1 時間に ${boron!.dilution}%`, `${count(boron!.supply)} ppm の水`, `が ${boron!.boration}% で`], [`−${-boron!.worth} pcm for each ppm`, `at ${boron!.dilution}% per hour`, `at ${boron!.boration}% per hour`, `water of ${count(boron!.supply)} ppm`]);
     // 沸騰水型の、出典のある値
     const { core: boiling, vessel, turbine, trips: limitsOfBwr } = BWR;
     expect([travelIn(SCRAM_TIME), travelIn(SCRAM_TIME - 0.01) < 1, Math.round(SCRAM_TIME * 100)]).toEqual([1, true, 308]);
-    expectWords(rowOf('about', 5, '原子炉のつくり（沸騰水型）'), [`平均の温度 ${boiling.fuelTemperature} ℃`, `スクラムの ${SCRAM_TIME} 秒の動き`], [`temperature of ${boiling.fuelTemperature} ℃`, `in the ${SCRAM_TIME} s of a scram`]);
-    expectWords(rowOf('about', 5, '係数と設定（沸騰水型）'), [`−${-boiling.doppler} pcm/K`, `ボイド係数 −${-boiling.void} pcm/%`, `定格の圧力 ${vessel.pressure} MPa`, `核分裂の出力 ${limitsOfBwr.power}% と圧力 ${limitsOfBwr.highPressure} MPa`], [`−${-boiling.doppler} pcm/K`, `void coefficient of −${-boiling.void} pcm/%`, `rated pressure of ${vessel.pressure} MPa`, `fission power of ${limitsOfBwr.power}% and at ${limitsOfBwr.highPressure} MPa`]);
+    expectWords(rowOf('about', 6, '原子炉のつくり（沸騰水型）'), [`平均の温度 ${boiling.fuelTemperature} ℃`, `スクラムの ${SCRAM_TIME} 秒の動き`], [`temperature of ${boiling.fuelTemperature} ℃`, `in the ${SCRAM_TIME} s of a scram`]);
+    expectWords(rowOf('about', 6, '係数と設定（沸騰水型）'), [`−${-boiling.doppler} pcm/K`, `ボイド係数 −${-boiling.void} pcm/%`, `定格の圧力 ${vessel.pressure} MPa`, `核分裂の出力 ${limitsOfBwr.power}% と圧力 ${limitsOfBwr.highPressure} MPa`], [`−${-boiling.doppler} pcm/K`, `void coefficient of −${-boiling.void} pcm/%`, `rated pressure of ${vessel.pressure} MPa`, `fission power of ${limitsOfBwr.power}% and at ${limitsOfBwr.highPressure} MPa`]);
     // 仮の値
     expect([rods.strokeTime, BWR.turbine.electric / BWR.core.power]).toEqual([BWR.rods.strokeTime, secondary.electric / core.power]);
-    expectWords(rowOf('about', 6, 'どちらの型にも使う値'), [`割合 ${core.delayedFraction} pcm`, `端から端まで ${rods.strokeTime} 秒`, `上限 ${count(core.fuelLimit)} ℃`], ['For both reactor types', `neutrons, ${core.delayedFraction} pcm`, `${rods.strokeTime} s from end to end`, `limit of ${count(core.fuelLimit)} ℃`]);
-    expectWords(rowOf('about', 6, '反応度（加圧水型）'), [`係数 −${-core.moderator} pcm/K`, `効き目 ${count(rods.worth)} pcm`], [`coefficient, −${-core.moderator} pcm/K`, `rods, ${count(rods.worth)} pcm`]);
-    expectWords(rowOf('about', 6, '泡（沸騰水型）'), [`速さの比 ${boiling.slip} は`, `時間の ${boiling.voidDelay} 秒`], [`steam and water, ${boiling.slip}, was`, `delay of the voids, ${boiling.voidDelay} s`]);
+    expectWords(rowOf('about', 7, 'どちらの型にも使う値'), [`割合 ${core.delayedFraction} pcm`, `端から端まで ${rods.strokeTime} 秒`, `上限 ${count(core.fuelLimit)} ℃`], ['For both reactor types', `neutrons, ${core.delayedFraction} pcm`, `${rods.strokeTime} s from end to end`, `limit of ${count(core.fuelLimit)} ℃`]);
+    expectWords(rowOf('about', 7, '反応度（加圧水型）'), [`係数 −${-core.moderator} pcm/K`, `効き目 ${count(rods.worth)} pcm`], [`coefficient, −${-core.moderator} pcm/K`, `rods, ${count(rods.worth)} pcm`]);
+    expectWords(rowOf('about', 7, '泡（沸騰水型）'), [`速さの比 ${boiling.slip} は`, `時間の ${boiling.voidDelay} 秒`], [`steam and water, ${boiling.slip}, was`, `delay of the voids, ${boiling.voidDelay} s`]);
     expectWords(
-      rowOf('about', 6, '蒸気と弁（沸騰水型）'),
+      rowOf('about', 7, '蒸気と弁（沸騰水型）'),
       [`体積 ${vessel.steam} m³`, `そろうまでの ${vessel.mixing} 秒`, `弁の遅れ ${turbine.valveDelay} 秒と、開きの上の端 ${turbine.valveMax}%`, `弁の 1 秒に ${turbine.valveRate}% と、流量の 1 秒に ${BWR.recirculation.rate}% の速さ`],
       [`volume of steam, ${vessel.steam} m³`, `the ${vessel.mixing} s for the steam and the water`, `valve delay of ${turbine.valveDelay} s and its largest opening of ${turbine.valveMax}%`, `by hand, ${turbine.valveRate}% per second, and of the flow, ${BWR.recirculation.rate}% per second`],
     );
-    expectWords(rowOf('about', 6, '制御棒（沸騰水型）'), [`効き目 ${count(BWR.rods.worth)} pcm`], [`rods, ${count(BWR.rods.worth)} pcm`]);
+    expectWords(rowOf('about', 7, '制御棒（沸騰水型）'), [`効き目 ${count(BWR.rods.worth)} pcm`], [`rods, ${count(BWR.rods.worth)} pcm`]);
     // 高さは定義に無い。浮く力の割合を求めるときに決めた値で、設計書の付録 A.1 にある
     expect(readFileSync(place('docs/architecture.md'), 'utf8')).toContain('**仮の高さ** 10 m から');
     // 伝わる熱が無ければ、浮く力も無い。製品の計算では、浮く力のぶんだけ、半分になるまでが長い（1G-04）
@@ -750,8 +857,11 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     const stopping = secondsOf(pump);
     expect(until(pump, stopping + 1).record.state.controls.pump).toBe(false);
     expect([halving, read(until(pump, stopping + halving)).flow > 0.5]).toEqual([primary.coastdown, true]);
-    expectWords(rowOf('about', 6, '熱と流量（加圧水型）'), [`熱容量 ${secondary.heatCapacity} MJ/K`, `浮く力が無いとして、ポンプを止めてから流量が半分になるまでの ${halving} 秒`, '高さ 10 m'], [`secondary side, ${secondary.heatCapacity} MJ/K`, `the ${halving} s for the flow to halve after the pump stops, without the lift of the warm water`, 'the height of 10 m']);
-    expectWords(rowOf('about', 6, 'スクラムの条件（加圧水型）'), [`出力 ${trips.power}% と、流量 ${trips.flow}%`], [`power of ${trips.power}%, and a flow of ${trips.flow}%`]);
+    expectWords(rowOf('about', 7, '熱と流量（加圧水型）'), [`熱容量 ${secondary.heatCapacity} MJ/K`, `浮く力が無いとして、ポンプを止めてから流量が半分になるまでの ${halving} 秒`, '高さ 10 m'], [`secondary side, ${secondary.heatCapacity} MJ/K`, `the ${halving} s for the flow to halve after the pump stops, without the lift of the warm water`, 'the height of 10 m']);
+    expectWords(rowOf('about', 7, 'スクラムの条件（加圧水型）'), [`出力 ${trips.power}% と、流量 ${trips.flow}%`], [`power of ${trips.power}%, and a flow of ${trips.flow}%`]);
+    const { approach } = startup;
+    expect([1 / approach.source, Number.parseFloat(approach.calculated).toFixed(1)]).toEqual([1e6, approach.critical.replace('%', '')]);
+    expectWords(rowOf('about', 7, '起動（加圧水型）'), ['1 秒に、定格の中性子の 100 万分の 1', `効き目は、${approach.shutdownRods} pcm`, `棒の位置 ${approach.critical} は、ほかの値から計算した ${approach.calculated} を丸めた`], [`one part in ${count(1 / approach.source)} of the neutrons at rated power`, `shutdown rods is ${approach.shutdownRods} pcm`, `at the starting temperature, ${approach.critical}, was rounded from ${approach.calculated}`]);
     const [[, low, high]] = TWELVE as [(typeof TWELVE)[number]];
     const change = `${Math.round((1 - low / core.fuelHeatCapacity) * 100)}%`;
     expect(high / core.fuelHeatCapacity).toBeCloseTo(1.2, 12);
@@ -760,17 +870,17 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     // 結末は、samples.test.ts・bwr/outcomes.test.ts と、`npm run test:full`（TST-03・TST-07・TST-12）で確かめている。
     // 「圧力の調整を止める」は、核分裂の出力でスクラムする組があり（P56）、「正のボイド係数」の +100 は増減しない（P50）
     expectWords(
-      noteOf('about', 6),
-      [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `加圧水型の ${HELPED.pwr.length} つの実験では`, `沸騰水型の ${SAMPLE_IDS.bwr.length} つの実験でも、落ち着くか、スクラムするかは変わりません`, 'ボイド係数の +100 は増減していません'],
-      [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${HELPED.pwr.length} pressurized water experiments`, `the ${SAMPLE_IDS.bwr.length} boiling water experiments, whether the reactor settles or scrams stays the same`, 'the void coefficient of +100 was not raised or lowered'],
+      noteOf('about', 7),
+      [`など ${TWELVE.length} 個の値を、それぞれ ${change} 増減`, `加圧水型の ${SAMPLE_IDS.pwr.length} つの実験では`, '負荷を 10% まで上げると、加圧器の水が無くなって、途中で終わる組み合わせがあります', `沸騰水型の ${SAMPLE_IDS.bwr.length} つの実験でも、落ち着くか、スクラムするかは変わりません`, 'ボイド係数の +100 は増減していません'],
+      [`${TWELVE.length} values`, `raised or lowered by ${change}`, `the ${SAMPLE_IDS.pwr.length} pressurized water experiments`, 'raise the load to 10%, though, some combinations end on the way, when the pressurizer runs out of water', `the ${SAMPLE_IDS.bwr.length} boiling water experiments, whether the reactor settles or scrams stays the same`, 'the void coefficient of +100 was not raised or lowered'],
     );
   },
 };
 
 /** 計算や決まりと関わらない、数の入った言い回し。題の印の中の名前と、文書の名前も入る */
 const USUAL: Readonly<Record<Language, RegExp>> = {
-  ja: /[12] 次[系側]|1 つ前の記録|1 つ前|1 つずつ|1 つだけ|\[1 区間\]|\[この値で、始めからやり直す\]|一覧|一定|一気に|一瞬|一度|一回り|半減期|LA-11534-T|ウラン 235|ANS-5\.1（1973）|DOC\(99\)8|DOC\(2001\)1|IAPWS-IF97/g,
-  en: /from the first screen|another experiment first|before this one|one at a time|the one just before|works once|at once|\btwo (?:buttons|reactors)|comes first|warms first|Set one to|Press one to|it is the button|run one|Use this one|Both are products|half-lives|on one side|Here both stay|both in ppm|LA-11534-T|uranium-235|ANS-5\.1 \(1973\)|DOC\(99\)8|DOC\(2001\)1|IAPWS-IF97/gi,
+  ja: /[12] 次[系側]|1 つ前の記録|1 つ前|1 つずつ|1 つだけ|\[1 区間\]|\[この値で、始めからやり直す\]|一覧|一定|一気に|一瞬|一度|一回り|半減期|倍率|何倍|LA-11534-T|ウラン 235|ANS-5\.1（1973）|DOC\(99\)8|DOC\(2001\)1|IAPWS-IF97/g,
+  en: /from the first screen|Once (?:they settle|heat begins)|each second|another experiment first|before this one|one at a time|the one just before|works once|at once|\btwo (?:buttons|reactors)|comes first|warms first|Set one to|Press one to|it is the button|run one|Use this one|Both are products|half-lives|on one side|Here both stay|both in ppm|LA-11534-T|uranium-235|ANS-5\.1 \(1973\)|DOC\(99\)8|DOC\(2001\)1|IAPWS-IF97/gi,
 };
 const NUMBER: Readonly<Record<Language, RegExp>> = {
   ja: /[0-9]|[一二三四五六七八九十半倍]/,
@@ -817,11 +927,11 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     expect(BOTH.map((language) => links(readme(language)).filter((link) => link.startsWith('README')))).toEqual([['README.md'], ['README.ja.md']]);
   });
 
-  it('リポジトリの中へのリンクと、その言語の写真 4 枚が、実際にある', () => {
+  it('リポジトリの中へのリンクと、その言語の写真 5 枚が、実際にある', () => {
     for (const language of BOTH) {
       const inside = links(readme(language)).filter((link) => !link.startsWith('https:'));
       expect(inside.filter((link) => !existsSync(place(link)))).toEqual([]);
-      expect(inside.filter((link) => link.startsWith('docs/images/'))).toEqual(['peak', 'settled', 'pit', 'bwr'].map((name) => `docs/images/${name}-${language}.png`));
+      expect(inside.filter((link) => link.startsWith('docs/images/'))).toEqual(['peak', 'settled', 'pit', 'startup', 'bwr'].map((name) => `docs/images/${name}-${language}.png`));
     }
   });
 
@@ -842,7 +952,7 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
       expect(lists).toHaveLength(TYPES.length);
       for (const [i, type] of TYPES.entries()) {
         const rows = lists[i]!.split('\n').filter((line) => /^\| (?!実験 |Experiment )/.test(line));
-        expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(HELPED[type].map((id) => TEXTS[language].samples[id]));
+        expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS[type].map((id) => TEXTS[language].samples[id]));
       }
       const names = [...text.matchAll(/`([^`/]+)`/g)].map(([, name]) => name!).filter((name) => name !== '?');
       expect(names.length).toBeGreaterThan(5);
@@ -866,38 +976,46 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     const { rod, load, pump, pit, day, boron } = facts;
     const [all, electric, limit, records] = [count(core.power), count(secondary.electric), `${count(core.fuelLimit)} ℃`, count(DEFAULT_HISTORY_LIMIT)];
     const { flow, valve, positive } = bwr;
-    expect([FIGURES.length, HELPED.pwr.length, SLOW_SAMPLE_IDS.length, FAST_SAMPLE_IDS.length, SAMPLE_IDS.bwr.length]).toEqual([3, 7, 3, 4, 4]);
+    const { approach, critical } = startup;
+    const [multiples, guesses] = [approach.multiples, approach.guesses];
+    /** 定格から始まる、加圧水型の実験の数と、キセノンを計算しない、加圧水型の実験の数 */
+    const [rated, plain] = [FAST_SAMPLE_IDS.length + SLOW_SAMPLE_IDS.length, FAST_SAMPLE_IDS.length + STARTUP_SAMPLE_IDS.length];
+    expect([FIGURES.length, SAMPLE_IDS.pwr.length, SLOW_SAMPLE_IDS.length, rated, plain, STARTUP_SAMPLE_IDS.length, SAMPLE_IDS.bwr.length, approach.schedule.length]).toEqual([3, 9, 3, 7, 6, 2, 4, 3]);
     // 沸騰水型の操作の値は、案内の見どころと同じに、「沸騰水型の実験の見どころ」で確かめている
     const lowest = f.pressure(DEPRESSURIZED);
-    // 表の並びも、終わりの 3 つが、キセノンとホウ素を計算する実験
-    expect(HELPED.pwr.slice(-SLOW_SAMPLE_IDS.length)).toEqual(SLOW_SAMPLE_IDS);
+    // 表の並びも、終わりの 2 つが起動の実験で、その前の 3 つが、キセノンとホウ素を計算する実験
+    expect(SAMPLE_IDS.pwr.slice(-STARTUP_SAMPLE_IDS.length - SLOW_SAMPLE_IDS.length)).toEqual([...SLOW_SAMPLE_IDS, ...STARTUP_SAMPLE_IDS]);
     for (const id of ['load-drop-1', 'xenon-day-1'] as const) expect(SAMPLES[id].schedule[0]!.set.load).toBe(90);
     expect([SAMPLES['boron-dilute-1'].boron!.start, SAMPLES['boron-dilute-1'].schedule[0]!.set.boron]).toEqual([800, 790]);
     const lengths = (language: Language): readonly string[] => SECTION_LENGTHS.map((length) => TEXTS[language].controls.lengths[length]);
     const words: Readonly<Record<Language, readonly string[]>> = {
       ja: [
-        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `### 加圧水型の ${HELPED.pwr.length} つ`, `### 沸騰水型の ${SAMPLE_IDS.bwr.length} つ`,
+        `選んだ長さ（${lengths('ja').join('、')}）`, `実際の ${SPEEDS[0]} 倍から ${SPEEDS.at(-1)} 倍`, `新しいほうから ${records} 件`, `${FIGURES.length} つの図`, `### 加圧水型の ${SAMPLE_IDS.pwr.length} つ`, `### 沸騰水型の ${SAMPLE_IDS.bwr.length} つ`,
         `少し抜いて ${rod.end - rod.at} 秒後の画面`, `熱出力が ${rod.peak} で山`, '始めから 10 分の画面', '100% に戻るまで',
         `出る熱 ${all} MW と`, '反応度は 0 のまま', `電気になるのは ${electric} MW で、残りの ${WASTE} MW`, `熱出力は ${rod.peak} まで上がる`, `${rod.settled} に戻る`, '負荷を 90% に下げると', `熱出力も ${load.settled} まで`, `${pump.after} 秒後にスクラム`, `1 時間後にまだ ${pump.decay} MW の崩壊熱`,
         '炉心は 1 点と', `タービンが使う熱の ${EFFICIENCY}`, `スクラムの後、蒸気が定格の ${bwr.bypass} を下回っている間は、タービンを通さずに復水器へ流し、発電を 0 とします`, `反応度が ${core.delayedFraction} pcm に`, `平均の温度が ${limit}`, `遅発中性子の ${DELAYED_GROUPS.length} つの群`, `崩壊熱の ${DECAY_GROUPS.length} つの群`, '出力 0 で待つとき', 'Node.js 22.12 以上（23 と 25 を除く）',
-        'キセノンとホウ素を計算する実験では、その 2 つも', `${pit.short} 時間後には、制御棒を全部抜いても`, `また届くようになるのは、${pit.enough} 時間後`, '負荷を 90% に下げた後', `熱出力は ${day.power} のまま`, `4 時間後の ${day.low} から 1 日後の ${day.late} まで`, `${boron.arrival} 分かけて 800 ppm から 790 ppm に`, `熱出力は ${boron.settled} に戻る`, `終わりの ${SLOW_SAMPLE_IDS.length} つ`, `計算するのは、加圧水型の ${SLOW_SAMPLE_IDS.length} つの実験だけ`, `加圧水型のほかの ${FAST_SAMPLE_IDS.length} つと、沸騰水型の ${SAMPLE_IDS.bwr.length} つでは`, 'キセノンの、24 時間の画面', '反応度が 0 を下回ってから',
+        'キセノンとホウ素を計算する実験では、その 2 つも', `${pit.short} 時間後には、制御棒を全部抜いても`, `また届くようになるのは、${pit.enough} 時間後`, '負荷を 90% に下げた後', `熱出力は ${day.power} のまま`, `4 時間後の ${day.low} から 1 日後の ${day.late} まで`, `${boron.arrival} 分かけて 800 ppm から 790 ppm に`, `熱出力は ${boron.settled} に戻る`, `起動の前に並ぶ ${SLOW_SAMPLE_IDS.length} つ`, `計算するのは、加圧水型の ${SLOW_SAMPLE_IDS.length} つの実験だけ`, `加圧水型のほかの ${plain} つと、沸騰水型の ${SAMPLE_IDS.bwr.length} つでは`, 'キセノンの、24 時間の画面', '反応度が 0 を下回ってから',
         `炉心の ${bwr.void} は泡`, '100% から 60% に減らす', `泡が${bwr.ways.slower.void ? '増えて' : '減って'}反応度が${bwr.ways.slower.reactivity ? '上がる' : '下がる'}。制御棒を動かさない`, `圧力が${bwr.ways.closed.pressure ? '上がって' : '下がって'}泡が${bwr.ways.closed.void ? '増え' : '減り'}、熱出力は`, `泡が増えると反応度が${bwr.ways.positive.reactivity ? '上がる' : '下がる'}、仮の原子炉`, `熱出力は ${flow.settled} で落ち着く`, '弁を 95% まで絞る', '熱出力は、逆に上がる', `いちばん高いのは、その少し前の ${valve.top}`, `${valve.after} 秒後に、圧力が高すぎて`, '15% から 14.5% に', `${positive.after} 秒後にスクラム`, `${positive.negative.settled} で落ち着く`, `圧力が ${lowest} まで下がった`,
-        '付録 A.1（加圧水型）と 7.2（沸騰水型）',
+        '1 目盛りごとに 10 倍になる縦軸で', `終わりの ${STARTUP_SAMPLE_IDS.length} つは、起動の実験`, `ほかの ${rated} つは、定格で`, `制御棒を ${approach.schedule.length} 回に分けて抜く`, `始めの ${multiples.join('、')}になる`, `${guesses.join('、')} と、本当の位置の ${approach.critical} に近づく`, `約 ${critical.minutes} 分ごとに 10 倍になる`, `20 分後の熱出力は、まだ定格の ${critical.early}`, `燃料と水が${critical.isWarmer ? '温まって' : '冷えて'}反応度が${critical.isLower ? '下がり' : '上がり'}、1 時間後に、定格の ${critical.power} で`,
+        '始めから 1 時間の画面', '1 目盛りごとに 10 倍になる縦軸の上', `定格の ${critical.power} で平らに`, '反応度の合計が 0 をわずかに越えてから 0 に戻る', `約 ${approach.loadMax} の出力に`, '負荷が 0 なら', '核分裂の出力 25% の自動スクラム',
+        '付録 A.1（加圧水型）、7.2（沸騰水型）、8.2（起動）',
       ],
       en: [
-        `the length you choose (${lengths('en').slice(0, -1).join(', ')} or ${lengths('en').at(-1)})`, `at ${SPEEDS[0]} to ${SPEEDS.at(-1)} times real time`, `last ${records} records`, 'Compare three figures', 'Seven with a pressurized', 'Four with a boiling',
+        `the length you choose (${lengths('en').slice(0, -1).join(', ')} or ${lengths('en').at(-1)})`, `at ${SPEEDS[0]} to ${SPEEDS.at(-1)} times real time`, `last ${records} records`, 'Compare three figures', 'Nine with a pressurized', 'Four with a boiling',
         `The screen ${rod.end - rod.at} seconds after`, `peaked at ${rod.peak}`, 'Pull the rods a little, at 10 minutes', 'returning to 100%',
         `The ${all} MW of heat`, 'reactivity stays at 0', `${electric} MW becomes electricity, and the other ${WASTE} MW`, `rises to ${rod.peak}`, `power returns to ${rod.settled}`, 'goes down to 90%', `falls to ${load.settled} too`, `scrams ${pump.after} s later`, `after 1 hour decay heat still gives ${pump.decay} MW`,
         'The core is treated as 1 point', `set to ${EFFICIENCY} of the heat`, `after a scram, while the steam is under ${bwr.bypass} of the rated amount, it goes to the condenser and not through the turbine, and the output is 0`, `reactivity reaches ${core.delayedFraction} pcm`, `temperature reaches ${limit}`, `the ${DELAYED_GROUPS.length} groups of delayed neutrons`, `The ${DECAY_GROUPS.length} groups of decay heat`, 'waits at 0 power', 'Node.js 22.12 or later, except 23 and 25',
-        'calculate xenon and boron, those two have bars', `From ${pit.short} hours to ${pit.enough} hours, the reactor could not go critical`, `stays at ${day.power}`, `from ${day.low} at 4 hours to ${day.late} at 1 day`, `from 800 ppm to 790 ppm over ${boron.arrival} minutes`, `returns to ${boron.settled}. What`, 'The last three calculate xenon and boron', 'calculated in three experiments only', 'not calculated in its other four, or in the four with the boiling', 'Xenon after shutdown, at 24 hours', 'going under 0 and coming back',
+        'calculate xenon and boron, those two have bars', `From ${pit.short} hours to ${pit.enough} hours, the reactor could not go critical`, `stays at ${day.power}`, `from ${day.low} at 4 hours to ${day.late} at 1 day`, `from 800 ppm to 790 ppm over ${boron.arrival} minutes`, `returns to ${boron.settled}. What`, 'The three just before the startup experiments calculate xenon and boron', 'calculated in three experiments only', 'not calculated in its other six, or in the four with the boiling', 'Xenon after shutdown, at 24 hours', 'going under 0 and coming back',
         `${bwr.void} of the core is voids`, 'from 100% to 60%', `there are ${bwr.ways.slower.void ? 'more' : 'fewer'} voids and reactivity ${bwr.ways.slower.reactivity ? 'rises' : 'falls'}. The rods do not move`, `the pressure ${bwr.ways.closed.pressure ? 'rises' : 'falls'}, the voids ${bwr.ways.closed.void ? 'grow' : 'shrink'}, and thermal power goes up instead`, 'Thermal power is highest shortly before that', `more voids ${bwr.ways.positive.reactivity ? 'raise' : 'lower'} reactivity`, `settles at ${flow.settled}`, 'closes to 95%', `at ${valve.top}`, `high pressure ${valve.after} s after`, 'from 15% to 14.5%', `scrams ${positive.after} s later`, `settles at ${positive.negative.settled}`, `falls to ${lowest}`,
-        'appendix A.1 (pressurized water) and section 7.2 (boiling water)',
+        'each line is 10 times the one below.', 'The last two are the startup experiments', 'The other seven start from a reactor running at rated power', `the rods come out in ${approach.schedule.length} stages`, `at ${multiples.map((each) => each.replace(' 倍', '')).join(', ').replace(/, ([^,]+)$/, ' and $1')} times the start`, `from ${guesses[0]} to ${guesses[1]} and ${guesses[2]}, close to the true position of ${approach.critical}`, `10 times about every ${critical.minutes} minutes`, `thermal power at 20 minutes is still ${critical.early} of rated power`, `the fuel and the water ${critical.isWarmer ? 'warm up' : 'cool'}, reactivity ${critical.isLower ? 'falls' : 'rises'}, and at 1 hour power has almost settled at ${critical.power}`,
+        'Pass criticality, at 1 hour', 'each line is 10 times the one below and then', `levels off at ${critical.power} of rated power`, 'goes slightly over 0 and returns to 0', `a power of about ${approach.loadMax}`, 'with a load of 0', 'scram at a fission power of 25%',
+        'appendix A.1 (pressurized water), section 7.2 (boiling water) and section 8.2 (startup)',
       ],
     };
     /** 数と関わらない言い回しと、題名や文書の名前 */
     const usual: Readonly<Record<Language, RegExp>> = {
-      ja: /Z80|1 命令ずつ|1 ビートずつ|1 つ戻れます|表 E-I|DOC\(2001\)1|(?:1\.[27]|2\.1|3\.2|4\.1|7\.3|10\.2) 節|4 章|付録 2|値の一つ一つ|一覧/g,
-      en: /Z80|one (?:instruction|beat) at a time|first steps|one by one|(?:press|`) (?=`Step Back` once)|`Step Back` once|appendix 2|DOC\(2001\)1|section (?:1\.[27]|2\.1|3\.2|4\.1|7\.3|10\.2)|chapter 4|both in Japanese/g,
+      ja: /Z80|1 命令ずつ|1 ビートずつ|1 つ戻れます|表 E-I|DOC\(2001\)1|(?:1\.[27]|2\.1|3\.2|4\.1|7\.3|10\.2|12\.2) 節|4 章|付録 2|値の一つ一つ|一覧|何倍/g,
+      en: /Z80|one (?:instruction|beat) at a time|first steps|one by one|(?:press|`) (?=`Step Back` once)|`Step Back` once|appendix 2|DOC\(2001\)1|section (?:1\.[27]|2\.1|3\.2|4\.1|7\.3|10\.2|12\.2)|chapter 4|both in Japanese/g,
     };
     for (const language of BOTH) {
       const text = readme(language).replaceAll(/```[\s\S]*?```/g, '').replaceAll(/\]\([^)\s]+(?:\([^)]*\))?[^)\s]*\)|<https:[^>]+>/g, ']');
@@ -908,17 +1026,20 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
   });
 
   it('仮の値があることと、計算しない大事なものを書く（GEN-05・HLP-02）', () => {
-    for (const word of ['桁を合わせた**仮の値**', '実在の原子炉を再現したものではありません', '制御棒を自動で動かすしくみは、計算していません', 'キセノンとホウ素を計算するのは、加圧水型の 3 つの実験だけです', '原子炉の水位、炉心の中の場所による泡の違い、圧力の波が伝わる時間、炉心に入る水の温度の変化、泡の割合や燃料の燃え進みによるボイド係数の変化は、計算していません', '急な閉まりと、流量が少ないときの出力の揺れは、扱いません', '式が正しい証拠にはなりません', 'サマリウム、キセノンが炉心の片側に寄る動き、入れたホウ素が混ざるまでの遅れ、燃料の燃え進みは、入れていません', 'ホウ素の濃さによらず同じ', '炉心の傷みや、放射性物質の動きは計算しません', '見やすくした模式です']) expect(sectionOf('ja', 3)).toContain(word);
-    for (const word of ['**placeholder values** of the right size', 'does not reproduce a real reactor', 'Automatic rod control is not calculated', 'Xenon and boron are calculated in three experiments only', 'the water level, the differences in voids from place to place in the core, the time pressure waves take to travel, the change in temperature of the water entering the core, and the change of the void coefficient with the void fraction and fuel burnup are not calculated', 'A sudden closing of the turbine valve, and swings in power at low flow, are left out', 'does not prove that the formulas are right', 'Samarium, which absorbs neutrons as xenon does, xenon building up on one side of the core, the delay before added boron mixes in, and fuel burnup are not included', 'the same at any concentration of boron', 'damage to the core or the movement of radioactive material, is not calculated', 'schematic']) expect(sectionOf('en', 3)).toContain(word);
+    for (const word of ['桁を合わせた**仮の値**', '実在の原子炉を再現したものではありません', '制御棒を自動で動かすしくみは、計算していません', 'キセノンとホウ素を計算するのは、加圧水型の 3 つの実験だけです', '原子炉の水位、炉心の中の場所による泡の違い、圧力の波が伝わる時間、炉心に入る水の温度の変化、泡の割合や燃料の燃え進みによるボイド係数の変化は、計算していません', '急な閉まりと、流量が少ないときの出力の揺れは、扱いません', '式が正しい証拠にはなりません', 'サマリウム、キセノンが炉心の片側に寄る動き、入れたホウ素が混ざるまでの遅れ、燃料の燃え進みは、入れていません', 'ホウ素の濃さによらず同じ', '炉心の傷みや、放射性物質の動きは計算しません', '見やすくした模式です', '室温からの昇温、そこから定格までの上げ方、止まった直後の再起動、沸騰水型の起動は、扱いません', '中性子の源の強さは仮の値で、いつも一定とします', '停止用の棒は、起動の前に抜いてあるとします', 'ポンプの熱を入れていないので']) expect(sectionOf('ja', 3)).toContain(word);
+    for (const word of ['**placeholder values** of the right size', 'does not reproduce a real reactor', 'Automatic rod control is not calculated', 'Xenon and boron are calculated in three experiments only', 'the water level, the differences in voids from place to place in the core, the time pressure waves take to travel, the change in temperature of the water entering the core, and the change of the void coefficient with the void fraction and fuel burnup are not calculated', 'A sudden closing of the turbine valve, and swings in power at low flow, are left out', 'does not prove that the formulas are right', 'Samarium, which absorbs neutrons as xenon does, xenon building up on one side of the core, the delay before added boron mixes in, and fuel burnup are not included', 'the same at any concentration of boron', 'damage to the core or the movement of radioactive material, is not calculated', 'schematic', 'Heating up from room temperature, going on from there to rated power, restarting soon after a scram, and the startup of a boiling water reactor are left out', 'The strength of the neutron source is a placeholder value, and is always the same', 'The shutdown rods are taken to be out before the startup', 'The heat from the pump is not included, so']) expect(sectionOf('en', 3)).toContain(word);
+    // 起動の実験の、向きと条件。向きは、案内の見どころと同じに、「起動の実験の見どころ」と startup-help-facts.ts で確かめている（HLP-07）
+    for (const [section, words] of [[1, ['起動の実験では、熱が出始めるまでは、中性子が始めの何倍になったか']], [2, ['中性子は、抜くたびに増えて、また落ち着き', '温度と圧力は高いまま、長く止まっていた原子炉から', '燃料と水が温まって反応度が下がり、100.0% に戻る']], [3, ['負荷が 0 なら、熱が出始めるまで、水は温まりません']]] as const) for (const word of words) expect(sectionOf('ja', section)).toContain(word);
+    for (const [section, words] of [[1, ['In the startup experiments, until heat begins to come out, it tells you how many times the start']], [2, ['Each time, the neutrons rise and then settle again', 'shut down for a long time, with the temperature and the pressure still high', 'the fuel and the water warm up, reactivity falls, and power returns to 100.0%']], [3, ['with a load of 0, the water does not warm up until heat begins to come out']]] as const) for (const word of words) expect(sectionOf('en', section)).toContain(word);
     // どちらの型の話か
     for (const word of ['加圧水型では、タービンの負荷とポンプを、沸騰水型では、再循環の流量とタービンの弁を変えられます']) expect(sectionOf('ja', 1)).toContain(word);
     for (const word of ['In the pressurized water reactor, change the turbine load and the pump. In the boiling water reactor, change the recirculation flow and the turbine valve']) expect(sectionOf('en', 1)).toContain(word);
     for (const word of ['沸騰水型では、圧力が 6.00 MPa まで下がったときにも終わります', '金属の熱容量とポンプの熱は、どちらの型にも入れていません', '加圧水型の、落ちている途中の制御棒の位置と、沸騰水型の、水面の高さと、上ほど大きい泡も、模式です']) expect(sectionOf('ja', 3)).toContain(word);
     for (const word of ['For the boiling water reactor, it also ends when the pressure falls to 6.00 MPa', 'The heat stored in the metal and the heat from the pump are not included for either type', 'So are the positions of falling rods in the pressurized water reactor, and the water surface and the larger bubbles near the top in the boiling water reactor']) expect(sectionOf('en', 3)).toContain(word);
-    // 出典のリンクは、値の表に 13。初めの 9 つは加圧水型と両方の型、足した 4 つは沸騰水型（7.2）
+    // 出典のリンクは、値の表に 14。加圧水型と両方の型が 9 つ、沸騰水型が 4 つ（7.2）、起動が 1 つ（8.2）
     const sources = links(sectionOf('ja', 4)).filter((link) => link.startsWith('https:'));
-    expect(new Set(sources).size).toBe(13);
-    for (const name of ['LA-11534-T', 'ANS-5.1', 'NEA/NSC/DOC(99)8', 'NEA/NSC/DOC(2001)1', 'NRC', 'IAPWS-IF97']) for (const language of BOTH) for (const text of [sectionOf(language, 4), stringsOf(HELP_TEXTS[language].about[5]).join()]) expect(text).toContain(name);
+    expect(new Set(sources).size).toBe(14);
+    for (const name of ['LA-11534-T', 'ANS-5.1', 'NEA/NSC/DOC(99)8', 'NEA/NSC/DOC(2001)1', 'NRC', 'IAPWS-IF97']) for (const language of BOTH) for (const text of [sectionOf(language, 4), stringsOf(HELP_TEXTS[language].about[6]).join()]) expect(text).toContain(name);
   });
 
   it('Node.js の版と、ライセンス', () => {

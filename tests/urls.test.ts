@@ -8,7 +8,7 @@ import { SPANS } from '../src/share/look';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createTeller } from '../src/ui/model/teller';
-import { FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, USUAL_SAMPLE_IDS } from './helpers';
+import { FAST_SAMPLE_IDS, SLOW_SAMPLE_IDS, STARTUP_SAMPLE_IDS, USUAL_SAMPLE_IDS } from './helpers';
 
 // 公開した共有 URL を、どの CPU でも、後の版でも開く（TST-04、SHR-01・SHR-04。docs/architecture.md 5.15）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
@@ -40,7 +40,7 @@ function listOf(version: string, cpu: string): List {
   return { version, cpu, head, lines: lines.map(lineOf) };
 }
 /** 版ごとの、2 つの CPU の一覧。`arm64`、`x64` の順 */
-const [v100, v110, v120] = (['v1.0.0', 'v1.1.0', 'v1.2.0'] as const).map((version) => [listOf(version, 'arm64'), listOf(version, 'x64')] as const) as [Pair, Pair, Pair];
+const [v100, v110, v120, v130] = (['v1.0.0', 'v1.1.0', 'v1.2.0', 'v1.3.0'] as const).map((version) => [listOf(version, 'arm64'), listOf(version, 'x64')] as const) as [Pair, Pair, Pair, Pair];
 /** 入っていなければならない、できごと。「燃料の温度」と「加圧器が水で満ちる」の端には、画面の操作では届きにくいので、入れていない */
 const EVENTS = [
   'rod-arrived',
@@ -63,14 +63,24 @@ const BWR_EVENTS = [
   ...['manual', 'power', 'high-pressure'].map((reason) => `scram ${reason}`),
   ...['prompt', 'fuel', 'pressure', 'depressurized'].map((reason) => `range-end ${reason}`),
 ];
+/** v1.3.0 で足した、起動のできごと。範囲の端は、加圧器の水が無くなる、圧力、即発臨界 */
+const STARTUP_EVENTS = [
+  'rod-arrived',
+  'scheduled',
+  'critical',
+  'relief-open',
+  ...['manual', 'startup-power', 'low-flow'].map((reason) => `scram ${reason}`),
+  ...['empty', 'pressure', 'prompt'].map((reason) => `range-end ${reason}`),
+];
 const isBwr = ({ text }: Line): boolean => text.startsWith('v=1&e=bwr-');
-/** 加圧水型の行 */
-const pwrLines = ({ lines }: List): readonly Line[] => lines.filter((line) => !isBwr(line));
+const isStartup = ({ text }: Line): boolean => text.startsWith('v=1&e=startup-');
+/** 加圧水型の行。起動の 2 つの実験は除く */
+const pwrLines = ({ lines }: List): readonly Line[] => lines.filter((line) => !isBwr(line) && !isStartup(line));
 /** 状態の値。`now`、`last` の順 */
 const statesIn = (text: string): readonly string[] => [...text.matchAll(/&(?:now|last)=([^&]*)/g)].map(([, values]) => values!);
 
 describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
-  it.each([...v100, ...v110, ...v120])('$version の、$cpu で作ったものを、すべて開ける。直前の記録・できごと・収支・解説も使える', ({ cpu, head, lines }) => {
+  it.each([...v100, ...v110, ...v120, ...v130])('$version の、$cpu で作ったものを、すべて開ける。直前の記録・できごと・収支・解説も使える', ({ cpu, head, lines }) => {
     expect(head).toMatch(new RegExp(`^# ${cpu}（`));
     expect(lines.length).toBeGreaterThan(140);
     for (const { text, cause, events } of lines) {
@@ -100,7 +110,7 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
   });
 
   it('できごと、スクラムのわけ、操作、範囲の端、その版の実験、組み替え、見え方が、ひととおり入っている', () => {
-    for (const list of [...v100, ...v110, ...v120]) {
+    for (const list of [...v100, ...v110, ...v120, ...v130]) {
       const isFirst = list.version === 'v1.0.0';
       const lines = pwrLines(list);
       expect(new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))).toEqual(new Set(isFirst ? EVENTS : [...EVENTS, ...SLOW_EVENTS]));
@@ -141,14 +151,38 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
     }
   });
 
-  it.each([v100, v110, v120])('$0.version の 2 つの一覧は、本当に別の CPU で作ったもの。行の数とできごとは同じで、文字が違う行があり、値の差はごく小さい（ENG-02）', (arm64, x64) => {
+  it('v1.3.0 の、起動の行にも、できごと、組み替え、操作、見え方が、ひととおり入っている（SHR-08）', () => {
+    for (const list of v130) {
+      const lines = list.lines.filter(isStartup);
+      expect([lines.length > 90, new Set(lines.flatMap(({ events }) => events.map(({ name }) => name)))]).toEqual([true, new Set(STARTUP_EVENTS)]);
+      expect(new Set(lines.map(({ cause }) => cause))).toEqual(new Set(['initial', 'section', 'control']));
+      // 初めの見え方（系統図、波形の組「起動」、横軸 1 時間）は、URL に書かない
+      expect(lines.filter(({ text }) => /&wave=(?:level|slow)|&span=3600/.test(text))).toEqual([]);
+      for (const part of [...STARTUP_SAMPLE_IDS.map((id) => `e=${id}&`), 'fig=reactivity', 'fig=wave', 'wave=power', 'wave=heat', ...SPANS.filter((span) => span !== 3600).map((span) => `span=${span}`), 'doppler:', 'moderator:', 'decay:0', 'auto:0']) expect([part, lines.some(({ text }) => text.includes(part))]).toEqual([part, true]);
+      expect(lines.some(({ text }) => !text.includes('&wave='))).toBe(true);
+      // 予定の操作の直前。「臨界に近づける」は 3 回、「臨界を越える」は 1 回（2F-02）
+      for (const [id, ticks] of [[STARTUP_SAMPLE_IDS[0], [2000, 62000, 122000]], [STARTUP_SAMPLE_IDS[1], [2000]]] as const) for (const tick of ticks) expect([id, tick, lines.some(({ text }) => text.startsWith(`v=1&e=${id}&now=${tick},`))]).toEqual([id, tick, true]);
+      // 熱がほとんど出ていない所（定格の 100 万分の 1 より小さい）から、熱が出ている所（1% より大きい）までと、臨界より下と、上の両方が入っている
+      const states = lines.filter(({ cause }) => cause !== 'initial').map(({ text }) => openText(text)).map((opened) => {
+        if (typeof opened === 'string') throw new Error(opened);
+        const { plant, record } = opened.player;
+        const { neutron, reactivity } = inspect(plant, record.state);
+        return { neutron, total: reactivity.total };
+      });
+      for (const [name, has] of [['小さい', states.some(({ neutron }) => neutron < 1e-6)], ['大きい', states.some(({ neutron }) => neutron > 0.01)], ['下', states.some(({ total }) => total < 0)], ['上', states.some(({ total }) => total > 0)]] as const) expect([name, has]).toEqual([name, true]);
+    }
+  });
+
+  it.each([v100, v110, v120, v130])('$0.version の 2 つの一覧は、本当に別の CPU で作ったもの。行の数とできごとは同じで、文字が違う行があり、値の差はごく小さい（ENG-02）', (arm64, x64) => {
     const shape = ({ lines }: List): unknown => lines.map(({ text, cause, events }) => [text.replaceAll(/&(?:now|last)=[^&]*/g, (values) => values.replaceAll(/\d[\d.e+-]*/g, '#')), cause, events.map(({ name }) => name)]);
     expect(shape(x64)).toEqual(shape(arm64));
     // 2 つの CPU で違うのは、`exp` などの最後の 1 桁だけなので、ほとんどの行は同じ文字になる
     expect(arm64.lines.filter(({ text }, i) => text !== x64.lines[i]!.text).length).toBeGreaterThan(0);
     const numbers = ({ lines }: List): readonly number[] => lines.flatMap(({ text }) => statesIn(text).flatMap((values) => values.split(',').map(Number)));
     const other = numbers(x64);
-    const apart = numbers(arm64).map((value, i) => (Object.is(value, other[i]) ? 0 : Math.abs(value - other[i]!) / Math.max(Math.abs(value), Math.abs(other[i]!))));
+    // 値の多くは、定格を 1 とした比。起動では 10⁻⁸ ほどの値もあり、即発臨界で出力が定格の何倍にもなると、その丸め（10⁻¹⁵ ほど）が、割合では大きく残る。そこで、差が 10⁻¹⁴ より小さいものは、違いと数えない
+    const isTiny = (value: number, i: number): boolean => arm64.version === 'v1.3.0' && Math.abs(value - other[i]!) < 1e-14;
+    const apart = numbers(arm64).map((value, i) => (Object.is(value, other[i]) || isTiny(value, i) ? 0 : Math.abs(value - other[i]!) / Math.max(Math.abs(value), Math.abs(other[i]!))));
     expect([apart.length > 8000, other.length]).toEqual([true, apart.length]);
     expect(Math.max(...apart)).toBeLessThan(1e-9);
   });
@@ -168,6 +202,14 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
       const { lines } = v120[i]!;
       expect(lines.slice(0, old.lines.length)).toEqual(old.lines);
       expect(lines.slice(old.lines.length).filter((line) => !isBwr(line))).toEqual([]);
+    }
+  });
+
+  it('v1.3.0 の一覧の前半は、v1.2.0 の一覧と、文字まで同じ。後半は、足した起動だけ（DEF-16、SHR-08）', () => {
+    for (const [i, old] of v120.entries()) {
+      const { lines } = v130[i]!;
+      expect(lines.slice(0, old.lines.length)).toEqual(old.lines);
+      expect([lines.length > old.lines.length, lines.slice(old.lines.length).filter((line) => !isStartup(line))]).toEqual([true, []]);
     }
   });
 });

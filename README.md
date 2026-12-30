@@ -13,8 +13,8 @@ Reactor Lens runs a pressurized water reactor or a boiling water reactor in your
 ## What you can do
 
 - **Go forward and back.** `Step` goes on to the next mark of the length you choose (0.1 s, 1 s, 1 min, 10 min or 1 h), and `Step Back` returns, with every value exactly as it was. `Next event` goes on until just before a scheduled operation, or until something like a scram happens. `Run` keeps going at 1 to 1000 times real time. The history slider jumps to any of the last 20,000 records.
-- **Read what happened.** With each move, a short text built from the calculated values tells you how thermal power changed, what changed reactivity the most, and where heat is building up.
-- **Compare three figures.** The plant, the parts of reactivity and the waveform always show the same moment. In the parts of reactivity, bars show which way the rods, the Doppler effect and the moderator effect (the voids, in a boiling water reactor) push the power, and how hard. In the experiments that calculate xenon and boron, those two have bars as well.
+- **Read what happened.** With each move, a short text built from the calculated values tells you how thermal power changed, what changed reactivity the most, and where heat is building up. In the startup experiments, until heat begins to come out, it tells you how many times the start the neutrons have reached, and the estimated rod position for criticality.
+- **Compare three figures.** The plant, the parts of reactivity and the waveform always show the same moment. In the parts of reactivity, bars show which way the rods, the Doppler effect and the moderator effect (the voids, in a boiling water reactor) push the power, and how hard. In the experiments that calculate xenon and boron, those two have bars as well. In the startup experiments, the waveform shows fission power on a scale where each line is 10 times the one below.
 - **Change things on the way.** Move the rods, or scram. In the pressurized water reactor, change the turbine load and the pump. In the boiling water reactor, change the recirculation flow and the turbine valve. In the experiments that calculate xenon and boron, you can change the boron concentration too. You can also switch the automatic scram off and see what comes next.
 - **Rebuild and compare.** Change the Doppler and moderator coefficients (Doppler and void, in a boiling water reactor), or take the decay heat away, restart, and see the values before and after side by side, at the same time on the clock. Values that differ from the standard are always listed, and you can restore them one by one.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the section in which the reactor scrammed, the relief valve opened, or the calculated range ended.
@@ -25,7 +25,7 @@ The interface is in English and Japanese.
 
 ## Experiments
 
-### Seven with a pressurized water reactor
+### Nine with a pressurized water reactor
 
 A pressurized water reactor keeps the water in the core under high pressure, so that it carries the heat without boiling. That heat turns other water into steam, which turns the turbine.
 
@@ -38,12 +38,16 @@ A pressurized water reactor keeps the water in the core under high pressure, so 
 | Xenon after shutdown | After a scram, xenon, which absorbs neutrons, builds up. From 2.8 hours to 15.7 hours, the reactor could not go critical even with all rods out |
 | A day at lower load | After the load goes down to 90%, thermal power stays at 90.0%, yet the mean temperature of the primary water moves from 306.8 ℃ at 4 hours to 313.4 ℃ at 1 day. The change in temperature cancels the rise and fall of xenon |
 | Dilute the boron | The boron dissolved in the water is diluted from 800 ppm to 790 ppm over 6.3 minutes. Reactivity goes up, but thermal power returns to 100.0%. What changes is the temperature |
+| Approach criticality | From a reactor that is shut down, the rods come out in 3 stages. Each time, the neutrons rise and then settle again, at 1.90, 2.87 and 4.44 times the start. The rod position for criticality estimated from there goes from 15.8% to 42.2% and 42.7%, close to the true position of 42.6% |
+| Pass criticality | From the same reactor, the rods come out without a stop, slightly past critical. The neutrons grow 10 times about every 6 minutes, yet thermal power at 20 minutes is still 0.0060% of rated power. Then heat begins to come out, the fuel and the water warm up, reactivity falls, and at 1 hour power has almost settled at 2.2% of rated power |
 
-The last three calculate xenon and boron too.
+The last two are the startup experiments. They start from a reactor that has been shut down for a long time, with the temperature and the pressure still high. The other seven start from a reactor running at rated power. The three just before the startup experiments calculate xenon and boron too.
 
 ![Pull the rods a little, at 10 minutes: on the left, the waveform of thermal power rising to a peak and returning to 100%; on the right, an explanation that the reactor is steady and only the temperature has changed, the plant, the parts of reactivity with the rods, Doppler and the moderator cancelling out, and a table of the heat balance](docs/images/settled-en.png)
 
 ![Xenon after shutdown, at 24 hours: on the left, the waveforms of xenon building up and then falling, and of the reactivity with all rods out going under 0 and coming back; on the right, an explanation that pulling out all the rods can make the reactor critical, the plant, the parts of reactivity with xenon and boron, and a table of the heat balance](docs/images/pit-en.png)
+
+![Pass criticality, at 1 hour: on the left, the waveforms of fission power, which climbs in a straight line on a scale where each line is 10 times the one below and then levels off at 2.2% of rated power, and of the total reactivity, which goes slightly over 0 and returns to 0; on the right, an explanation that the fuel and the water warmed up and reactivity fell, the plant, the parts of reactivity and a table of the heat balance](docs/images/startup-en.png)
 
 ### Four with a boiling water reactor
 
@@ -64,8 +68,9 @@ A boiling water reactor boils water in the core and turns the turbine with that 
 - Some of the values that define the reactor have a source, and some are **placeholder values** of the right size. It does not reproduce a real reactor. For the list of placeholder values, press `?` and open “About the calculation”.
 - The core is treated as 1 point. Differences in power and temperature from place to place in the core are not calculated.
 - Automatic rod control is not calculated for the pressurized water reactor. A real plant uses the rods and boron to match the primary temperature to the power. Here nothing does that. In the experiments that do not calculate xenon, the temperature stays high after the load drops. In those that do, it then moves over many hours, and can go below where it started.
-- Xenon and boron are calculated in three experiments only, all with the pressurized water reactor. They are not calculated in its other four, or in the four with the boiling water reactor, so the longer you go on, the more those differ from a real reactor.
+- Xenon and boron are calculated in three experiments only, all with the pressurized water reactor. They are not calculated in its other six, or in the four with the boiling water reactor, so the longer you go on, the more those differ from a real reactor.
 - Samarium, which absorbs neutrons as xenon does, xenon building up on one side of the core, the delay before added boron mixes in, and fuel burnup are not included. The moderator coefficient and the effect of boron stay the same at any concentration of boron.
+- The startup experiments calculate a pressurized water reactor that has been shut down hot for a long time, up to a power of about 10%. Heating up from room temperature, going on from there to rated power, restarting soon after a scram, and the startup of a boiling water reactor are left out. The strength of the neutron source is a placeholder value, and is always the same. The shutdown rods are taken to be out before the startup. The heat from the pump is not included, so with a load of 0, the water does not warm up until heat begins to come out.
 - For the pressurized water reactor, the time the water takes to go around the primary side and the change of specific heat with temperature are not included. The heat stored in the metal and the heat from the pump are not included for either type.
 - For the boiling water reactor, the water level, the differences in voids from place to place in the core, the time pressure waves take to travel, the change in temperature of the water entering the core, and the change of the void coefficient with the void fraction and fuel burnup are not calculated. A sudden closing of the turbine valve, and swings in power at low flow, are left out.
 - For the boiling water reactor, how much the voids shrink when the pressure changes was fitted to the power peak of a published test. A good fit does not prove that the formulas are right.
@@ -83,6 +88,7 @@ Everything runs in your browser. The state and the settings of the reactor are n
 | The 9 groups of decay heat | Fitted to the table of ANS-5.1 (1973), taken from appendix 2 of [a paper by Garland](https://www.nuceng.ca/papers/decayhe1b.pdf) |
 | For the pressurized water reactor: the temperature and heat capacity of the fuel, the Doppler coefficient, the amounts of water in the primary side and the pressurizer, the effect and fall of a scram, and the pressure of the safety valves | Taken or worked out from [NEA/NSC/DOC(99)8](https://www.oecd-nea.org/upload/docs/application/pdf/2019-12/nsc-doc99-8.pdf) |
 | For the pressurized water reactor: the pressures for the automatic scram, the opening of the relief valve, the spray and the heater | [NRC training manual, section 10.2](https://www.nrc.gov/docs/ML1122/ML11223A287) |
+| The automatic scram at a fission power of 25%, used only in the startup experiments | [NRC training manual, section 12.2](https://www.nrc.gov/docs/ML1122/ML11223A301.pdf) |
 | The opening temperature of the dump valve | Set to the temperature at which the plant waits at 0 power in the [NRC training manual, section 1.2](https://www.nrc.gov/docs/ML1122/ML11223A195.pdf) |
 | The half-lives of iodine and xenon, the shares made by fission, the effect of xenon in balance, and how fast it is used up by absorbing neutrons | Taken from, or fitted to the figures of, the [NRC training manual, section 2.1](https://www.nrc.gov/docs/ml1122/ml11223a207.pdf) |
 | The effect of boron | Chosen from the range in [chapter 4 of a design report](https://www.nrc.gov/docs/ml1034/ml103480532.pdf) of a pressurized water reactor submitted to the NRC |
@@ -93,7 +99,7 @@ Everything runs in your browser. The state and the settings of the reactor are n
 | For the boiling water reactor: the conditions for the automatic scram | [NRC training manual for boiling water reactors, section 7.3](https://www.nrc.gov/docs/ML1125/ML11258A345.pdf) |
 | Properties of water and steam | [IAPWS-IF97](https://iapws.org/documents/release/IF97-Rev) |
 
-Each value, and the list of placeholder values, is in appendix A.1 (pressurized water) and section 7.2 (boiling water) of [docs/architecture.md](docs/architecture.md) (in Japanese).
+Each value, and the list of placeholder values, is in appendix A.1 (pressurized water), section 7.2 (boiling water) and section 8.2 (startup) of [docs/architecture.md](docs/architecture.md) (in Japanese).
 
 ## Other simulators
 

@@ -2,7 +2,7 @@
 // 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・DEF-16・SHR-07・SHR-08、docs/architecture.md 7.12 の 3B-13・3RB-07、8.12）。
 //
 // 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.2.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
-// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、文を直していない版とだけ、初めの 1 回だけ開いて比べる（下の `BEFORE_BWR`）。
+// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、版ごとに文を足して直すので、開かない。
 // 比べるもの: 実験を選ぶ欄（v1.1.0 までの版では、炉型の名前も）を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
 // タグの無い所（GitHub の浅い写し）では動かない。
 import { execFileSync } from 'node:child_process';
@@ -14,7 +14,7 @@ import { loaderOf } from './runs.mjs';
 
 const tag = process.argv[2] ?? 'v1.2.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
-/** 沸騰水型を足す前の版。図に添えた炉型の名前が無い。案内の文も、いまと違う。v1.2.0 で、沸騰水型のことを足し、加圧水型だけの話にそう書いたので、比べない（7.11）。いまの文は tests/help.test.ts で確かめる */
+/** 沸騰水型を足す前の版。図に添えた炉型の名前が無い（7.11） */
 const BEFORE_BWR = ['v1.0.0', 'v1.1.0'];
 const isBefore = BEFORE_BWR.includes(tag);
 
@@ -83,8 +83,8 @@ const buttonOf = (/** @type {string} */ name) => {
   return found;
 };
 
-/** 1 つの URL を開き、所々の HTML を集める @param {Function} App @param {string} url @param {string} language @param {boolean} withHelp */
-function visit(App, url, language, withHelp) {
+/** 1 つの URL を開き、所々の HTML を集める @param {Function} App @param {string} url @param {string} language */
+function visit(App, url, language) {
   localStorage.setItem('reactor-lens-language', language);
   history.replaceState(null, '', `/#${url}`);
   const place = document.body.appendChild(document.createElement('div'));
@@ -98,14 +98,6 @@ function visit(App, url, language, withHelp) {
   }
   click(buttonOf('Step ▶'));
   seen.push(read());
-  if (withHelp) {
-    click(buttonOf(language === 'ja' ? '使い方' : 'Help'));
-    const dialog = /** @type {Element} */ (document.querySelector('dialog'));
-    for (const tab of dialog.querySelectorAll('[role="tab"]')) {
-      click(tab);
-      seen.push(read());
-    }
-  }
   act(() => root.unmount());
   place.remove();
   frames = [];
@@ -133,7 +125,7 @@ try {
     if (index % parts !== part) continue;
     opened += 1;
     for (const language of ['ja', 'en']) {
-      const [old, now] = [Old, Now].map((App) => visit(App, url, language, opened === 1 && !isBefore));
+      const [old, now] = [Old, Now].map((App) => visit(App, url, language));
       if (old.length !== now.length) found.push(`${index} ${language}: 画面の数 ${old.length} → ${now.length}`);
       old.forEach((page, i) => {
         screens += 1;

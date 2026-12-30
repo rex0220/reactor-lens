@@ -143,6 +143,12 @@ describe('`?` のボタンと中身（HLP-01・02）', () => {
     look();
     press(t.figures.names.wave);
     look();
+    // 起動の実験だけに出る名前（HLP-07）
+    choose('startup-approach-1');
+    for (const name of Object.values(t.figures.names)) {
+      press(name);
+      look();
+    }
     // 沸騰水型の実験だけに出る名前（HLP-06）
     choose('bwr-steady-1');
     for (const name of [...Object.values(t.figures.names), t.tabs.names.rebuild]) {
