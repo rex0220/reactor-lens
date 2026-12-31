@@ -1,6 +1,6 @@
 {
   "name": "reactor-lens",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "See why a reactor holds its power, why it stops, and why it still needs cooling. A pressurized water reactor and boiling water reactor simulator you can step forward and back, written in TypeScript.",
   "private": true,
   "license": "MIT",
