@@ -2,14 +2,14 @@
 
 Reactor Lens は、原子炉（加圧水型と、v1.2.0 から沸騰水型）を決めた時間ずつ進めて・戻して、反応度・温度・圧力がどう押し合って出力を決めるかをのぞくブラウザー教材（MIT ライセンス）。隣の `../z80-lens`・`../watch-lens`・`../engine-lens` の姉妹作で、道具と画面の流儀をならう。
 
-- **今の段階: Phase 0（計算）、Phase 1（画面、v1.0.0）、Phase 2（キセノンとホウ素、v1.1.0）、Phase 3（沸騰水型、v1.2.0）、Phase 4（起動、v1.3.0）は完了し、2026-12-31 に v1.3.0 を公開した（設計書の付録 C.34）。サイトは <https://rex0220.github.io/reactor-lens/>。main に push すると、GitHub で x64 の確かめが走り、通るとサイトが替わる（5.15）。公開した共有 URL は、後の版でも開けるようにする（SHR-01）。一覧（`tests/urls/`）は書き直さず、版ごとに足す。Phase 5（制御棒の自動の調整、v1.4.0）は、要件（要件の 14 章）を合意した。いまは設計を書いている。** 製品の画面は `src/ui/`（`npm run dev`）。`prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
+- **今の段階: Phase 0（計算）、Phase 1（画面、v1.0.0）、Phase 2（キセノンとホウ素、v1.1.0）、Phase 3（沸騰水型、v1.2.0）、Phase 4（起動、v1.3.0）は完了し、2026-12-31 に v1.3.0 を公開した（設計書の付録 C.34）。サイトは <https://rex0220.github.io/reactor-lens/>。main に push すると、GitHub で x64 の確かめが走り、通るとサイトが替わる（5.15）。公開した共有 URL は、後の版でも開けるようにする（SHR-01）。一覧（`tests/urls/`）は書き直さず、版ごとに足す。Phase 5（制御棒の自動の調整、v1.4.0）は、要件（要件の 14 章）と設計（設計書の 9 章・付録 H）を合意した。次は、Codex の設計レビュー（5A・5B）。** 製品の画面は `src/ui/`（`npm run dev`）。`prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
 
 ## 文書
 
 | 文書 | 決めること |
 |---|---|
 | `docs/requirements.md` | **要件の正本**（ID: `PHY-04` など）。スコープは 2 章 |
-| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・D・E・F・G）、レビューの記録（付録 B）、実装の記録（付録 C） |
+| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・D・E・F・G・H）、レビューの記録（付録 B）、実装の記録（付録 C） |
 | `docs/codex-review-prompt.md` | Codex へのレビューの依頼文 |
 | `docs/reactor-lens-proposal.md`・`docs/reactor-lens-spec.md` | 企画書と実装仕様書（ベースライン。書き換えない） |
 
