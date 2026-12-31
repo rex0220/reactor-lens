@@ -1,15 +1,12 @@
-// 「夜に下げて、朝に戻す」を 12 時間まで進め、TST-22 の合否に使う値を測る（付録 H.3）。0.1 秒の刻み。使い方: … check-night.mjs 何個おき（relevant なら、使われない逃がし弁とポンプの 2 つを除いた 1,024 通り） 組 組の数 [薄める濃度]
+// 「夜に下げて、朝に戻す」を 12 時間まで進め、TST-22 の合否に使う値を測る。組を飛ばして、手早く見るときに使う。4,096 通りの全部は check-all.mjs（付録 H.3）。0.1 秒の刻み。使い方: … check-night.mjs 何個おき 組 組の数 [薄める濃度]
 import { build, celsius, goalOf, heatFlows, HOUR, nightOps, run } from './model.mjs';
 const { TWELVE } = await import(new URL('../../tests/helpers.ts', import.meta.url));
-const isRelevant = process.argv[2] === 'relevant';
-const every = isRelevant ? 1 : Number(process.argv[2]);
+const every = Number(process.argv[2]);
 const [part, parts] = process.argv.slice(3, 5).map(Number);
-const UNUSED = (1 << 8) | (1 << 10); // pressurizer.reliefFlow・primary.coastdown
 const boron = process.argv[5] ? Number(process.argv[5]) : null;
 const [seen, tally] = [{}, {}];
 const see = (key, value) => { seen[key] ??= [Infinity, -Infinity]; seen[key] = [Math.min(seen[key][0], value), Math.max(seen[key][1], value)]; };
 for (let mask = 0, i = 0; mask < 4096; mask += every) {
-  if (isRelevant && (mask & UNUSED) !== 0) continue;
   i += 1;
   if (i % parts !== part) continue;
   const plant = build({ night: true, tps: 10, changes: TWELVE.map(([path, low, high], bit) => [path, (mask >> bit) & 1 ? high : low]) });

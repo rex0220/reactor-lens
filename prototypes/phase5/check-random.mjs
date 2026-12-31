@@ -5,7 +5,7 @@ const R = randomOf(seed * 7919);
 const pick = (list) => list[Math.floor(R() * list.length)];
 const until = Date.now() + seconds * 1000;
 const ends = new Map();
-const out = { runs: 0, hours: 0, bad: 0, outside: 0, wrongWay: 0, stray: 0, limits: 0, twice: 0, usual: 0, total: 0, water: [Infinity, -Infinity], rate: 0, stuck: 0 };
+const out = { runs: 0, hours: 0, bad: 0, outside: 0, wrongWay: 0, stray: 0, limits: 0, ends: { out: 0, in: 0 }, twice: 0, usual: 0, total: 0, water: [Infinity, -Infinity], rate: 0, stuck: 0 };
 const tps = night ? 20 : 200;
 while (Date.now() < until) {
   out.runs += 1;
@@ -23,8 +23,8 @@ while (Date.now() < until) {
   let name = '終わりまで';
   while (state.tick < end) {
     while (ops.length > 0 && ops[0][0] * tps <= state.tick) {
-      const { scram, ...rest } = ops.shift()[1];
-      state = state.scram && 'rod' in rest ? state : scram ? { ...state, scram: state.scram ?? { reason: 'manual', tick: state.tick }, rodControl: { ...state.rodControl, way: 0 } } : applyChange(state, rest);
+      state = applyChange(state, ops.shift()[1]);
+      if (state.rodControl.way !== 0 && (state.controls.rod !== null || state.scram)) out.stray += 1; // 時間が進む前も見る
     }
     const before = state;
     const next = advanceTick(plant, state);
@@ -37,6 +37,7 @@ while (Date.now() < until) {
     if (way !== 0 && Math.sign(state.rod - before.rod) === -way) out.wrongWay += 1;
     const limit = next.events.filter(({ kind }) => kind === 'rod-limit');
     out.limits += limit.length;
+    for (const { end: side } of limit) out.ends[side] += 1;
     if (limit.length > 0 && (before.rod === state.rod || limit[0].tick < before.tick || limit[0].tick > state.tick)) out.twice += 1;
     out.rate = Math.max(out.rate, Math.abs(state.rod - before.rod) * tps);
     if (Math.abs(usual) > out.usual) out.usual = Math.abs(usual);
@@ -49,4 +50,4 @@ while (Date.now() < until) {
   out.hours += state.tick / tps / 3600;
   ends.set(name, (ends.get(name) ?? 0) + 1);
 }
-console.log(JSON.stringify({ ...out, fastest: 72 / 228 / 60, ends: [...ends] }));
+console.log(JSON.stringify({ ...out, fastest: 72 / 228 / 60, why: [...ends] }));

@@ -24,8 +24,8 @@ run(plant, night ? nightOps() : DROP, night ? 24 * HOUR : HOUR, (now, past) => {
     if ((sum.inError || sum.inLead || sum.outError || sum.outLead) && shown < rows) {
       shown += 1;
       const [a, b] = [parts(from), parts(now)];
-      const others = Object.keys(b).filter((key) => key !== 'rod').map((key) => [key, (b[key] - a[key]) * 1e5]).filter(([, v]) => Math.abs(v) > 0.05).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
-      console.log(`${(from.tick / 200).toFixed(0)}〜${(now.tick / 200).toFixed(0)} 棒 ${(from.rod * 100).toFixed(2)}→${(now.rod * 100).toFixed(2)} 入(温度 ${sum.inError.toFixed(2)} 食い違い ${sum.inLead.toFixed(2)}) 抜(温度 ${sum.outError.toFixed(2)} 食い違い ${sum.outLead.toFixed(2)}) 向き ${sum.turns} 水 ${celsius(from.water).toFixed(2)}→${celsius(now.water).toFixed(2)} | 棒 ${((b.rod - a.rod) * 1e5).toFixed(1)} ${others.map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' ')}`);
+      const others = Object.keys(b).filter((key) => key !== 'rods').map((key) => [key, (b[key] - a[key]) * 1e5]).filter(([, v]) => Math.abs(v) > 0.05).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+      console.log(`${(from.tick / 200).toFixed(0)}〜${(now.tick / 200).toFixed(0)} 棒 ${(from.rod * 100).toFixed(2)}→${(now.rod * 100).toFixed(2)} 入(温度 ${sum.inError.toFixed(2)} 食い違い ${sum.inLead.toFixed(2)}) 抜(温度 ${sum.outError.toFixed(2)} 食い違い ${sum.outLead.toFixed(2)}) 向き ${sum.turns} 水 ${celsius(from.water).toFixed(2)}→${celsius(now.water).toFixed(2)} | 棒 ${((b.rods - a.rods) * 1e5).toFixed(1)} ${others.map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' ')}`);
     }
     sum = { inError: 0, inLead: 0, outError: 0, outLead: 0, turns: 0, both: 0 };
     from = now;

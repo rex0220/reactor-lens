@@ -46,7 +46,12 @@ export function initialState(plant, isAuto = true) {
   const first = started(plant);
   return { ...first, rodControl: { usual: 0, way: 0 }, controls: { ...first.controls, rod: isAuto ? null : first.rod } };
 }
-export const applyChange = (state, change) => ({ ...state, controls: { ...state.controls, ...change }, ...(change.rod === undefined || change.rod === null ? {} : { rodControl: { ...state.rodControl, way: 0 } }) });
+/** 操作を入れる。時間は進まない。手で棒を動かしたときと、スクラムしたときは、動かしている向きを 0 に戻す（5A-04） */
+export function applyChange(state, { scram, rod, ...others }) {
+  const moved = rod === undefined || state.scram ? {} : { rod };
+  const isStopped = scram || typeof moved.rod === 'number';
+  return { ...state, scram: state.scram ?? (scram ? { reason: 'manual', tick: state.tick } : null), controls: { ...state.controls, ...others, ...moved }, rodControl: isStopped ? { ...state.rodControl, way: 0 } : state.rodControl };
+}
 
 export const goalOf = ({ rodControl: { noLoad, slope } }, load) => noLoad + slope * load;
 /** 動かす向きと速さを決める値（K）。正なら入れる。`error` は、水の温度 − 目標、`lead` は、食い違いが変わった分を温度に直したもの */
@@ -113,7 +118,7 @@ export function advanceTick(plant, state) {
   if (slow && slow.arrivedAt !== null) events.push({ kind: 'boron-arrived', tick: state.tick + slow.arrivedAt });
   if (switchedAt !== null) events.push({ kind: reliefOpen ? 'relief-open' : 'relief-close', tick: state.tick + switchedAt });
   // 自動の調整が、端まで動かした。手で端に置いたときと、端に着いたままの間は、出さない
-  if (way !== 0 && next.rod !== state.rod && (next.rod === 0 || next.rod === 1)) events.push({ kind: 'rod-limit', tick: state.tick + (next.rod - state.rod) / auto, end: next.rod === 0 ? 'out' : 'in' });
+  if (way !== 0 && next.rod !== state.rod && (next.rod === 0 || next.rod === 1)) events.push({ kind: 'rod-limit', tick: state.tick + Math.max(0, Math.min(trip ? trip.at : 1, (next.rod - state.rod) / auto)), end: next.rod === 0 ? 'out' : 'in' }); // 丸めで、刻みの外に出さない（5A-05）
   if (trip) events.push({ kind: 'scram', tick: state.tick + trip.at, reason: trip.reason });
   const end = rangeEnd(plant, next);
   if (end) events.push({ kind: 'range-end', tick: next.tick, reason: end });
