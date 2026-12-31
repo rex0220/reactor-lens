@@ -15,7 +15,7 @@ const runs = cover(together(part, parts), (mask) => {
   const plant = build({ night, tps, changes: [...TWELVE.map(([path, low, high], bit) => [path, (mask >> bit) & 1 ? high : low]), ...(kind === 'zero' ? [['core.doppler', 0], ['core.moderator', 0]] : [])] });
   const use = watchUse(plant);
   const at = {};
-  let [turns, last, gap, low, high, bottom, drop, lackFor, lack, lackFrom, lackTo] = [0, 0, 0, 9, 0, 1, 0, 0, 0, null, null];
+  let [turns, last, gap, low, high, bottom, drop, lackFor, lack, lackFrom, lackTo, late] = [0, 0, 0, 9, 0, 1, 0, 0, 0, null, null, 0];
   const { state, events, why } = run(plant, night ? nightOps({ boron: kind === 'dilute' ? 740 : null }) : DROP, seconds, (now) => {
     use.see(now);
     const time = now.tick / tps;
@@ -25,9 +25,10 @@ const runs = cover(together(part, parts), (mask) => {
     if (time === 600 || time === BACK || time === BACK + 600) at[time] = { rod: now.rod * 100, error };
     if (time > 600) { gap = Math.max(gap, Math.abs(error)); low = Math.min(low, now.neutron); high = Math.max(high, now.neutron); }
     bottom = Math.min(bottom, now.rod);
-    if (!night || time <= BACK) return;
-    drop = Math.min(drop, error);
-    const short = now.load - heatFlows(plant, now, now.load).turbine / plant.rated.power;
+    if (!night) return;
+    if (time > BACK) drop = Math.min(drop, error);
+    if (time > 11 * HOUR) late = Math.max(late, Math.abs(error));
+    const short = now.load - heatFlows(plant, now, now.load).turbine / plant.rated.power; // 全期間で見る（5RA-03）
     if (short > 1e-9) { lackFor += 1 / tps; lack = Math.max(lack, short); lackFrom ??= time; lackTo = time; }
   });
   const limits = events.filter((event) => event.kind === 'rod-limit').map((event) => event.at);
@@ -37,7 +38,7 @@ const runs = cover(together(part, parts), (mask) => {
     if (kind !== 'step') { see('10 分後からの、差の大きさ', gap); see('10 分後からの、核分裂の出力の底', low * 100); see('10 分後からの、核分裂の出力の山', high * 100); }
     if (!night) return;
     count(`夜に抜ききる ${limits.some((time) => time < BACK)}`);
-    see('10 分の棒', at[600].rod); see('8 時間の棒', at[BACK].rod); see('戻して 10 分後の棒', at[BACK + 600].rod); see('戻してからの、差の底', drop); see('足りない（分）', lackFor / 60); see('足りない最大', lack * 100);
+    see('10 分の棒', at[600].rod); see('8 時間の棒', at[BACK].rod); see('戻して 10 分後の棒', at[BACK + 600].rod); see('戻してからの、差の底', drop); see('最後の 1 時間の、差の大きさ', late); see('足りない（分）', lackFor / 60); see('足りない最大', lack * 100);
     if (limits.some((time) => time > BACK)) see('朝に抜ききった（戻し始めてからの秒）', limits.at(-1) - BACK);
     if (lackFrom !== null) { see('足りなくなった（戻し始めてからの分）', (lackFrom - BACK) / 60); see('足りるようになった（分）', (lackTo - BACK) / 60); }
   };
