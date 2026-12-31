@@ -1,6 +1,6 @@
 // 起動の原子炉の、外から来た状態と、直前の記録とのつながり（SHR-02・SHR-04・SHR-08。設計書 8.6、AD-37）
 import { describe, expect, it } from 'vitest';
-import { createSession, type HistoryRecord, initialState, inspect, type Plant, readStartup, restoreState, type State } from '../src/engine/pwr-only';
+import { createSession, type HistoryRecord, initialState, inspect, type Plant, readStartup, restoreState, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import { HOT_POWER } from '../src/engine/constants';
 import { boilingMargin, stageOf } from '../src/engine/state';
 import { acting, type Json, plantOf, put, startupJson, standard } from './helpers';
@@ -103,6 +103,74 @@ describe('外から来た状態（SHR-02）', () => {
   it('極端に小さい出力も、読み出しが有限なら受け付ける（4B-01）', () => {
     const tiny = restoreState(plant, { ...sent(still), neutron: 5e-324 });
     expect(tiny && readStartup(plant, tiny)?.tenfold).toBeNull();
+  });
+});
+
+describe('別の機械で作った記録も、つながる（SHR-01・SHR-04、P96）', () => {
+  /** `Math.exp` の答えの最後の桁を、`by` つずらして動かす。ほかのブラウザーの代わり */
+  function shifted<R>(by: number, run: () => R): R {
+    const value = new Float64Array(1);
+    const bits = new BigInt64Array(value.buffer);
+    const { exp } = Math;
+    Math.exp = (x) => {
+      value[0] = exp(x);
+      bits[0]! += BigInt(by);
+      return value[0];
+    };
+    try {
+      return run();
+    } finally {
+      Math.exp = exp;
+    }
+  }
+  const flat = [put('core.doppler', 0), put('core.moderator', 0)];
+  const cases: Record<string, readonly [make: () => Plant, steps: readonly (SectionLength | 'scram')[]]> = {
+    '係数 0 で、棒を全部抜く': [() => acting([[10, { rod: 0, autoScram: false }]], ...flat), [600, 600, 600]],
+    '臨界を越えて 1 時間、スクラムして 1 時間': [() => acting([[10, { rod: 42 }]]), [600, 600, 600, 3600, 'scram', 3600]],
+  };
+
+  it.each(Object.entries(cases))('%s', (_, [make, steps]) => {
+    const session = createSession(make());
+    const made: (readonly [before: State, state: State, length: SectionLength])[] = [];
+    for (const step of steps) {
+      const before = session.current.state;
+      if (step === 'scram') session.control({ scram: true });
+      else if (session.step(step)) break; // 範囲の端に着いた
+      else made.push([before, session.current.state, step]);
+    }
+    expect(made).toHaveLength(steps.filter((step) => step !== 'scram').length);
+    let worst = 0;
+    for (const by of [-4, 4]) {
+      shifted(by, () => {
+        const other = make();
+        for (const [before, state, length] of made) {
+          const opened = createSession(other, { opening: { state, before } });
+          expect(opened.droppedBefore, `${by} つ、${state.tick} 刻み`).toBe(false);
+          if (by !== 4) continue;
+          const again = startSection(other, before, length).next();
+          if (again?.kind !== 'advanced') throw new Error('進めない');
+          worst = Math.max(worst, ...again.state.decay.map((amount, i) => Math.abs(amount / state.decay[i]! - 1)));
+        }
+      });
+    }
+    expect(worst).toBeGreaterThan(1e-8); // 割合 10^-9 だけでは、つながらない場面を見ている
+  });
+
+  it('崩壊熱の群に許す差は、割合 10^-9 ＋ 10^-15 × 時定数 ÷ 刻み。それより違えば、つながらない', () => {
+    const room = [2, 15, 100, 600, 3000, 15_000, 80_000, 600_000, 1e8].map((seconds) => 1e-9 + (1e-15 * seconds) / 0.005);
+    expect(room.map((share) => share.toPrecision(2))).toEqual(['1.0e-9', '1.0e-9', '1.0e-9', '1.1e-9', '1.6e-9', '4.0e-9', '1.7e-8', '1.2e-7', '0.000020']);
+    for (const of of [plant, plantOf(standard())]) {
+      const session = createSession(of);
+      session.step(60);
+      const { state } = session.current;
+      const isLost = (i: number, by: number): boolean => isDropped(of, initialState(of), { ...state, decay: state.decay.map((amount, k) => (k === i ? amount * (1 + by) : amount)) });
+      expect(room.flatMap((share, i) => [0.9, -0.9].map((times) => isLost(i, times * share)))).toEqual(Array(18).fill(false));
+      expect(room.flatMap((share, i) => [1.1, -1.1].map((times) => isLost(i, times * share)))).toEqual(Array(18).fill(true));
+      // 操作は計算をしないので、差を許さない
+      session.control({ load: 0.1 });
+      const { state: after } = session.current;
+      expect([1, 1 + 1e-12].map((times) => isDropped(of, state, { ...after, decay: [...after.decay.slice(0, -1), after.decay.at(-1)! * times] }))).toEqual([false, true]);
+    }
   });
 });
 

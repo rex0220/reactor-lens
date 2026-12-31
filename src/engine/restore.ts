@@ -43,9 +43,16 @@ export function restoreState<T extends ReactorType>(plant: PlantOf<T>, value: un
   return startSection<T>(plant, state, 600).next(1)?.kind === 'cannot-compute' ? null : state;
 }
 
-const EXACT: Tolerance = { temperature: 0, share: 0, relative: 0, scram: 0 };
+const EXACT: Tolerance = { temperature: 0, share: 0, relative: 0, rounding: 0, scram: 0 };
 /** `Math.exp` などの最後の桁は、ブラウザーで違うことがある */
-const RECOMPUTED: Tolerance = { temperature: 1e-8, share: 1e-9, relative: 1e-9, scram: 1e-3 };
+const RECOMPUTED: Tolerance = { temperature: 1e-8, share: 1e-9, relative: 1e-9, rounding: 1e-15, scram: 1e-3 };
+
+/**
+ * 崩壊熱の群が、許す差の中で同じか。1 刻みに「刻み ÷ 時定数」ずつしか動かないので、ごく小さい量から育った群では、
+ * 1 に近い数の最後の桁の丸めが、その逆数の倍に大きく見える（P96）
+ */
+const isDecayNear = <T extends ReactorType>({ kinetics, tickSeconds }: PlantOf<T>, a: readonly number[], b: readonly number[], { relative, rounding }: Tolerance): boolean =>
+  a.length === b.length && kinetics.decayGroups.every(({ timeConstant }, i) => similar(a[i] as number, b[i] as number, relative + (rounding * timeConstant) / tickSeconds));
 
 /** 2 つの状態が、許す差の中で同じか（設計書 5.3 の 4） */
 function matches<T extends ReactorType>(plant: PlantOf<T>, a: StateOf<T>, b: StateOf<T>, tolerance: Tolerance): boolean {
@@ -64,7 +71,7 @@ function matches<T extends ReactorType>(plant: PlantOf<T>, a: StateOf<T>, b: Sta
     similar(a.pressure, b.pressure, relative) &&
     similar(a.boilingPressure, b.boilingPressure, relative) &&
     similarAll(a.precursors, b.precursors, relative) &&
-    similarAll(a.decay, b.decay, relative) &&
+    isDecayNear<T>(plant, a.decay, b.decay, tolerance) &&
     reactorOf<T>(plant).restorer.isNear(a, b, tolerance)
   );
 }

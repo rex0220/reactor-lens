@@ -34,6 +34,8 @@ export interface Tolerance {
   readonly temperature: number;
   readonly share: number;
   readonly relative: number;
+  /** 崩壊熱の群に足す分。「時定数 ÷ 刻み」に掛ける（P96） */
+  readonly rounding: number;
   /** スクラムの時刻（刻み） */
   readonly scram: number;
 }
