@@ -4,6 +4,7 @@ import type { Change, Plant } from './definition/compile';
 import { advanceDecay, advanceNeutrons, decayHeat, reactivityParts, thermalPower, totalReactivity } from './kinetics';
 import { advancePressure } from './pressurizer';
 import type { Failure, TickResult } from './reactor';
+import { advanceRodControl, driveOf } from './rod-control';
 import { advanceSlow, slowReactivity } from './slow';
 import { currentReactivity, firstTrip, type RangeEnd, rangeEnd, rodsOut, type ScramReason, stageOf, type State } from './state';
 import { heatFlows, moveThermal, pumpHead, type Thermal, thermalRates } from './thermal';
@@ -13,6 +14,8 @@ export type PlantEvent =
   /** 予定の操作。`skipped` は、スクラムの後なので入れなかった項目 */
   | { readonly kind: 'scheduled'; readonly tick: number; readonly change: Change; readonly skipped: readonly ('rod' | 'scram')[] }
   | { readonly kind: 'rod-arrived'; readonly tick: number }
+  /** 自動の調整が棒を動かして、端に着いた（STP-20）。抜ききったなら `out`、入れきったなら `in` */
+  | { readonly kind: 'rod-limit'; readonly tick: number; readonly end: 'out' | 'in' }
   /** ホウ素の濃度が、目標に着いた（STP-12） */
   | { readonly kind: 'boron-arrived'; readonly tick: number }
   | { readonly kind: 'relief-open'; readonly tick: number }
@@ -54,7 +57,13 @@ export function advanceTick(plant: Plant, state: State): TickResult<'pwr'> | Fai
 
   // 制御棒と負荷。スクラムの後は、棒は止まった位置から表の割合で効き、タービンの弁は閉じる（AD-11）。`share` は、刻みの中の時刻
   const rodReach = plant.reactivity.rodRate * tickSeconds;
-  const rodAt = (share: number): number => (scram ? state.rod : toward(state.rod, controls.rod, rodReach * share));
+  // 自動の調整で動く長さ。向きと速さは、刻みの初めの値で決める（AD-59）
+  const drive = driveOf(plant, state);
+  const driven = drive.way * drive.rate * tickSeconds;
+  const rodAt = (share: number): number => {
+    if (scram) return state.rod;
+    return controls.rod === null ? Math.min(1, Math.max(0, state.rod + driven * share)) : toward(state.rod, controls.rod, rodReach * share);
+  };
   const dropped = scram && (state.tick - scram.tick) * tickSeconds;
   const loadGoal = scram ? 0 : controls.load;
   const loadReach = (scram ? TURBINE_TRIP_RATE : plant.secondary.loadRate) * tickSeconds;
@@ -100,24 +109,29 @@ export function advanceTick(plant: Plant, state: State): TickResult<'pwr'> | Fai
     load: toward(state.load, loadGoal, loadReach),
     scram: trip ? { reason: trip.reason, tick: state.tick + trip.at } : scram,
     slow: slow && slow.slow,
+    rodControl: advanceRodControl(plant, state, trip ? 0 : drive.way),
     applied: state.applied,
     controls,
   };
   const heats = { fission: fissionPower * tickSeconds, decay: decayPower * tickSeconds, turbine: flows.turbine * tickSeconds, dump: flows.dump * tickSeconds };
 
   // できごと。同じ時刻なら、下の順に並べる
-  const arrived = !scram && state.rod !== controls.rod && next.rod === controls.rod;
+  const arrivedAt = !scram && controls.rod !== null && state.rod !== controls.rod && next.rod === controls.rod ? Math.abs(controls.rod - state.rod) / rodReach : null;
+  // 端に着いたままの間は、出さない。手で端に置いたときも、出さない
+  const limitAt = drive.way !== 0 && next.rod !== state.rod && (next.rod === 0 || next.rod === 1) ? (next.rod - state.rod) / driven : null;
   const boronAt = slow && slow.arrivedAt;
   const crossed = scram && slow ? crossing(rodsOut(plant, currentReactivity(plant, state)), rodsOut(plant, currentReactivity(plant, next))) : null;
   // 熱が出た後に、落ち着いていく途中で 0 をまたいだときは、出さない（AD-51）
   const reached = !scram && stageOf(plant, state) === 'below' ? crossing(totalReactivity(currentReactivity(plant, state)), totalReactivity(currentReactivity(plant, next))) : null;
   const end = rangeEnd(plant, next);
-  if (!arrived && boronAt === null && switchedAt === null && !reached && !trip && !crossed && !end) return { state: next, events: NO_EVENTS, heats };
+  if (arrivedAt === null && boronAt === null && switchedAt === null && limitAt === null && !reached && !trip && !crossed && !end) return { state: next, events: NO_EVENTS, heats };
   const events: PlantEvent[] = [];
-  if (arrived) events.push({ kind: 'rod-arrived', tick: state.tick + Math.min(trip ? trip.at : 1, Math.abs(controls.rod - state.rod) / rodReach) });
+  const last = trip ? trip.at : 1; // 棒が動くのは、ここまで。割り算の丸めで、後にならないようにする
+  if (arrivedAt !== null) events.push({ kind: 'rod-arrived', tick: state.tick + Math.min(last, arrivedAt) });
   if (boronAt !== null) events.push({ kind: 'boron-arrived', tick: state.tick + boronAt });
   if (switchedAt !== null) events.push({ kind: reliefOpen ? 'relief-open' : 'relief-close', tick: state.tick + switchedAt });
-  if (reached) events.push({ kind: 'critical', tick: state.tick + Math.min(trip ? trip.at : 1, reached.at) });
+  if (limitAt !== null) events.push({ kind: 'rod-limit', tick: state.tick + Math.min(last, limitAt), end: next.rod === 0 ? 'out' : 'in' });
+  if (reached) events.push({ kind: 'critical', tick: state.tick + Math.min(last, reached.at) });
   if (trip) events.push({ kind: 'scram', tick: state.tick + trip.at, reason: trip.reason });
   if (crossed) events.push({ kind: 'rods-out', tick: state.tick + crossed.at, isEnough: crossed.isEnough });
   if (end) events.push({ kind: 'range-end', tick: next.tick, reason: end });

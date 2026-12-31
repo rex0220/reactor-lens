@@ -32,7 +32,7 @@ interface Given {
   readonly total?: number;
 }
 const glance = (tick: number, { power = 100, neutron = power, parts = {}, total }: Given): Glance => ({
-  tick, power: (power / 100) * plant.rated.power, neutron: neutron / 100, reactivity: reactivity(parts, total), fuel: 900, water: 580, rod: 0.2, slow: now.slow,
+  tick, power: (power / 100) * plant.rated.power, neutron: neutron / 100, reactivity: reactivity(parts, total), fuel: 900, water: 580, rod: 0.2, slow: now.slow, rodControl: null,
 });
 function digestOf(...list: readonly Given[]): Digest {
   const digester = createDigester(plant, initialState(plant), null);

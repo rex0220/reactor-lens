@@ -130,6 +130,8 @@ export const ja = {
     oldest: (time: string) => `${time}〜`,
     historyText: (time: string, position: string, latest: string) => `${time}、${position} / ${latest}`,
     rod: '制御棒',
+    /** 制御棒を、自動の調整にまかせているとき */
+    rodAuto: '自動',
     load: '負荷',
     pump: 'ポンプ',
     pumpSpeed: 'ポンプの回転',
@@ -312,6 +314,7 @@ export const ja = {
     withValue: (value: string) => `（${value}）`,
     values: { fission: (value: string) => `核分裂 ${value}`, flow: (value: string) => `流量 ${value}` },
     rodArrived: '制御棒が目標に着いた',
+    rodLimit: { out: '制御棒を抜ききった', in: '制御棒を入れきった' },
     boronArrived: 'ホウ素が目標の濃度に着いた',
     /** 棒を全部抜いたときの反応度が、0 以上になったか、負になったか */
     rodsOut: { enough: '棒を全部抜けば、臨界に届くようになった', short: '棒を全部抜いても、臨界に届かなくなった' },

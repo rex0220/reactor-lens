@@ -2,7 +2,7 @@
 import type { Plant, PlantOf, ReactorType } from '../kinds';
 import { TENTHS } from '../units';
 import { BWR_SHAPE } from './bwr-ranges';
-import { PWR_SHAPE, PWR_STARTUP_SHAPE } from './ranges';
+import { PWR_AUTO_SHAPE, PWR_SHAPE, PWR_STARTUP_SHAPE } from './ranges';
 import { between, type Range, type Shape } from './shape';
 import type { Diagnostic } from './types';
 
@@ -18,6 +18,11 @@ type Fields = Readonly<Record<string, unknown>>;
 const SHAPES: { readonly [T in ReactorType]: Shape<T> } = { pwr: PWR_SHAPE, bwr: BWR_SHAPE };
 /** 止まっている状態から始める定義の表（DEF-15）。計算できない炉型では `null` */
 const STARTUP_SHAPES: { readonly [T in ReactorType]: Shape<T> | null } = { pwr: PWR_STARTUP_SHAPE, bwr: null };
+/** 使う表を、上から順に決める（設計書 9.3）。沸騰水型に `rodControl` があるときは、いつもの表の、断る項目になる */
+const shapeOf = (type: ReactorType, isStartup: boolean, hasRodControl: boolean): Shape<'pwr'> | Shape<'bwr'> | null => {
+  if (isStartup) return STARTUP_SHAPES[type];
+  return type === 'pwr' && hasRodControl ? PWR_AUTO_SHAPE : SHAPES[type];
+};
 const UNKNOWN: Omit<Diagnostic, 'where'> = { kind: 'error', message: '知らない項目です。' };
 const isReactorType = (value: unknown): value is ReactorType => typeof value === 'string' && Object.hasOwn(SHAPES, value);
 
@@ -62,7 +67,7 @@ export function parsePlant(input: unknown): ParseResult {
     return failed();
   }
   const isStartup = isFields(input.start) && Object.hasOwn(input.start, 'critical');
-  const shape = (isStartup ? STARTUP_SHAPES : SHAPES)[input.type];
+  const shape = shapeOf(input.type, isStartup, Object.hasOwn(input, 'rodControl'));
   if (!shape) {
     report('start.critical', '沸騰水型では、起動を計算できません。', 'unsupported');
     return failed();
@@ -102,13 +107,22 @@ function parseFields<T extends ReactorType>(top: Fields, shape: Shape<T>, found:
     report(pathOf(where, key), describe(range));
     return undefined;
   };
+  /** 読む項目と、その範囲。2 通りの書き方がある項目は、書いてあるほうにする。両方あれば、知らせて、どちらも読む */
+  const writtenAs = (fields: Fields, where: string, name: string, range: Range): readonly (readonly [name: string, range: Range])[] => {
+    const other = shape.instead?.[pathOf(where, name)];
+    if (!other || !Object.hasOwn(fields, other.key)) return [[name, range]];
+    if (!Object.hasOwn(fields, name)) return [[other.key, other.range]];
+    report(pathOf(where, name), `"${name}" と "${other.key}" は、どちらか片方だけを書いてください。`);
+    return [[name, range], [other.key, other.range]];
+  };
   /** 数の項目と、入り切りの項目が並ぶ組を読む。 */
   const readGroup = (key: string, ranges: Readonly<Record<string, Range>>, switches: readonly string[] = []): Record<string, unknown> => {
     const fields = read(top, '', key, isFields, 'オブジェクト');
     if (fields === undefined) return {};
-    checkUnknown(fields, key, [...Object.keys(ranges), ...switches]);
+    const numbers = Object.entries(ranges).flatMap(([name, range]) => writtenAs(fields, key, name, range));
+    checkUnknown(fields, key, [...numbers.map(([name]) => name), ...switches]);
     return {
-      ...Object.fromEntries(Object.entries(ranges).map(([name, range]) => [name, readNumber(fields, key, name, range)])),
+      ...Object.fromEntries(numbers.map(([name, range]) => [name, readNumber(fields, key, name, range)])),
       ...Object.fromEntries(switches.map((name) => [name, read(fields, key, name, isSwitch, 'true か false ')])),
     };
   };

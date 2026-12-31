@@ -67,6 +67,20 @@ export const startupJson = (...changes: ((json: Json) => void)[]): Json => chang
 export const acting = (schedule: readonly (readonly [at: number, set: object])[], ...changes: ((json: Json) => void)[]): Plant =>
   plantOf(startupJson(put('schedule', schedule.map(([at, set]) => ({ at, set }))), ...changes));
 
+/** 制御棒の自動の調整の項目（設計書 9.3）。どれも、決めた値しか使えない */
+export const rodControlItems = (): Json => ({ start: 0.83, stop: 0.56, slowTo: 1.67, fastFrom: 2.78, slowest: 8, fastest: 72, gain: 0.17, gainOver: 0.83, knee: 1, floor: 50, lag: 40 });
+/** 制御棒の自動の調整を計算する、標準の値の定義（DEF-17）。入れて始める。予定の操作は無い */
+export const autoJson = (...changes: ((json: Json) => void)[]): Json => changed((json) => {
+  Object.assign(json, { name: '自動の調整', rodControl: rodControlItems(), start: { power: 100, rod: 20, rodAuto: true, autoScram: true }, schedule: [] });
+  for (const change of changes) change(json);
+});
+/** キセノンとホウ素も計算し、負荷を 1 分に 5% で変えるもの */
+export const autoSlowJson = (...changes: ((json: Json) => void)[]): Json => autoJson((json) => Object.assign(json, slowItems()), put('secondary.loadRate', undefined), put('secondary.loadRamp', 5), ...changes);
+/** 予定の操作。`[秒, 操作]` の並び */
+export const planned = (...schedule: readonly (readonly [at: number, set: object])[]) => put('schedule', schedule.map(([at, set]) => ({ at, set })));
+/** ドップラーと減速材の係数を、どちらも 0 にする */
+export const flat = (json: Json): void => void Object.assign(json.core, { doppler: 0, moderator: 0 });
+
 export const keysIn = (path: string): string[] => path.split(/[.[\]]+/).filter((key) => key !== '');
 /** "a.b[0].c" の場所の値を書き換える。`undefined` なら、項目を消す。 */
 export const put = (path: string, value: unknown) => (json: Json): void => {
@@ -124,4 +138,21 @@ export function variant(json: Json, index: number): Json {
 export function randomNumbers(seed: number): () => number {
   let value = (seed * 7919 + 13) % 2_147_483_647;
   return () => (value = (value * 48_271) % 2_147_483_647) / 2_147_483_647;
+}
+
+/** `Math.exp` の答えの最後の桁を、`by` つずらして動かす。ほかのブラウザーの代わり（SHR-04） */
+export function shifted<R>(by: number, run: () => R): R {
+  const value = new Float64Array(1);
+  const bits = new BigInt64Array(value.buffer);
+  const { exp } = Math;
+  Math.exp = (x) => {
+    value[0] = exp(x);
+    bits[0]! += BigInt(by);
+    return value[0];
+  };
+  try {
+    return run();
+  } finally {
+    Math.exp = exp;
+  }
 }

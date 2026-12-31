@@ -62,7 +62,9 @@ export interface SecondaryDefinition {
   /** 水から 2 次側への熱の伝わりにくさのうち、流量で変わる分の割合 */
   readonly tubeShare: number;
   /** 負荷を変える速さ（% / 秒） */
-  readonly loadRate: number;
+  readonly loadRate?: number;
+  /** 負荷を変える速さ（% / 分）。自動の調整の定義だけ。`loadRate` と、どちらか片方だけを書く（DEF-17） */
+  readonly loadRamp?: number;
   /** 2 次系の弁が開き始める温度（℃）、1 K ごとに逃がす熱（MW/K）、上限（MW） */
   readonly dumpFrom: number;
   readonly dumpSlope: number;
@@ -108,11 +110,33 @@ export interface TripsDefinition {
   readonly flow: number;
 }
 
+/** 制御棒の自動の調整の決まり（DEF-17、AD-57）。温度は ℃、食い違いと負荷は %、速さは 1 分に動く歩数 */
+export interface RodControlDefinition {
+  /** 動き出す差と、止まる差 */
+  readonly start: number;
+  readonly stop: number;
+  /** いちばん遅い速さの上の端と、いちばん速くなる差。間は、まっすぐ結ぶ */
+  readonly slowTo: number;
+  readonly fastFrom: number;
+  readonly slowest: number;
+  readonly fastest: number;
+  /** 食い違いの、変わった分を温度に直す強さ（1% あたり ℃）。境（`knee`）までと、超えた分 */
+  readonly gain: number;
+  readonly gainOver: number;
+  readonly knee: number;
+  /** 負荷による倍率の、下の端 */
+  readonly floor: number;
+  /** 食い違いを追いかける時定数（秒） */
+  readonly lag: number;
+}
+
 export interface StartDefinition {
   /** 初めの出力（%）。初めの負荷も同じ */
   readonly power: number;
   /** 制御棒の挿入率（%）。0 が全部抜いた位置 */
   readonly rod: number;
+  /** 自動の調整を、入れて始めるか（P107）。自動の調整の定義だけに書く */
+  readonly rodAuto?: boolean;
   readonly autoScram: boolean;
 }
 
@@ -127,8 +151,8 @@ export interface StartupDefinition {
 
 /** 操作の変更（STP-07）。書いた項目だけを変える。`scram` は、ほかの項目と一緒には書けない。 */
 export interface ControlChange {
-  /** 制御棒の目標の挿入率（%） */
-  readonly rod?: number;
+  /** 制御棒の目標の挿入率（%）。`null` なら、自動の調整にまかせる（AD-56） */
+  readonly rod?: number | null;
   readonly pump?: boolean;
   /** ポンプの回転の速さ（%） */
   readonly pumpSpeed?: number;
@@ -158,6 +182,8 @@ export interface PlantDefinition {
   /** 無ければ、キセノンとホウ素を計算しない（DEF-09） */
   readonly xenon?: XenonDefinition;
   readonly boron?: BoronDefinition;
+  /** 無ければ、制御棒の自動の調整を計算しない（DEF-17） */
+  readonly rodControl?: RodControlDefinition;
   readonly start: StartDefinition | StartupDefinition;
   readonly schedule: readonly ScheduledDefinition[];
 }

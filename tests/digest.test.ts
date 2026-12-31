@@ -15,7 +15,7 @@ const start = initialState(plant);
 /** 熱出力（定格の %）と、反応度の 3 つの内訳（pcm）から作る、1 刻みの値 */
 function glance(tick: number, percent: number, [rods, doppler, moderator]: readonly [number, number, number]): Glance {
   const parts = { rods: rods * 1e-5, doppler: doppler * 1e-5, moderator: moderator * 1e-5, xenon: 0, boron: 0 };
-  return { tick, power: (percent / 100) * plant.rated.power, neutron: percent / 100, reactivity: { ...parts, total: parts.rods + parts.doppler + parts.moderator }, fuel: 900 + tick, water: 580 + tick, rod: tick / 1000, slow: null };
+  return { tick, power: (percent / 100) * plant.rated.power, neutron: percent / 100, reactivity: { ...parts, total: parts.rods + parts.doppler + parts.moderator }, fuel: 900 + tick, water: 580 + tick, rod: tick / 1000, slow: null, rodControl: null };
 }
 function digestOf(list: readonly Glance[]): Digest {
   const digester = createDigester(plant, start, null);

@@ -59,6 +59,7 @@ describe('定義から SI 単位へ（ENG-06・DEF-04）', () => {
       schedule: [{ tick: 2000, change: { rod: 0.17 } }],
       slow: null,
       startup: null,
+      rodControl: null,
     });
   });
 

@@ -1,9 +1,10 @@
-import { DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, rodShare, STARTUP_LOAD_LIMIT, TICKS_PER_SECOND } from '../constants';
+import { AUTO_LOAD_RANGE, DECAY_GROUPS, type DecayGroup, DELAYED_GROUPS, NEUTRON_SOURCE, NO_LOAD_TEMPERATURE, rodShare, STARTUP_LOAD_LIMIT, TICKS_PER_SECOND } from '../constants';
 import { balancedXenon, type SlowState } from '../slow';
 import { firstTrip, initialState, rangeEnd } from '../state';
 import { resistanceFactor, type Thermal } from '../thermal';
-import { fromHours, fromMicroseconds, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
-import type { BoronDefinition, ControlChange, CoreDefinition, PlantDefinition, XenonDefinition } from './types';
+import { fromHours, fromMicroseconds, fromMinutes, fromPcm, fromPercent, MEGA, MPA, TENTHS, toKelvin } from '../units';
+import type { Range } from './shape';
+import type { BoronDefinition, ControlChange, CoreDefinition, PlantDefinition, RodControlDefinition, SecondaryDefinition, XenonDefinition } from './types';
 
 /** 定格で釣り合っているときの値 */
 export interface Rated {
@@ -142,6 +143,32 @@ export interface Slow {
   readonly start: SlowState;
 }
 
+/** 制御棒の自動の調整（PHY-31・PHY-32。設計書 9.4）。温度の差は K、食い違いと負荷は定格を 1 とする比 */
+export interface RodControl {
+  /** 目標の温度の式。負荷 0 での温度（K）と、負荷 0 から定格までの差（K） */
+  readonly noLoad: number;
+  readonly slope: number;
+  /** 動き出す差、止まる差、遅い速さの上の端、いちばん速くなる差（K） */
+  readonly start: number;
+  readonly stop: number;
+  readonly slowTo: number;
+  readonly fastFrom: number;
+  /** いちばん遅い速さ（1/s）。いちばん速い速さは、手で動かすときと同じ（`rodRate`） */
+  readonly slowRate: number;
+  /** 食い違いの、変わった分を温度に直す強さ（K）。境（`knee`）までと、超えた分 */
+  readonly gain: number;
+  readonly gainOver: number;
+  readonly knee: number;
+  /** 負荷による倍率の、下の端 */
+  readonly floor: number;
+  /** ならした食い違いが、1 刻みの後に残る割合 */
+  readonly keep: number;
+  /** かけられる負荷 */
+  readonly load: Range;
+  /** 入れて始めるか */
+  readonly isOn: boolean;
+}
+
 /** 操作の変更を、比に直したもの。書いてある項目だけを変える。ホウ素の濃度は ppm のまま */
 export type Change = ControlChange;
 
@@ -170,6 +197,8 @@ export interface Plant {
   readonly slow: Slow | null;
   /** 止まっている状態から始める原子炉（起動の原子炉。DEF-15）だけの値。ほかは `null`。`loadMax` は、かけられる負荷の上の端（定格を 1 とする） */
   readonly startup: { readonly loadMax: number } | null;
+  /** 制御棒の自動の調整。計算しない原子炉では `null`（DEF-17） */
+  readonly rodControl: RodControl | null;
   /** 計算の範囲の端にする、燃料の温度（K） */
   readonly fuelLimit: number;
   /** 釣り合った初めの状態（DEF-04）。3 つの温度と流量は、`power` に合わせて求める */
@@ -198,7 +227,7 @@ function compileChange(change: ControlChange): Change {
   const { rod, load, pumpSpeed, ...switches } = change;
   return {
     ...switches,
-    ...(rod === undefined ? {} : { rod: fromPercent(rod) }),
+    ...(rod === undefined ? {} : { rod: rod === null ? null : fromPercent(rod) }), // `fromPercent(null)` は 0 になり、全部抜く操作に変わってしまう
     ...(load === undefined ? {} : { load: fromPercent(load) }),
     ...(pumpSpeed === undefined ? {} : { pumpSpeed: fromPercent(pumpSpeed) }),
   };
@@ -273,13 +302,37 @@ function compileSlow(xenon: XenonDefinition, boron: BoronDefinition, startPower:
   };
 }
 
+/** 負荷を変える速さ（1/s）。検査を通った定義には、どちらか片方だけがある */
+const loadRateOf = ({ loadRate, loadRamp = 0 }: SecondaryDefinition): number => (loadRate === undefined ? fromPercent(loadRamp) / fromMinutes(1) : fromPercent(loadRate));
+
+/** `fullLoad` は、定格での 1 次系の平均の温度（K） */
+function compileRodControl(definition: RodControlDefinition, fullLoad: number, rodRate: number, tickSeconds: number, isOn: boolean): RodControl {
+  const { start, stop, slowTo, fastFrom, slowest, fastest, gain, gainOver, knee, floor, lag } = definition;
+  return {
+    noLoad: NO_LOAD_TEMPERATURE,
+    slope: fullLoad - NO_LOAD_TEMPERATURE,
+    start,
+    stop,
+    slowTo,
+    fastFrom,
+    slowRate: (rodRate * slowest) / fastest,
+    gain: gain * 100, // 1% あたりから、定格あたりへ
+    gainOver: gainOver * 100,
+    knee: fromPercent(knee),
+    floor: fromPercent(floor),
+    keep: Math.exp(-tickSeconds / lag),
+    load: { min: fromPercent(AUTO_LOAD_RANGE.min), max: fromPercent(AUTO_LOAD_RANGE.max) },
+    isOn,
+  };
+}
+
 /**
  * 検査を通った定義を、SI 単位に直し、伝熱の係数を定格の釣り合いから、初めの状態を始めの出力の釣り合いから求める（DEF-04）。
  * `ticksPerSecond` は 10 の倍数。変えるのは、刻みの誤差を確かめるテストだけ（ENG-05）。
  */
 export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS_PER_SECOND): Plant {
   const tickSeconds = tickLength(ticksPerSecond);
-  const { core, rods, primary, pressurizer, secondary, trips, xenon, boron, start } = definition;
+  const { core, rods, primary, pressurizer, secondary, trips, xenon, boron, rodControl, start } = definition;
   const power = core.power * MEGA;
   const fuel = toKelvin(core.fuelTemperature);
   const water = toKelvin((primary.inlet + primary.outlet) / 2);
@@ -298,6 +351,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     filmShare: core.filmShare,
     tubeShare: secondary.tubeShare,
   };
+  const rodRate = 1 / rods.strokeTime;
   const flow: Flow = { coastdown: primary.coastdown, buoyancy: primary.buoyancy };
   const plant = deepFreeze({
     type: 'pwr',
@@ -312,7 +366,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
       rodWorth,
       scramWorth: fromPcm(rods.scramWorth),
       zeroRod,
-      rodRate: 1 / rods.strokeTime,
+      rodRate,
     },
     heat,
     flow,
@@ -327,7 +381,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
       reliefClose: pressurizer.reliefClose * MPA,
     },
     secondary: {
-      loadRate: fromPercent(secondary.loadRate),
+      loadRate: loadRateOf(secondary),
       dumpFrom: toKelvin(secondary.dumpFrom),
       dumpSlope: secondary.dumpSlope * MEGA,
       dumpMax: secondary.dumpMax * MEGA,
@@ -341,6 +395,7 @@ export function compilePlant(definition: PlantDefinition, ticksPerSecond = TICKS
     },
     slow: xenon && boron ? compileSlow(xenon, boron, startPower, tickSeconds) : null,
     startup: isStartup ? { loadMax: fromPercent(STARTUP_LOAD_LIMIT) } : null,
+    rodControl: rodControl && !isStartup ? compileRodControl(rodControl, water, rodRate, tickSeconds, start.rodAuto === true) : null,
     fuelLimit: toKelvin(core.fuelLimit),
     start: { ...balance(startPower, rated, heat, flow), power: startPower, rod, load: isStartup ? 0 : startPower, autoScram: start.autoScram },
     schedule: definition.schedule.map(({ at, set }) => ({ tick: tickAt(at, ticksPerSecond), change: compileChange(set) })),

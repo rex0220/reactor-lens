@@ -4,7 +4,7 @@
 // 型の `T` は、炉型の名前。省けば、どちらの炉型でもよい値になる。加圧水型だけを扱う所は、pwr-only.ts から読み込む。
 export type { Diagnostic } from './definition/types';
 export { BWR_CONTROL_RANGES, BWR_CORE_RANGES } from './definition/bwr-ranges';
-export { BORON_RANGE, CONTROL_RANGES, CORE_RANGES } from './definition/ranges';
+export { BORON_RANGE, CONTROL_RANGES, CORE_RANGES, loadRangeOf } from './definition/ranges';
 export { FORMAT, parsePlant, type ParseResult, VERSION } from './definition/parse';
 export type { Range } from './definition/shape';
 /** 釣り合ったときの泡の割合。解説が、泡の割合の動きを、熱・流量・圧力に分けるのに使う（AD-46） */
@@ -14,6 +14,7 @@ export { travelIn } from './bwr/rods';
 export { rodShare } from './constants';
 export type { Change, ChangeOf, Controls, ControlsOf, Energy, EnergyOf, EventOf, Glance, GlanceOf, Plant, PlantDefinition, PlantEvent, PlantOf, RangeEnd, RangeEndOf, ReactorType, Readings, ReadingsOf, State, StateOf } from './kinds';
 export type { Failure } from './reactor';
+export { readRodControl, type RodControlReadings } from './rod-control';
 export type { SlowState, XenonRates } from './slow';
 export { type Scram, type ScramReason, stageAt, type StartupStage } from './state';
 export { type NoTenfold, readStartup, type StartupReadings } from './startup';

@@ -42,8 +42,8 @@ export interface Tolerance {
 
 /** 外から来た状態の検査のうち、炉型ごとに違う所（SHR-02・SHR-04） */
 export interface Restorer<T extends ReactorType> {
-  /** 核分裂の出力と、遅発中性子・崩壊熱の群の、上の端。その原子炉にある、スクラムのわけ */
-  limitsOf(plant: PlantOf<T>): { readonly neutron: number; readonly group: number; readonly reasons: readonly unknown[] };
+  /** 核分裂の出力と、遅発中性子・崩壊熱の群の、上の端。その原子炉にある、スクラムのわけ。計算し直した温度との、許す差（K）を、ふつうと変えるなら、それも */
+  limitsOf(plant: PlantOf<T>): { readonly neutron: number; readonly group: number; readonly reasons: readonly unknown[]; readonly temperature?: number };
   /** 残りの項目を読む。1 つでも外れたら `null` */
   read(plant: PlantOf<T>, given: Fields, common: Common<T>): StateOf<T> | null;
   /** 範囲の端から、行き過ぎていないか */

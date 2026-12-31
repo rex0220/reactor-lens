@@ -101,10 +101,11 @@ export function connect<T extends ReactorType>(plant: PlantOf<T>, before: StateO
   // `state` の時刻で終わらない区間は、つながらない。そこまでで止め、長い目盛りの終わりまでは計算しない
   const made = startSection<T>(plant, before, length, watcher).next(state.tick - before.tick);
   if (made?.kind !== 'advanced') return null;
+  const { sidesOf, limitsOf } = reactorOf<T>(plant).restorer;
+  const { temperature = RECOMPUTED.temperature } = limitsOf(plant);
   // もう起きたスクラムの時刻は、計算し直さずに引き継ぐ値なので、差を許さない
-  const tolerance = before.scram ? { ...RECOMPUTED, scram: 0 } : RECOMPUTED;
+  const tolerance: Tolerance = { ...RECOMPUTED, temperature, scram: before.scram ? 0 : RECOMPUTED.scram };
   // 値の差は小さくても、境をまたいでいれば、次の刻みで、同じできごとがもう一度起きるか、範囲の端の先まで計算できてしまう（AD-37）
-  const { sidesOf } = reactorOf<T>(plant).restorer;
   const sides = sidesOf(plant, state);
   return matches<T>(plant, made.state, state, tolerance) && sidesOf(plant, made.state).every((side, i) => side === sides[i]) ? { ...sectionRecord<T>(made), state } : null;
 }

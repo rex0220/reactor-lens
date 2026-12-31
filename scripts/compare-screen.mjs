@@ -1,7 +1,7 @@
 // @ts-check
 // 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・DEF-16・SHR-07・SHR-08、docs/architecture.md 7.12 の 3B-13・3RB-07、8.12）。
 //
-// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.2.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
+// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.3.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
 // 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、版ごとに文を足して直すので、開かない。
 // 比べるもの: 実験を選ぶ欄（v1.1.0 までの版では、炉型の名前も）を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
 // タグの無い所（GitHub の浅い写し）では動かない。
@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { loaderOf } from './runs.mjs';
 
-const tag = process.argv[2] ?? 'v1.2.0';
+const tag = process.argv[2] ?? 'v1.3.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
 /** 沸騰水型を足す前の版。図に添えた炉型の名前が無い（7.11） */
 const BEFORE_BWR = ['v1.0.0', 'v1.1.0'];

@@ -142,7 +142,7 @@ function approachFacts() {
       share: f.writerFor(player.plant).share(start.power / player.plant.rated.power),
       temperature: [start.fuel, start.water].map((kelvins) => f.celsius(kelvins, 1)),
       pressure: f.pressure(start.pressure),
-      rod: f.knobPercent(start.controls.rod),
+      rod: f.knobPercent(start.controls.rod!),
       load: f.knobPercent(start.controls.load),
     },
     loadMax: f.knobPercent(player.plant.startup!.loadMax),

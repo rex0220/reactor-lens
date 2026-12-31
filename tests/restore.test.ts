@@ -62,11 +62,14 @@ describe('外から来た状態の検査（SHR-02、AD-27）', () => {
     // 計算しない実験では、無いことと `null` を同じとみなす（v1.0.0 の URL には、無い）
     wrong.slow = [{ iodine: 1, xenon: 1, boron: 800 }, 0];
     (wrong.controls as unknown[]).push({ ...base.controls, boron: 800 });
+    // 自動の調整も、計算しない実験では、無いことと `null` を同じとみなす（DEF-18）
+    wrong.rodControl = [{ usual: 0, way: 0 }, 0];
+    (wrong.controls as unknown[]).push({ ...base.controls, rod: null });
     // 炉型は、URL には無い。あれば、原子炉と同じでなければ断る（DEF-11）
     wrong.type = ['bwr', null, 0];
     expect(Object.keys(wrong).sort()).toEqual(Object.keys(sent(base)).sort());
     for (const [name, values] of Object.entries(wrong)) {
-      for (const value of [...values, Number.NaN, ...(['slow', 'type'].includes(name) ? [] : [undefined]), '1', [], {}]) expect(pass({ ...sent(base), [name]: value }), `${name}: ${JSON.stringify(value)}`).toBe(false);
+      for (const value of [...values, Number.NaN, ...(['slow', 'type', 'rodControl'].includes(name) ? [] : [undefined]), '1', [], {}]) expect(pass({ ...sent(base), [name]: value }), `${name}: ${JSON.stringify(value)}`).toBe(false);
     }
     for (const value of [null, undefined, 1, 'x', [], {}]) expect(pass(value)).toBe(false);
   });

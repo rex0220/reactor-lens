@@ -3,13 +3,14 @@ import { boilingPoint, HOT_POWER, PRESSURE_LIMIT, rodShare, VOLUME_LIMIT } from 
 import type { Change, Plant } from './definition/compile';
 import { type ReactivityParts, reactivityParts, totalReactivity } from './kinetics';
 import { type PressureState, steamVolume, waterVolume } from './pressurizer';
+import type { RodControlState } from './rod-control';
 import { type SlowState, slowReactivity } from './slow';
 import { coreRise, heatFlows, type Thermal } from './thermal';
 
 /** 操作の値（STP-07）。割合は、定格や全体を 1 とする */
 export interface Controls {
-  /** 制御棒の目標の挿入率（0〜1） */
-  readonly rod: number;
+  /** 制御棒の目標の挿入率（0〜1）。自動の調整にまかせるなら `null`（AD-56） */
+  readonly rod: number | null;
   readonly pump: boolean;
   readonly pumpSpeed: number;
   /** 負荷の要求 */
@@ -44,13 +45,15 @@ export interface State extends Thermal, PressureState {
   readonly scram: Scram | null;
   /** ヨウ素・キセノン・ホウ素の量。計算しない実験では `null`（DEF-09） */
   readonly slow: SlowState | null;
+  /** 自動の調整が覚えている値。計算しない原子炉では `null`（AD-58） */
+  readonly rodControl: RodControlState | null;
   /** 済んだ予定の操作の数 */
   readonly applied: number;
   readonly controls: Controls;
 }
 
 /** 釣り合った初めの状態（DEF-04）。遅発中性子と崩壊熱の群も、始めの出力に釣り合わせる */
-export function initialState({ start, kinetics, rated, slow }: Plant): State {
+export function initialState({ start, kinetics, rated, slow, rodControl }: Plant): State {
   const { power, load, rod, autoScram, fuel, water, steamSide, flow } = start;
   return Object.freeze({
     type: 'pwr',
@@ -69,15 +72,23 @@ export function initialState({ start, kinetics, rated, slow }: Plant): State {
     load,
     scram: null,
     slow: slow && slow.start, // 凍結してある
+    rodControl: rodControl && Object.freeze({ usual: 0, way: 0 }),
     applied: 0,
-    controls: Object.freeze({ rod, pump: true, pumpSpeed: 1, load, autoScram, boron: slow && slow.start.boron }),
+    controls: Object.freeze({ rod: rodControl?.isOn ? null : rod, pump: true, pumpSpeed: 1, load, autoScram, boron: slow && slow.start.boron }),
   });
 }
 
 /** 操作を入れる。スクラムの後の制御棒とスクラムは、効かないので入れない（STP-08）。時間は進まない。 */
 export function applyChange(state: State, { scram, rod, ...others }: Change): State {
   const moved = rod === undefined || state.scram ? {} : { rod };
-  return { ...state, scram: state.scram ?? (scram ? { reason: 'manual', tick: state.tick } : null), controls: { ...state.controls, ...others, ...moved } };
+  // 手で棒を動かすか、手でスクラムすると、自動の調整は、動かしていた向きを忘れる（設計書 9.5）
+  const isStopped = scram === true || typeof moved.rod === 'number';
+  return {
+    ...state,
+    scram: state.scram ?? (scram ? { reason: 'manual', tick: state.tick } : null),
+    controls: { ...state.controls, ...others, ...moved },
+    rodControl: state.rodControl && isStopped ? { ...state.rodControl, way: 0 } : state.rodControl,
+  };
 }
 
 /** スクラムで棒が落ち始めてからの秒数。スクラムしていなければ `null` */

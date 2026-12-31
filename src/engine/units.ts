@@ -14,6 +14,7 @@ export const MPA = 1e6;
 // 比に直すときは、割り算にする。`110 * 0.01` は 1.1 からわずかにずれるが、`110 / 100` はちょうど 1.1 になる
 export const fromPercent = (percent: number): number => percent / 100;
 export const fromPcm = (pcm: number): number => pcm / 100_000;
+export const fromMinutes = (minutes: number): number => minutes * 60;
 export const fromHours = (hours: number): number => hours * 3600;
 export const fromMicroseconds = (microseconds: number): number => microseconds / 1e6;
 

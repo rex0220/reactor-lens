@@ -15,7 +15,7 @@ function pwrChange({ rod, load, pump, pumpSpeed, autoScram, boron, scram }: Chan
   const written = writtenWith(arrow);
   const onOff = (isOn: boolean): string => (isOn ? t.on : t.off);
   return [
-    ...written(t.rod, rod, before.rod, knobPercent),
+    ...written(t.rod, rod, before.rod, (value) => (value === null ? t.rodAuto : knobPercent(value))),
     ...written(t.load, load, before.load, knobPercent),
     ...written(t.pump, pump, before.pump, onOff),
     ...written(t.pumpSpeed, pumpSpeed, before.pumpSpeed, knobPercent),
@@ -42,7 +42,7 @@ function bwrChange({ rod, flow, valve, autoScram, scram }: ChangeOf<'bwr'>, { co
 }
 /** 変えた操作の値。「制御棒 17%、ポンプ 切」のように書く。`before` があれば、「制御棒 20% → 17%」のように、前の値も書く */
 export function changeText<T extends ReactorType>(type: T, change: ChangeOf<T>, text: Text, before: Partial<ControlsOf<T>> = {}): string {
-  return (type === 'bwr' ? bwrChange(change, text, before) : pwrChange(change, text, before)).join(text.events.joint);
+  return (type === 'bwr' ? bwrChange(change as ChangeOf<'bwr'>, text, before as Partial<ControlsOf<'bwr'>>) : pwrChange(change, text, before)).join(text.events.joint);
 }
 
 /** できごとに値を添えるときに見るもの。操作の値は変える前の、`state` はその記録の状態 */
@@ -55,7 +55,7 @@ export interface Around<T extends ReactorType = ReactorType> {
 function pwrValue(event: EventOf<'pwr'>, { plant, state }: Around<'pwr'>, { events: { values: t } }: Text): string | null {
   switch (event.kind) {
     case 'rod-arrived':
-      return knobPercent(state.controls.rod);
+      return state.controls.rod === null ? null : knobPercent(state.controls.rod);
     case 'relief-open':
       return pressure(state.pressure);
     case 'relief-close':
@@ -112,6 +112,8 @@ function plainText(type: ReactorType, event: Exclude<EventOf<ReactorType>, { rea
   switch (event.kind) {
     case 'rod-arrived':
       return t.rodArrived;
+    case 'rod-limit':
+      return t.rodLimit[event.end];
     case 'boron-arrived':
       return t.boronArrived;
     case 'flow-arrived':

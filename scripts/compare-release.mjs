@@ -1,7 +1,7 @@
 // @ts-check
-// 公開した版と、いまのコードを、同じ操作で並べて動かし、違いが無いことを確かめる（DEF-09・DEF-12・DEF-16、docs/architecture.md 6.12 の 2RA-01、7.12、8.12）。
+// 公開した版と、いまのコードを、同じ操作で並べて動かし、違いが無いことを確かめる（DEF-09・DEF-12・DEF-16・DEF-18、docs/architecture.md 6.12 の 2RA-01、7.12、8.12、9.12）。
 //
-// 使い方: node scripts/compare-release.mjs [タグ。省けば v1.2.0] [何組目/組の数。0/4 なら、4 組に分けた初めの組]
+// 使い方: node scripts/compare-release.mjs [タグ。省けば v1.3.0] [何組目/組の数。0/4 なら、4 組に分けた初めの組]
 // その版に無い実験の動かし方は、飛ばす。後の版で足した項目は、`ADDED` に書いたもの（状態の `type` など。AD-39）だけ、比べない。
 // 比べるもの: すべての記録の、状態・わけ・できごと・収支（数はビットまで）と、2 つの言語の解説（文字まで）。
 // タグの無い所（GitHub の浅い写し）では動かない。GitHub では、共有 URL の一覧で確かめる（tests/urls.test.ts）。
@@ -9,16 +9,18 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BWR_RUNS, loaderOf, RUNS, SLOW_RUNS } from './runs.mjs';
+import { BWR_RUNS, loaderOf, RUNS, SLOW_RUNS, STARTUP_RUNS } from './runs.mjs';
 
-const tag = process.argv[2] ?? 'v1.2.0';
+const tag = process.argv[2] ?? 'v1.3.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
 const folder = mkdtempSync(join(tmpdir(), 'reactor-lens-'));
 
 /** その版より後に、わざと足した項目と、加圧水型での値。ほかの項目が増えていれば、値が `null` や 0 でも、違いとする（3C-05） @type {Readonly<Record<string, Readonly<Record<string, unknown>>>>} */
 const ADDED = {
-  'v1.0.0': { '.state.type': 'pwr', '.state.slow': null, '.state.controls.boron': null },
-  'v1.1.0': { '.state.type': 'pwr' },
+  'v1.0.0': { '.state.type': 'pwr', '.state.slow': null, '.state.controls.boron': null, '.state.rodControl': null },
+  'v1.1.0': { '.state.type': 'pwr', '.state.rodControl': null },
+  'v1.2.0': { '.state.rodControl': null },
+  'v1.3.0': { '.state.rodControl': null },
 };
 const added = Object.entries(ADDED[tag] ?? {});
 
@@ -63,7 +65,7 @@ let [count, records, sentences] = [0, 0, 0];
 try {
   execFileSync('tar', ['-x', '-C', folder], { input: execFileSync('git', ['archive', tag, 'src'], { maxBuffer: 2 ** 28 }) });
   const [old, now] = [await sideOf(folder), await sideOf(process.cwd())];
-  const runs = [...RUNS, ...SLOW_RUNS, ...BWR_RUNS].filter(([sample]) => old.has(sample));
+  const runs = [...RUNS, ...SLOW_RUNS, ...BWR_RUNS, ...STARTUP_RUNS].filter(([sample]) => old.has(sample));
   runs.forEach(([sample, changes, moves], run) => {
     if (run % parts !== part) return;
     count += 1;

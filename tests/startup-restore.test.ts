@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createSession, type HistoryRecord, initialState, inspect, type Plant, readStartup, restoreState, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import { HOT_POWER } from '../src/engine/constants';
 import { boilingMargin, stageOf } from '../src/engine/state';
-import { acting, type Json, plantOf, put, startupJson, standard } from './helpers';
+import { acting, type Json, plantOf, put, shifted, startupJson, standard } from './helpers';
 import { runTicks } from './run';
 
 const plant = plantOf(startupJson());
@@ -107,22 +107,6 @@ describe('外から来た状態（SHR-02）', () => {
 });
 
 describe('別の機械で作った記録も、つながる（SHR-01・SHR-04、P96）', () => {
-  /** `Math.exp` の答えの最後の桁を、`by` つずらして動かす。ほかのブラウザーの代わり */
-  function shifted<R>(by: number, run: () => R): R {
-    const value = new Float64Array(1);
-    const bits = new BigInt64Array(value.buffer);
-    const { exp } = Math;
-    Math.exp = (x) => {
-      value[0] = exp(x);
-      bits[0]! += BigInt(by);
-      return value[0];
-    };
-    try {
-      return run();
-    } finally {
-      Math.exp = exp;
-    }
-  }
   const flat = [put('core.doppler', 0), put('core.moderator', 0)];
   const cases: Record<string, readonly [make: () => Plant, steps: readonly (SectionLength | 'scram')[]]> = {
     '係数 0 で、棒を全部抜く': [() => acting([[10, { rod: 0, autoScram: false }]], ...flat), [600, 600, 600]],

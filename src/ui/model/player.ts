@@ -543,7 +543,7 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
         if (position !== null) seek(position);
       }),
     control(change) {
-      const { pump, autoScram, valve }: Partial<ChangeOf<'pwr'> & ChangeOf<'bwr'>> = change;
+      const { pump, autoScram, valve }: Partial<Pick<ChangeOf<'pwr'>, 'pump' | 'autoScram'> & Pick<ChangeOf<'bwr'>, 'valve'>> = change;
       whenFree(
         () => {
           commit();

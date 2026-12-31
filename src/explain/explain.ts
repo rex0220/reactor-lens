@@ -149,6 +149,7 @@ function isTold({ what }: Happened, topics: readonly Topic[]): boolean {
     case 'critical':
       return topics.some((topic) => 'reached' in topic && topic.reached?.tick === what.tick);
     case 'rod-arrived':
+    case 'rod-limit':
     case 'boron-arrived':
       return false;
   }

@@ -21,6 +21,8 @@ export interface Shape<T extends ReactorType = ReactorType> {
   readonly groups: readonly (readonly [key: string, ranges: Readonly<Record<string, Range>>, switches?: readonly string[]])[];
   /** キセノンとホウ素の組と、ホウ素の目標の範囲（DEF-09）。計算できない定義では `null` */
   readonly slow: { readonly xenon: Readonly<Record<string, Range>>; readonly boron: Readonly<Record<string, Range>>; readonly goal: Range } | null;
+  /** 2 通りの書き方がある数の項目。場所と、代わりに書ける項目。どちらか片方だけを書く（DEF-17） */
+  readonly instead?: Readonly<Record<string, { readonly key: string; readonly range: Range }>>;
   /** 使えない項目のうち、わけを書けるもの。場所と知らせ */
   readonly refused?: Readonly<Record<string, Omit<Diagnostic, 'where'>>>;
   /** 操作の、数の項目の範囲（%）、`null` も書ける数の項目、入り切りの項目 */

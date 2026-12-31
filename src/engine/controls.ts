@@ -1,4 +1,4 @@
-// 手の操作（STP-07・STP-08・STP-15〜STP-17。設計書 3.6・3.7・7.5・8.5）
+// 手の操作（STP-07・STP-08・STP-15〜STP-17・STP-19。設計書 3.6・3.7・7.5・8.5・9.5）
 import { deepFreeze } from './definition/compile';
 import type { ChangeOf, PlantOf, ReactorType, StateOf } from './kinds';
 import { checkPair, reactorOf } from './reactors';
@@ -12,7 +12,7 @@ export type ControlResult<T extends ReactorType = ReactorType> =
 
 /**
  * 操作の値を変える。時間は進まない。スクラムの後に、効かない操作を含む変更は、ほかの項目があっても、全体を受け付けない。
- * 知らない項目、型か範囲の違う値、`scram` とほかの操作の組、計算しない実験でのホウ素、起動の実験での 10% を超える負荷は、呼ぶ側の誤りなので例外にする。
+ * 知らない項目、型か範囲の違う値、`scram` とほかの操作の組、計算しない実験でのホウ素と自動の調整、その実験でかけられない負荷は、呼ぶ側の誤りなので例外にする。
  */
 export function withControls<T extends ReactorType>(plant: PlantOf<T>, state: StateOf<T>, change: ChangeOf<T>): ControlResult<T> {
   checkPair(plant, state);

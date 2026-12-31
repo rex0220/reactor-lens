@@ -58,7 +58,7 @@ export const BWR_SHAPE: Shape<'bwr'> = {
     ['start', START, ['autoScram']],
   ],
   slow: null,
-  refused: { xenon: NO_SLOW, boron: NO_SLOW },
+  refused: { xenon: NO_SLOW, boron: NO_SLOW, rodControl: { kind: 'unsupported', message: '沸騰水型では、制御棒の自動の調整を計算できません。' } },
   controls: BWR_CONTROL_RANGES,
   nullable: ['valve'],
   switches: ['autoScram'],

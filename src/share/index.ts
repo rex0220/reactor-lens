@@ -46,7 +46,7 @@ function readNumber(text = ''): number | null {
 /** 加圧水型の状態の値。ヨウ素・キセノン・いまの濃度・目標の濃度は、計算する原子炉だけ */
 function pwrValues({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls }: StateOf<'pwr'>): readonly Written[] {
   const { rod: target, pump, pumpSpeed, load: demand, autoScram, boron: goal } = controls;
-  return [tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', target, pump, pumpSpeed, demand, ...(slow === null || goal === null ? [] : [slow.iodine, slow.xenon, slow.boron, goal]), autoScram];
+  return [tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', target ?? '', pump, pumpSpeed, demand, ...(slow === null || goal === null ? [] : [slow.iodine, slow.xenon, slow.boron, goal]), autoScram];
 }
 /** 沸騰水型の状態の値（7.10）。弁の目標は、圧力の調整にまかせているなら空 */
 function bwrValues({ tick, neutron, precursors, decay, fuel, void: share, pressure, boilingPressure, flow, valve, rod, scram, controls }: StateOf<'bwr'>): readonly Written[] {

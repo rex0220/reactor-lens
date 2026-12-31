@@ -93,6 +93,9 @@ export const HOT_POWER = 1e-4;
 /** 起動の原子炉でかけられる負荷の、上の端（%。STP-17） */
 export const STARTUP_LOAD_LIMIT = 10;
 
+/** 自動の調整の原子炉でかけられる負荷（%。DEF-17）。15% より低い所では、自動の調整を使わない */
+export const AUTO_LOAD_RANGE = { min: 15, max: 100 } as const;
+
 /** 出力 0 で待つときの、1 次系の平均の温度（K）。557 °F。NRC の教材 1.2 節 */
 export const NO_LOAD_TEMPERATURE = toKelvin(291.7);
 
