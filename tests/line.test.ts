@@ -1,81 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
+import { type Change, createSession, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type State } from '../src/engine/pwr-only';
 import type { PwrSampleId as SampleId } from '../src/samples';
-import { createLines, pointOf, type Point, QUANTITIES, type Quantity, SLOW_QUANTITIES, STARTUP_QUANTITIES, TOLERANCE, valueAt } from '../src/ui/model/line';
+import { createLines, pointOf, type Point, QUANTITIES, SLOW_QUANTITIES, TOLERANCE } from '../src/ui/model/line';
 import { createPlayer } from '../src/ui/model/player';
 import { SAMPLES } from '../src/samples';
 import { FAST_SAMPLE_IDS, plantOf, randomNumbers, SLOW_SAMPLE_IDS, STARTUP_SAMPLE_IDS } from './helpers';
+import { check, FAST, on, settle, step, valuesOf } from './line-tools';
 import type { Player } from './pwr';
 
 // 波形に残す点（UI-06、AD-25。設計書 5.8）。残した点を結んだ線を、0.1 秒ごとの状態を取り直した値と比べる。
 
-const FAST = (): boolean => true;
-/** 動きが終わるまで進める */
-function settle(player: Player): Player {
-  for (let count = 0; player.isBusy; count += 1) {
-    if (count > 10_000) throw new Error('終わりません');
-    player.advance(1 / 64, FAST);
-  }
-  return player;
-}
-function step(player: Player, length: SectionLength): void {
-  player.setLength(length);
-  player.step();
-  settle(player);
-}
 const sampleOf = (id: SampleId): Plant => plantOf(SAMPLES[id]);
 const PLANTS = FAST_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
 const SLOW_PLANTS = SLOW_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
 const STARTUP_PLANTS = STARTUP_SAMPLE_IDS.map((id) => [id, sampleOf(id)] as const);
-/** その原子炉の点に残す値 */
-const keysOf = ({ slow, startup }: Plant): readonly Quantity[] => [...QUANTITIES, ...(startup === null ? [] : STARTUP_QUANTITIES), ...(slow === null ? [] : SLOW_QUANTITIES)];
-
-/** 画面に出す値を、`inspect()` から、別の書き方で求める */
-function valuesOf(plant: Plant, state: State): Point {
-  const r = inspect(plant, state);
-  const { rods, doppler, moderator, xenon, boron } = r.reactivity;
-  const usual = { tick: state.tick, power: r.power / 3e9, neutron: state.neutron, electric: r.electric / 1e9, reactivity: rods + doppler + moderator + xenon + boron, fuel: state.fuel, water: state.water, pressure: state.pressure, ...(plant.startup === null ? {} : { level: Math.log10(state.neutron) }) };
-  return state.slow === null ? usual : { ...usual, iodine: state.slow.iodine, xenon: state.slow.xenon, rodsOut: r.rodsOut };
-}
-/** `from` から `to` までの、0.1 秒ごとと終わりの状態 */
-function statesOf(plant: Plant, from: State, to: State): State[] {
-  const states: State[] = [];
-  const run = startSection(plant, from, 3600, { onState: (state) => void states.push(state) });
-  while ((states.at(-1)?.tick ?? 0) < to.tick) if (run.next(20) !== null) break;
-  // 区間の終わりが 0.1 秒の目盛りの間なら（できごと）、エンジンも、そこで終わっている
-  return states.filter(({ tick }) => tick <= to.tick);
-}
-/** 2 つの点を結ぶ直線の、時刻 `tick` での値 */
-const on = (a: Point, b: Point, tick: number, key: Quantity): number => (b.tick === tick ? valueAt(b, key) : valueAt(a, key) + ((valueAt(b, key) - valueAt(a, key)) * (tick - a.tick)) / (b.tick - a.tick));
-/** 記録 1 件の線を、すべて調べる。最大の大きさも返す */
-function check(player: Player, position: number): void {
-  const { plant } = player;
-  const [before, record] = [player.recordAt(position - 1), player.recordAt(position)];
-  const { points, reach } = player.lineOf(record);
-  const line = [pointOf(plant, before.state), ...points];
-  expect(points.at(-1)).toEqual(valuesOf(plant, record.state));
-  for (let i = 1; i < line.length; i += 1) expect(line[i]!.tick).toBeGreaterThanOrEqual(line[i - 1]!.tick);
-  if (record.cause.kind !== 'section') return void expect(points).toHaveLength(1);
-  let [most, after] = [0, 0];
-  for (const state of statesOf(plant, before.state, record.state)) {
-    const values = valuesOf(plant, state);
-    const { reactivity, rodsOut } = inspect(plant, state);
-    // 「全部抜くと」の棒は、計算する原子炉の図だけにある
-    most = Math.max(most, ...[...Object.values(reactivity), ...(plant.slow ? [rodsOut] : [])].map(Math.abs));
-    while (line[after]!.tick < state.tick) after += 1;
-    for (const key of keysOf(plant)) {
-      const gap = Math.abs(on(line[Math.max(after - 1, 0)]!, line[after]!, state.tick, key) - valueAt(values, key));
-      // 許すずれの 100 万分の 1 は、足し引きの丸めのぶん
-      if (gap > TOLERANCE[key] * 1.000001) throw new Error(`記録 ${position} の ${key} が、刻み ${state.tick} で ${gap} ずれています`);
-    }
-  }
-  expect(reach).toBe(most);
-}
 
 describe('波形に残す点（UI-06、AD-25）', () => {
-  it('許すずれは、設計書 5.8・7.8 の表のとおり（1C-07）', () => {
-    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）、泡の割合 0.02 ポイント、流量 0.05%（7.8）、核分裂の出力の桁 0.01（8.8）。中は、比と SI 単位
-    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6, void: 0.02 / 100, flow: 0.05 / 100, level: 0.01 });
+  it('許すずれは、設計書 5.8・7.8・9.8 の表のとおり（1C-07）', () => {
+    // 出力 0.05%、反応度 0.1 pcm、燃料 0.2 ℃、1 次系 0.02 ℃、圧力 0.002 MPa、ヨウ素とキセノンの量 0.001（6.8）、泡の割合 0.02 ポイント、流量 0.05%（7.8）、核分裂の出力の桁 0.01（8.8）、温度の目標 0.02 ℃、制御棒の位置 0.05 ポイント（9.8）。中は、比と SI 単位
+    expect(TOLERANCE).toEqual({ power: 0.05 / 100, neutron: 0.05 / 100, electric: 0.05 / 100, reactivity: 1e-6, fuel: 0.2, water: 0.02, pressure: 2000, iodine: 0.001, xenon: 0.001, rodsOut: 1e-6, void: 0.02 / 100, flow: 0.05 / 100, level: 0.01, goal: 0.02, rod: 0.05 / 100 });
   });
 
   it.each([...PLANTS, ...SLOW_PLANTS, ...STARTUP_PLANTS])('%s: 残した点を結んだ線が、0.1 秒ごとの値から、許した幅より離れない', (_, plant) => {

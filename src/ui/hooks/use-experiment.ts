@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { SampleId } from '../../samples';
-import { type BuildKey, type BuildSettings, type NumberKey, plantOf, settingsOf } from '../../share/experiment';
+import { type BuildKey, type BuildSettings, carriedFrom, type NumberKey, plantOf, settingsOf } from '../../share/experiment';
 import { carryLook, type Look } from '../../share/look';
 import { hasMoved } from '../model/compare';
 import { type Notice, type Opened, openStart, openText, textOf } from '../model/opened';
@@ -23,14 +23,14 @@ interface Experiment {
   readonly notice: Notice | null;
 }
 
-/** 動かしている実験（docs/architecture.md 5.11・5.12） */
+/** 動かしている実験（docs/architecture.md 5.11・5.12・9.8） */
 export interface ExperimentHandle extends Experiment {
   readonly write: (changes: Drafts) => void;
   readonly compare: (comparison: ComparisonKey) => void;
   readonly see: (changes: Partial<Look>) => void;
   /** 実験を選ぶ。組み替えた値も、組み替える前の原子炉も消える */
   readonly choose: (sample: SampleId) => void;
-  /** 値を変えて、始めからやり直す。自動スクラムの、いまの入り切りを引き継ぐ（P18） */
+  /** 値を変えて、始めからやり直す。自動スクラムと、制御棒の自動の調整の、いまの入り切りを引き継ぐ（P18・P101） */
   readonly rebuild: (changes: Partial<BuildSettings>) => void;
   readonly closeNotice: () => void;
   /**
@@ -88,7 +88,7 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {
     const { player, comparer } = handle;
     player.whenFree(() => {
-      const settings = { ...settingsOf(player.plant), auto: player.record.state.controls.autoScram, ...changes };
+      const settings = { ...settingsOf(player.plant), ...carriedFrom(player.plant, player.record.state.controls), ...changes };
       // 当てはめた値のほかは、書きかけのまま残す
       setExperiment((now) => ({ ...now, comparison: 'rebuild', drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => changes[key as BuildKey] === undefined)) }));
       restart(createPlayer(plantOf(sample, settings)), hasMoved(player) ? player : comparer.earlier);

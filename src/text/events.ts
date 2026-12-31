@@ -2,7 +2,7 @@ import type { ChangeOf, ControlsOf, EventOf, Plant, PlantOf, RangeEnd, ReactorTy
 import { concentration, knobPercent, percent, pressure } from './format';
 import type { Text } from './index';
 
-// できごとと、止まったわけの文（docs/architecture.md 3.5・3.6・7.8）。
+// できごとと、止まったわけの文（docs/architecture.md 3.5・3.6・7.8・9.8）。
 // 操作とできごとは、炉型の名前を持たないので、呼ぶ側が渡す（7.3）。
 
 /** 「名前 値」の並び。`old` があり、値が違えば「前 → 後」 */
@@ -11,11 +11,17 @@ const writtenWith =
   <T>(name: string, value: T | undefined, old: T | undefined, write: (value: T) => string): string[] =>
     value === undefined ? [] : [`${name} ${old === undefined || old === value ? write(value) : arrow(write(old), write(value))}`];
 
-function pwrChange({ rod, load, pump, pumpSpeed, autoScram, boron, scram }: ChangeOf<'pwr'>, { controls: t, events: { arrow } }: Text, before: Partial<ControlsOf<'pwr'>>): readonly string[] {
+function pwrChange({ rod, load, pump, pumpSpeed, autoScram, boron, scram }: ChangeOf<'pwr'>, { controls: t, events: { arrow, rodControl } }: Text, before: Partial<ControlsOf<'pwr'>>, rodNow: number | undefined): readonly string[] {
   const written = writtenWith(arrow);
   const onOff = (isOn: boolean): string => (isOn ? t.on : t.off);
+  /** 手で、自動の調整を入り切りしたなら、そのことを書く。入った数が、棒の位置と同じなら、切っただけ（9.8） */
+  const switched = (): readonly string[] | null => {
+    if (rod === undefined || rodNow === undefined || (rod === null) === (before.rod === null)) return null;
+    if (rod === null) return [rodControl.on];
+    return [rod === rodNow ? rodControl.off(percent(rod, 1)) : rodControl.moved(knobPercent(rod))];
+  };
   return [
-    ...written(t.rod, rod, before.rod, (value) => (value === null ? t.rodAuto : knobPercent(value))),
+    ...(switched() ?? written(t.rod, rod, before.rod, (value) => (value === null ? t.rodAuto : knobPercent(value)))),
     ...written(t.load, load, before.load, knobPercent),
     ...written(t.pump, pump, before.pump, onOff),
     ...written(t.pumpSpeed, pumpSpeed, before.pumpSpeed, knobPercent),
@@ -40,9 +46,9 @@ function bwrChange({ rod, flow, valve, autoScram, scram }: ChangeOf<'bwr'>, { co
     ...(scram ? [t.scram] : []),
   ];
 }
-/** 変えた操作の値。「制御棒 17%、ポンプ 切」のように書く。`before` があれば、「制御棒 20% → 17%」のように、前の値も書く */
-export function changeText<T extends ReactorType>(type: T, change: ChangeOf<T>, text: Text, before: Partial<ControlsOf<T>> = {}): string {
-  return (type === 'bwr' ? bwrChange(change as ChangeOf<'bwr'>, text, before as Partial<ControlsOf<'bwr'>>) : pwrChange(change, text, before)).join(text.events.joint);
+/** 変えた操作の値。「制御棒 17%、ポンプ 切」のように書く。`before` があれば、「制御棒 20% → 17%」のように、前の値も書く。手の操作なら、そのときの棒の位置 `rodNow` も渡す */
+export function changeText<T extends ReactorType>(type: T, change: ChangeOf<T>, text: Text, before: Partial<ControlsOf<T>> = {}, rodNow?: number): string {
+  return (type === 'bwr' ? bwrChange(change as ChangeOf<'bwr'>, text, before as Partial<ControlsOf<'bwr'>>) : pwrChange(change, text, before, rodNow)).join(text.events.joint);
 }
 
 /** できごとに値を添えるときに見るもの。操作の値は変える前の、`state` はその記録の状態 */

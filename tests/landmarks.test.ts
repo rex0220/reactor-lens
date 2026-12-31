@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { type Change, createSession, type PlantEvent, type Session } from '../src/engine/pwr-only';
 import { SAMPLES } from '../src/samples';
 import type { Happening } from '../src/explain';
-import { createNotes, LANDMARKS, type Notes } from '../src/ui/model/landmarks';
-import { changed, plantOf, randomNumbers } from './helpers';
+import { createNotes, landmarksOf, type Notes } from '../src/ui/model/landmarks';
+import { autoSlowJson, changed, planned, plantOf, put, randomNumbers } from './helpers';
 
 // できごとと手の操作の控え（UI-08・UI-09。設計書 5.8・5.10）。控えを、毎回すべての記録を調べた結果と比べる。
 
@@ -22,7 +22,7 @@ function check(session: Session, notes: Notes): void {
   expect(notes.all()).toEqual(list);
   expect(notes.all()).toBe(notes.all());
   const now = session.current.position;
-  for (const kind of LANDMARKS) {
+  for (const kind of landmarksOf(session.plant)) {
     const found = list.filter(({ position, what }) => what.kind === kind && position <= now).map(({ position }) => position);
     expect(notes.before(kind), kind).toBe(found.length === 0 ? null : Math.max(...found) - 1);
   }
@@ -103,5 +103,33 @@ describe('できごとの一覧と、「直前へ」（UI-08・UI-09）', () => 
     expect(notes.before('scram')).toBe(0);
     control(session, notes, { load: 0.5 });
     expect(notes.all().map(({ what }) => what.kind)).toEqual(['scram', 'control']);
+  });
+
+  it('制御棒が端に着く直前は、自動の調整の原子炉だけで選べる。端に着いた記録も、いまの記録も含めて過去へ探す（UI-32）', () => {
+    expect(landmarksOf(plantOf(SAMPLES['steady-1']))).toEqual(['scram', 'relief-open', 'range-end']);
+    for (const id of ['auto-step-1', 'auto-night-1'] as const) expect(landmarksOf(plantOf(SAMPLES[id]))).toEqual(['scram', 'relief-open', 'range-end', 'rod-limit']);
+    // ホウ素を足して抜ききり、手で戻して入れ直し、もう一度抜ききる
+    const session = createSession(plantOf(autoSlowJson(put('start.rod', 20), planned([10, { boron: 2000 }]))));
+    const notes = createNotes(session);
+    const isLimit = (position: number): boolean => session.record(position).events.some(({ kind }) => kind === 'rod-limit');
+    const reach = (): number => {
+      for (let count = 0; count < 200; count += 1) {
+        session.step(60);
+        if (isLimit(session.latest)) return session.latest;
+      }
+      throw new Error('抜ききりません');
+    };
+    const first = reach();
+    control(session, notes, { rod: 0.02 });
+    session.step(60);
+    control(session, notes, { rod: null });
+    const second = reach();
+    check(session, notes);
+    expect([notes.before('rod-limit'), second > first + 2]).toEqual([second - 1, true]);
+    session.seek(second - 1);
+    expect(notes.before('rod-limit')).toBe(first - 1);
+    session.seek(first - 1);
+    expect(notes.before('rod-limit')).toBeNull();
+    check(session, notes);
   });
 });

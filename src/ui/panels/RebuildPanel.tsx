@@ -46,7 +46,7 @@ function NumberField({ name, value, longest, onWrite, text: { rebuild: t, settin
 
 type RebuildPanelProps = Pick<PlayerHandle, 'player'> & Pick<ExperimentHandle, 'drafts' | 'write' | 'rebuild'> & { readonly text: Text };
 
-/** 組み替え（UI-10・UI-21、5.11）。数で書く値は、炉型で違う。押すまでは、何も変わらない。 */
+/** 組み替え（UI-10・UI-21、5.11・9.8）。数で書く値は、炉型で違う。押すまでは、何も変わらない。 */
 export function RebuildPanel({ player, drafts, write, rebuild, text }: RebuildPanelProps) {
   const t = text.rebuild;
   const { plant } = player;
@@ -57,11 +57,13 @@ export function RebuildPanel({ player, drafts, write, rebuild, text }: RebuildPa
   const decay = drafts.decay ?? now.decay;
   /** 書いてある値。読めない数は null */
   const values: Partial<Readonly<Record<BuildKey, number | boolean | null>>> = { ...Object.fromEntries(numbers.map((key) => [key, readNumber(key, writtenOf(key))])), decay };
+  /** 自動の調整の入り切りが、始めの値と違うか。値を変えなくても、やり直せば、違う始まりになる（P114） */
+  const isSwitched = player.planned.rodAuto !== now.rodAuto;
   const changed = ([...numbers, 'decay'] as const).filter((key) => values[key] !== now[key]);
   /** 押せないわけ。押せるなら無い */
   const reasonFor = (): string | undefined => {
     if (player.working !== null) return text.controls.locked;
-    if (changed.length === 0) return t.same;
+    if (changed.length === 0 && !isSwitched) return plant.rodControl === null ? t.same : t.autoSame;
     return changed.some((key) => values[key] === null) ? t.outside : undefined;
   };
   const reason = reasonFor();
@@ -76,7 +78,7 @@ export function RebuildPanel({ player, drafts, write, rebuild, text }: RebuildPa
         <Button isSubmit disabled={reason !== undefined} note={reason} className="py-0.5">
           {t.apply}
         </Button>
-        <p className="min-w-0 flex-[1_1_14rem] text-muted">{t.note}</p>
+        <p className="min-w-0 flex-[1_1_14rem] text-muted">{plant.rodControl === null ? t.note : t.autoNote}</p>
       </div>
       <div className="fields">
         {numbers.map((key) => (

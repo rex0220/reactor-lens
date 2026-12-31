@@ -1,4 +1,4 @@
-import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type PlantOf, type ReactorType, type Readings, type ReadingsOf, type State } from '../../engine';
+import { DEFAULT_HISTORY_LIMIT, inspect, type Plant, type PlantOf, type ReactorType, readRodControl, type Readings, type ReadingsOf, type RodControlReadings, type State, type StateOf } from '../../engine';
 import { differing, type SettingKey, type Settings, settingsOf } from '../../share/experiment';
 import { COEFFICIENT_UNITS, endText, settingText, type Text, writeNumber } from '../../text';
 import { clock, fixed, gapText, inCelsius, multiple, type Placed, signed, smallPercent, subtract } from '../../text/format';
@@ -12,13 +12,17 @@ import { Said } from './Said';
 interface Column<T extends ReactorType = ReactorType> {
   readonly unit: string;
   readonly digits: number;
-  readonly of: (readings: ReadingsOf<T>, plant: PlantOf<T>) => number;
+  readonly of: (readings: ReadingsOf<T>, plant: PlantOf<T>, state: StateOf<T>) => number;
   /** キセノンとホウ素を計算する原子炉だけの値か */
   readonly isSlow?: boolean;
+  /** 制御棒の自動の調整を計算する原子炉だけの値か */
+  readonly isAuto?: boolean;
+  /** 正の数に + を付けるか。反応度には、いつも付ける */
+  readonly isSigned?: boolean;
   /** 小さい値の書き方（8.8）。`n` は、数字の桁。無ければ、小数 `digits` 桁 */
   readonly write?: (value: number, n?: number) => Placed;
 }
-// 並べる値（5.11・7.8）。単位と桁は、計測の欄と解説にそろえる
+// 並べる値（5.11・7.8・9.8）。単位と桁は、計測の欄と解説にそろえる
 const POWER: Column = { unit: '%', digits: 1, of: ({ power }, { rated }) => (power / rated.power) * 100 };
 /** 起動では、熱出力も、小さい値の書き方にする */
 const SMALL_POWER: Column = { ...POWER, write: smallPercent };
@@ -30,6 +34,8 @@ const FUEL: Column = { unit: '℃', digits: 1, of: ({ fuel }) => inCelsius(fuel)
 const FLOW: Column = { unit: '%', digits: 1, of: ({ flow }) => flow * 100 };
 const pressureOf = (digits: number): Column => ({ unit: 'MPa', digits, of: ({ pressure }) => pressure / 1e6 });
 const pcm = (key: 'moderator' | 'xenon' | 'boron'): Column<'pwr'> => ({ unit: 'pcm', digits: 1, of: ({ reactivity }) => reactivity[key] * 1e5 });
+/** 自動の調整の、いまの値から読む */
+const controlled = (read: (control: RodControlReadings) => number): Pick<Column<'pwr'>, 'of' | 'isAuto'> => ({ isAuto: true, of: (_, plant, state) => read(readRodControl(plant, state) as RodControlReadings) });
 const PWR: Readonly<Record<Exclude<keyof Text['compare']['quantities'], 'times'>, Column<'pwr'>>> = {
   power: POWER,
   electric: ELECTRIC,
@@ -41,13 +47,15 @@ const PWR: Readonly<Record<Exclude<keyof Text['compare']['quantities'], 'times'>
   rodsOut: { unit: 'pcm', digits: 1, of: ({ rodsOut }) => rodsOut * 1e5, isSlow: true },
   fuel: FUEL,
   water: { unit: '℃', digits: 1, of: ({ water }) => inCelsius(water) },
+  goal: { unit: '℃', digits: 1, ...controlled(({ goal }) => inCelsius(goal)) },
+  error: { unit: '℃', digits: 1, isSigned: true, ...controlled(({ error }) => error) },
   pressure: pressureOf(2),
   margin: { unit: '℃', digits: 1, of: ({ boilingMargin }) => boilingMargin },
   flow: FLOW,
 };
 type Named<T extends ReactorType> = readonly [name: string, column: Column<T>];
 function pwrColumns(plant: Plant, { compare: { quantities, timesUnit }, startup: { large } }: Text): readonly Named<'pwr'>[] {
-  const keys = (Object.keys(PWR) as (keyof typeof PWR)[]).filter((key) => plant.slow !== null || !PWR[key].isSlow);
+  const keys = (Object.keys(PWR) as (keyof typeof PWR)[]).filter((key) => (plant.slow !== null || !PWR[key].isSlow) && (plant.rodControl !== null || !PWR[key].isAuto));
   if (plant.startup === null) return keys.map((key) => [quantities[key], PWR[key]]);
   // 起動で見るのは、熱出力と中性子の倍率。並べて先頭に置く
   const times: Column<'pwr'> = { unit: timesUnit, digits: 0, of: ({ neutron }, { start }) => neutron / start.power, write: (value, n) => multiple(value, large, n) };
@@ -75,26 +83,26 @@ interface Moment {
 const timeOf = ({ ticksPerSecond }: Plant, tick: number, { time }: Text): string => clock(tick / ticksPerSecond, time);
 
 /** 2 つの数。反応度は、釣り合いからの変化なので、符号を付ける */
-function rowOf(name: string, { unit, digits, write: writeSmall }: Pick<Column, 'unit' | 'digits' | 'write'>, from: number, to: number, { compare: t }: Text, note?: string): Row {
+function rowOf(name: string, { unit, digits, isSigned = unit === 'pcm', write: writeSmall }: Pick<Column, 'unit' | 'digits' | 'isSigned' | 'write'>, from: number, to: number, { compare: t }: Text, note?: string): Row {
   const named = t.named(name, note === undefined ? unit : `${unit}${t.joint}${note}`);
   if (writeSmall !== undefined) {
     const [before, after] = [writeSmall(from), writeSmall(to)];
     return [named, before.text, after.text, gapText(before, after, writeSmall)];
   }
-  const write = unit === 'pcm' ? signed : fixed;
+  const write = isSigned ? signed : fixed;
   return [named, write(from, digits), write(to, digits), subtract(from, to, digits)];
 }
 /** 2 つの瞬間の値。どちらも、同じ炉型の原子炉 */
 function readingRows(before: Moment, after: Moment, text: Text): readonly Row[] {
   const [from, to] = [before, after].map(({ plant, state }) => inspect(plant, state)) as [Readings, Readings];
   const columns = (after.plant.type === 'bwr' ? bwrColumns(text) : pwrColumns(after.plant, text)) as readonly Named<ReactorType>[];
-  return columns.map(([name, column]) => rowOf(name, column, column.of(from, before.plant), column.of(to, after.plant), text));
+  return columns.map(([name, column]) => rowOf(name, column, column.of(from, before.plant, before.state as StateOf<ReactorType>), column.of(to, after.plant, after.state as StateOf<ReactorType>), text));
 }
 
 /** 組み替えた値 1 つ */
 function settingRow(key: SettingKey, from: Settings, to: Settings, text: Text): Row {
   const name = text.settings.names[key];
-  if (key === 'decay' || key === 'auto') return [name, settingText(key, from, text), settingText(key, to, text), ''];
+  if (key === 'decay' || key === 'auto' || key === 'rodAuto') return [name, settingText(key, from, text), settingText(key, to, text), ''];
   return [text.compare.named(name, COEFFICIENT_UNITS[key]), writeNumber(from[key] as number), writeNumber(to[key] as number), ''];
 }
 

@@ -1,4 +1,4 @@
-import { type ChangeOf, type Computation, type Controls, type ControlsOf, createSession, type Done, type EventOf, type HistoryRecord, isMajor, type Opening, type PlantOf, type ReactorType, type SectionLength, type Session, type SessionOptions, type StateOf, type Stop, withControls } from '../../engine';
+import { type ChangeOf, type Computation, type Controls, type ControlsOf, createSession, type Done, type EventOf, type HistoryRecord, isMajor, type Opening, type Plant, type PlantOf, type ReactorType, type SectionLength, type Session, type SessionOptions, type StateOf, type Stop, withControls } from '../../engine';
 import type { Digest } from '../../explain';
 import { FIRST_LENGTH } from '../../share/look';
 import { type Before, createMemory } from './before';
@@ -6,7 +6,7 @@ import { createDigests } from './digests';
 import { createNotes, type Landmark, type Note } from './landmarks';
 import { createLines, type Line, type Point, pointOf } from './line';
 
-// 再生（docs/architecture.md 5.5・7.8、AD-24）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
+// 再生（docs/architecture.md 5.5・7.8・9.8、AD-24）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
 //
 // 操作すると、記録（`session.current`）が先に進み、図（`shown`）は後から追いつく。
 
@@ -48,6 +48,8 @@ export interface Planned {
   readonly pump?: boolean;
   /** 圧力の調整。沸騰水型だけ */
   readonly regulator?: boolean;
+  /** 制御棒の自動の調整。それを計算する原子炉だけ */
+  readonly rodAuto?: boolean;
   readonly autoScram: boolean;
   readonly position: number;
 }
@@ -127,6 +129,8 @@ export interface Player<T extends ReactorType = ReactorType> {
    * `Run` の間は、始めた 1 件を終えてから切るので、そのときの開きを使う。もう切れていれば、何もしない。加圧水型でも、何もしない。
    */
   regulate(isOn: boolean): void;
+  /** 制御棒の自動の調整を入り切りする（STP-19）。切ると、切った瞬間の位置が、制御棒の目標になる。決まりは、圧力の調整と同じ。計算しない原子炉では、何もしない */
+  automate(isOn: boolean): void;
   /** つまみを動かす。`isHeld` は、つかんでいる間と、数の欄に打っている間。キーで動かしたときと、欄を離れたときは、少し待って記録にする */
   adjust(key: Draft['key'], value: number, isHeld: boolean): void;
   /** つまみ `key` を離した。数の欄なら、Enter を押した。ほかのつまみの、まだ動かしている値は決めない（3F-03） */
@@ -195,9 +199,9 @@ interface Task<T extends ReactorType> {
 }
 
 /** 入り切りの、いまの値 */
-const switchesOf = (type: ReactorType, controls: Controls): Omit<Planned, 'position'> => {
-  const { autoScram, pump, valve } = controls as Partial<ControlsOf<'pwr'> & ControlsOf<'bwr'>>;
-  return type === 'bwr' ? { regulator: valve === null, autoScram: autoScram as boolean } : { pump: pump as boolean, autoScram: autoScram as boolean };
+const switchesOf = ({ type, rodControl }: Plant, controls: Controls): Omit<Planned, 'position'> => {
+  const { rod, autoScram, pump, valve } = controls as Pick<ControlsOf<'pwr'>, 'rod' | 'autoScram'> & Partial<ControlsOf<'pwr'> & ControlsOf<'bwr'>>;
+  return type === 'bwr' ? { regulator: valve === null, autoScram } : { pump: pump as boolean, autoScram, ...(rodControl !== null && { rodAuto: rod === null }) };
 };
 
 export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening, ...options }: PlayerOptions<T> = {}): Player<T> {
@@ -267,10 +271,10 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
     [spent, carry] = [0, 0];
     look();
   };
-  /** いま動かせないつまみか。スクラムの後の制御棒と、圧力の調整が動かしている弁。スクラムすると、調整に戻る（7.8） */
+  /** いま動かせないつまみか。スクラムの後か、自動の調整が動かしている制御棒と、圧力の調整が動かしている弁。スクラムすると、弁は調整に戻る（7.8・9.8） */
   const isFixed = (key: Draft['key']): boolean => {
     const { scram, controls } = session.current.state;
-    return key === 'rod' ? scram !== null : key === 'valve' && (controls as Partial<ControlsOf<'bwr'>>).valve === null;
+    return key === 'rod' ? scram !== null || controls.rod === null : key === 'valve' && (controls as Partial<ControlsOf<'bwr'>>).valve === null;
   };
   /** 見せ終えた記録で、`Run` を止めるか。範囲の端では、いつも止まる */
   const isStop = (): boolean => happened.some((event) => event.kind === 'range-end' || (stopsAtEvents && isMajor(event)));
@@ -485,7 +489,7 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
     },
     get planned() {
       const { position, state } = session.current;
-      const last = waiting.reduce<Planned>((shown, { planned }) => ({ ...shown, ...planned }), { ...switchesOf(plant.type, state.controls), position });
+      const last = waiting.reduce<Planned>((shown, { planned }) => ({ ...shown, ...planned }), { ...switchesOf(plant, state.controls), position });
       return { ...last, position: Math.max(last.position, session.oldest) }; // 長い計算の間に、上限で捨てられることがある
     },
     get isBusy() {
@@ -543,13 +547,13 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
         if (position !== null) seek(position);
       }),
     control(change) {
-      const { pump, autoScram, valve }: Partial<Pick<ChangeOf<'pwr'>, 'pump' | 'autoScram'> & Pick<ChangeOf<'bwr'>, 'valve'>> = change;
+      const { rod, pump, autoScram, valve }: Partial<Pick<ChangeOf<'pwr'>, 'rod' | 'pump' | 'autoScram'> & Pick<ChangeOf<'bwr'>, 'valve'>> = change;
       whenFree(
         () => {
           commit();
           apply(() => change);
         },
-        { planned: { ...(pump !== undefined && { pump }), ...(valve !== undefined && { regulator: valve === null }), ...(autoScram !== undefined && { autoScram }) } },
+        { planned: { ...(pump !== undefined && { pump }), ...(valve !== undefined && { regulator: valve === null }), ...(rod !== undefined && plant.rodControl !== null && { rodAuto: rod === null }), ...(autoScram !== undefined && { autoScram }) } },
       );
     },
     regulate(isOn) {
@@ -564,6 +568,16 @@ export function createPlayer<T extends ReactorType>(plant: PlantOf<T>, { opening
           });
         },
         { planned: { regulator: isOn } },
+      );
+    },
+    automate(isOn) {
+      if (plant.rodControl === null) return;
+      whenFree(
+        () => {
+          commit();
+          apply(({ controls, rod }) => (isOn === (controls.rod === null) ? {} : { rod: isOn ? null : rod }) as ChangeOf<T>);
+        },
+        { planned: { rodAuto: isOn } },
       );
     },
     adjust(key, value, isHeld) {

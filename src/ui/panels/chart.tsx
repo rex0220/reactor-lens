@@ -25,10 +25,11 @@ export function Chart({ size: { width, height }, font, label, children }: ChartP
 }
 
 /** 図の下に書く、線や印の名前 */
-export function Key({ color, isLine = true, children }: { readonly color: string; readonly isLine?: boolean; readonly children: ReactNode }) {
+export function Key({ color, isLine = true, isDashed = false, children }: { readonly color: string; readonly isLine?: boolean; readonly isDashed?: boolean; readonly children: ReactNode }) {
+  const paint = `var(--color-${color})`;
   return (
     <span className="mr-2.5 inline-block">
-      <span aria-hidden="true" className={`mr-1 inline-block rounded-full align-middle ${isLine ? 'h-0.75 w-3.5' : 'h-3 w-0.5'}`} style={{ backgroundColor: `var(--color-${color})` }} />
+      <span aria-hidden="true" className={`mr-1 inline-block rounded-full align-middle ${isLine ? 'h-0.75 w-3.5' : 'h-3 w-0.5'}`} style={isDashed ? { backgroundImage: `linear-gradient(90deg, ${paint} 40%, transparent 40% 60%, ${paint} 60%)` } : { backgroundColor: paint }} />
       {children}
     </span>
   );

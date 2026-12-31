@@ -127,6 +127,9 @@
   .figure {
     min-height: 25rem; /* 図を選ぶ欄と線の名前が何段にもなるので、図のぶんの高さを足す */
   }
+  .auto.slow .figure {
+    min-height: 26.5rem; /* 波形の組が 4 つになり、ボタンがもう 1 段ふえる（9.8） */
+  }
   /* 前と後の表は、4 列では入らない。名前を 1 行に書き、その下に、前・後・差を並べる */
   .compare :is(thead, tbody) {
     display: block;
@@ -219,6 +222,13 @@
 @media (min-width: 48rem) and (max-width: 63.99rem) {
   .slow .controls [role='group'] > button {
     padding-inline: 0.25rem;
+  }
+}
+
+/* 自動の調整では、「直前へ」のボタンと、スイッチと、いまの負荷がふえる。英語では、幅 768 の 4 段と、幅 1024 の 3 段に入らないので、余白を詰める（9.8） */
+@media (min-width: 48rem) and (max-width: 74.99rem) {
+  .auto.slow .controls [role='group'] > button {
+    padding-inline: 0.125rem;
   }
 }
 

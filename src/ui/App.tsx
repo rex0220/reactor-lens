@@ -26,7 +26,7 @@ export function App() {
     experiment.closeNotice();
   };
   return (
-    <div className={player.plant.slow === null ? 'page' : 'page slow'}>
+    <div className={['page', ...(player.plant.slow === null ? [] : ['slow']), ...(player.plant.rodControl === null ? [] : ['auto'])].join(' ')}>
       <Header text={text} language={language} onLanguage={setLanguage} sample={sample} onSample={experiment.choose}>
         <CopyButton ref={copyButton} copy={copy} isLocked={player.working !== null} text={text} />
       </Header>

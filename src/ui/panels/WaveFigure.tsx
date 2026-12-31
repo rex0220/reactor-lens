@@ -17,9 +17,11 @@ const percent = (share: number): number => share * 100;
 const celsius = (kelvins: number): number => kelvins - 273.15;
 const pcm = (rho: number): number => rho * 1e5;
 const same = (value: number): number => value;
-const CONVERT: Readonly<Record<Quantity, (value: number) => number>> = { power: percent, neutron: percent, electric: percent, reactivity: pcm, fuel: celsius, water: celsius, pressure: (pascals) => pascals / 1e6, iodine: same, xenon: same, rodsOut: pcm, void: percent, flow: percent, level: (exponent) => exponent + 2 };
-/** 線の色（theme.css）。燃料の温度はドップラーと、水の温度と泡の割合は減速材と、ヨウ素の量は、それを生む核分裂の出力と、同じ色。流量は、波形で使っていない、ホウ素の色を借りる（付録 C.23） */
-export const LINE_COLORS: Readonly<Record<Quantity, string>> = { power: 'thermal', neutron: 'fission', electric: 'electric', reactivity: 'ink', fuel: 'doppler', water: 'moderator', pressure: 'accent', iodine: 'fission', xenon: 'xenon', rodsOut: 'ink', void: 'moderator', flow: 'boron', level: 'fission' };
+const CONVERT: Readonly<Record<Quantity, (value: number) => number>> = { power: percent, neutron: percent, electric: percent, reactivity: pcm, fuel: celsius, water: celsius, pressure: (pascals) => pascals / 1e6, iodine: same, xenon: same, rodsOut: pcm, void: percent, flow: percent, level: (exponent) => exponent + 2, goal: celsius, rod: percent };
+/** 線の色（theme.css）。燃料の温度はドップラーと、水の温度と泡の割合は減速材と、ヨウ素の量は、それを生む核分裂の出力と、同じ色。流量は、波形で使っていない、ホウ素の色を借りる（付録 C.23）。目標の温度は、破線で描く（9.8） */
+export const LINE_COLORS: Readonly<Record<Quantity, string>> = { power: 'thermal', neutron: 'fission', electric: 'electric', reactivity: 'ink', fuel: 'doppler', water: 'moderator', pressure: 'accent', iodine: 'fission', xenon: 'xenon', rodsOut: 'ink', void: 'moderator', flow: 'boron', level: 'fission', goal: 'ink', rod: 'rods' };
+/** 破線で描く線。色だけで見分けなくてよいようにする */
+export const isDashed = (key: Quantity): boolean => key === 'goal';
 
 /** 同じ単位の値を入れる、横に長い 1 段 */
 interface Lane {
@@ -54,6 +56,10 @@ const LANES: Readonly<Record<Wave, readonly Lane[]>> = {
     { quantities: ['level'], unit: '%', least: 0, isPositive: false, share: 1.5, isDecades: true },
     { quantities: ['reactivity'], unit: 'pcm', least: 20, isPositive: false, share: 1 },
   ],
+  rods: [
+    { quantities: ['goal', 'water'], unit: '℃', least: 5, isPositive: true, share: 1.5 },
+    { quantities: ['rod'], unit: '%', least: 5, isPositive: true, share: 1 },
+  ],
 };
 /** 沸騰水型の「温度・圧力・泡」（7.8） */
 const BWR_HEAT: readonly Lane[] = [
@@ -63,7 +69,7 @@ const BWR_HEAT: readonly Lane[] = [
   { quantities: ['flow'], unit: '%', least: 10, isPositive: true, share: 1 },
 ];
 const lanesOf = (type: ReactorType, wave: Wave): readonly Lane[] => (type === 'bwr' && wave === 'heat' ? BWR_HEAT : LANES[wave]);
-const LINES: Readonly<Record<Wave, readonly Quantity[]>> = { power: ['power', 'neutron', 'electric', 'reactivity'], heat: ['fuel', 'water', 'pressure'], slow: ['iodine', 'xenon', 'rodsOut'], level: ['level', 'reactivity'] };
+const LINES: Readonly<Record<Wave, readonly Quantity[]>> = { power: ['power', 'neutron', 'electric', 'reactivity'], heat: ['fuel', 'water', 'pressure'], slow: ['iodine', 'xenon', 'rodsOut'], level: ['level', 'reactivity'], rods: ['water', 'goal', 'rod'] };
 /** その組で描く線。凡例は、この順に書く */
 export const linesOf = (type: ReactorType, wave: Wave): readonly Quantity[] => (type === 'bwr' && wave === 'heat' ? ['fuel', 'pressure', 'void', 'flow'] : LINES[wave]);
 /** 組と線の名前 */
@@ -73,9 +79,11 @@ export function namesOf(type: ReactorType, { wave: { names, quantities }, bwr: {
 }
 
 type Mark = keyof Text['wave']['marks'];
-/** 印を付けるできごと。制御棒とホウ素が着いたことには付けない。`rods-out` は、向きで名前を分ける（6.8） */
+/** 印を付けるできごと。制御棒とホウ素が、決めた値に着いたことには付けない。`rods-out` は向きで、`rod-limit` は着いた端で、名前を分ける（6.8・9.8） */
 const MARKS: Readonly<Partial<Record<Happening['kind'], Mark>>> = { control: 'operation', scheduled: 'operation', scram: 'scram', 'relief-open': 'relief', 'relief-close': 'relief', 'range-end': 'end', critical: 'critical' };
-const markOf = (what: Happening): Mark | undefined => (what.kind === 'rods-out' ? (what.isEnough ? 'enough' : 'short') : MARKS[what.kind]);
+const markOf = (what: Happening): Mark | undefined => (what.kind === 'rods-out' ? (what.isEnough ? 'enough' : 'short') : what.kind === 'rod-limit' ? what.end : MARKS[what.kind]);
+/** 読み上げにも、時刻を入れる印。臨界に届いた、届かなくなった、届くようになった、制御棒が端に着いた */
+const SPOKEN: readonly Mark[] = ['critical', 'short', 'enough', 'out', 'in'];
 /** 図に出ている範囲の印。いま見せている記録より後のものは、時刻が同じでも出さない */
 const marksIn = (notes: readonly Note[], position: number, from: number, now: number): readonly { readonly tick: number; readonly name: Mark }[] =>
   notes.flatMap(({ position: at, what }) => {
@@ -110,7 +118,12 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   const font = fontFor(size, 12);
   const lanes = lanesOf(type, wave);
   const own = namesOf(type, text);
-  const names = lanes.map(({ quantities, unit }) => unit === null ? t.balanced : t.lane(quantities.length > 1 ? t.rated : own.quantities[quantities[0] as Quantity], unit));
+  const nameOf = ({ quantities, unit }: Lane): string => {
+    if (unit === null) return t.balanced;
+    const [first] = quantities as [Quantity];
+    return t.lane(first === 'goal' ? t.withGoal : quantities.length > 1 ? t.rated : own.quantities[first], unit);
+  };
+  const names = lanes.map(nameOf);
   // 縦の目盛りの字の欄。キセノンを計算する実験と、沸騰水型と起動のスクラムでは、反応度が −5,000 pcm を下回り、「−10,000」と書く（3E-04）
   const [margin, end] = [type === 'pwr' && slow === null && startup === null ? font * 4.1 : widthOf('−10,000', font) + 7, width - 12];
   // 目盛りの字が入る高さか、段の名前が入る幅が無ければ、小さい図と同じにする。線の名前は、図の下で分かる。4 段では、1 段を少し低くする（付録 C.23）
@@ -149,7 +162,7 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
           </g>
         ))}
         {quantities.map((key) => (
-          <path key={key} data-line={key} d={lineOf(key)} fill="none" stroke={`var(--color-${LINE_COLORS[key]})`} strokeWidth={isPlain || key === 'neutron' || key === 'level' ? 1.5 : 2} strokeLinejoin="round" />
+          <path key={key} data-line={key} d={lineOf(key)} fill="none" stroke={`var(--color-${LINE_COLORS[key]})`} strokeWidth={isPlain || key === 'neutron' || key === 'level' || key === 'goal' ? 1.5 : 2} strokeDasharray={isDashed(key) ? '6 4' : undefined} strokeLinejoin="round" />
         ))}
       </g>
     );
@@ -169,8 +182,7 @@ export function WaveFigure({ handle, wave, span, size, isSmall, text }: WaveFigu
   // どの目盛りも 1 時間の倍数なら、「6:00:00」ではなく「6 時間」と書く
   const isHourly = least > HOUR / 2;
   const timeText = (time: number): string => (isHourly ? `${fixed(time / HOUR, 0)} ${text.time.hour}` : shortClock(time));
-  /** 臨界に届いた時刻、届かなくなった時刻、届くようになった時刻は、読み上げにも入れる */
-  const spoken = found.flatMap(({ tick, name }) => (name === 'critical' || name === 'short' || name === 'enough' ? [`${t.marks[name]} ${clock(seconds(tick), text.time)}`] : []));
+  const spoken = found.flatMap(({ tick, name }) => (SPOKEN.includes(name) ? [`${t.marks[name]} ${clock(seconds(tick), text.time)}`] : []));
   return (
     <Chart size={size} font={font} label={[t.heading(own.waves[wave], t.spans[span]), ...spoken].join(t.joint)}>
       {times.map((time) => {

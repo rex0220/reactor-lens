@@ -1,12 +1,16 @@
-import type { PlantEvent, ReactorType, Session } from '../../engine';
+import type { Plant, PlantEvent, ReactorType, Session } from '../../engine';
 import { type Happening, happeningsOf } from '../../explain';
 
 // 残っている記録の、できごとと手の操作の控え（docs/architecture.md 5.8・5.10）。履歴の欄、「直前へ」、波形の印で使う。
 // 履歴は 2 万件になりうるので、描くたびに全部は調べず、増えたぶんだけを足す。
 
 /** 「直前へ」で選ぶできごと（UI-09）。逃がし弁が閉じたことは探さない */
-export const LANDMARKS = ['scram', 'relief-open', 'range-end'] as const satisfies readonly PlantEvent['kind'][];
-export type Landmark = (typeof LANDMARKS)[number];
+const LANDMARKS = ['scram', 'relief-open', 'range-end'] as const satisfies readonly PlantEvent['kind'][];
+/** 制御棒の自動の調整を計算する原子炉では、制御棒が端に着いたことも選べる（9.8） */
+const AUTO_LANDMARKS = [...LANDMARKS, 'rod-limit'] as const satisfies readonly PlantEvent['kind'][];
+export type Landmark = (typeof AUTO_LANDMARKS)[number];
+/** その原子炉で選べるもの。並べる順 */
+export const landmarksOf = ({ rodControl }: Pick<Plant, 'rodControl'>): readonly Landmark[] => (rodControl === null ? LANDMARKS : AUTO_LANDMARKS);
 
 export interface Note<T extends ReactorType = ReactorType> {
   /** その記録の番号 */

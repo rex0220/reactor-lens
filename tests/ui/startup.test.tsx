@@ -53,10 +53,10 @@ const isPressed = (label: string): string[] => within(screen.getByRole('group', 
 const choices = (label: string): string[] => within(screen.getByRole('group', { name: label })).getAllByRole('button').map(({ textContent }) => textContent);
 
 describe('実験を選ぶ欄と、操作の欄（UI-24・STP-17）', () => {
-  it('加圧水型の終わりに、2 つある。負荷のつまみは 10% まで。ほかの実験に戻すと、110% まで', () => {
+  it('キセノンとホウ素の 3 つの後に、2 つある。負荷のつまみは 10% まで。ほかの実験に戻すと、110% まで', () => {
     open(APPROACH);
     const [pwr] = document.querySelectorAll('optgroup');
-    expect([...pwr!.querySelectorAll('option')].slice(-3).map(({ textContent }) => textContent)).toEqual(['ホウ素を薄める', '臨界に近づける', '臨界を越える']);
+    expect([...pwr!.querySelectorAll('option')].slice(6, 9).map(({ textContent }) => textContent)).toEqual(['ホウ素を薄める', '臨界に近づける', '臨界を越える']);
     const load = (): unknown[] => [slider('負荷').min, slider('負荷').max, slider('負荷').step, slider('負荷').getAttribute('aria-valuetext')];
     expect([load(), slider('制御棒').getAttribute('aria-valuetext')]).toEqual([['0', '10', '1', '0%'], '100%']);
     choose('steady-1');

@@ -19,7 +19,8 @@ export function HistoryPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const write = ({ position, what }: Note): string => {
     // 予定の操作は、区間の初めに入る。手の操作も、変える前の値は、1 つ前の記録にある
     const before = recordAt(position - 1).state.controls;
-    return what.kind === 'control' ? t.control(changeText(plant.type, what.change, text, before)) : eventText(plant.type, what, text, { plant, before, state: recordAt(position).state });
+    const { state } = recordAt(position);
+    return what.kind === 'control' ? t.control(changeText(plant.type, what.change, text, before, state.rod)) : eventText(plant.type, what, text, { plant, before, state });
   };
   /** まだ入っていない予定の操作。いちばん新しい記録から先のもの */
   const planned = (): readonly { readonly tick: number; readonly written: string }[] => {

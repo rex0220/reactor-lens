@@ -14,7 +14,7 @@ import steady1 from './steady-1.json';
 import xenonDay1 from './xenon-day-1.json';
 import xenonPit1 from './xenon-pit-1.json';
 
-/** 加圧水型の実験（設計書 3.8・6.7・8.7）。`xenon-` と `boron-` の 3 つは、キセノンとホウ素を計算する。`startup-` の 2 つは、止まっている状態から始める */
+/** 加圧水型の実験（設計書 3.8・6.7・8.7・9.7）。`xenon-` と `boron-` の 3 つと `auto-night-1` は、キセノンとホウ素を計算する。`startup-` の 2 つは、止まっている状態から始める。`auto-` の 2 つは、制御棒の自動の調整が入った状態から始める */
 const PWR = {
   'steady-1': steady1,
   'rod-out-1': rodOut1,
@@ -25,6 +25,8 @@ const PWR = {
   'boron-dilute-1': boronDilute1,
   'startup-approach-1': startupApproach1,
   'startup-critical-1': startupCritical1,
+  'auto-step-1': autoStep1,
+  'auto-night-1': autoNight1,
 };
 /** 沸騰水型の実験（設計書 7.7） */
 const BWR = {
@@ -46,10 +48,3 @@ const idsOf = <S extends string>(samples: Readonly<Record<S, unknown>>): readonl
 export const SAMPLE_IDS = Object.freeze({ pwr: idsOf(PWR), bwr: idsOf(BWR) });
 export const typeOf = <S extends SampleId>(sample: S): TypeOf<S> => (Object.hasOwn(BWR, sample) ? 'bwr' : 'pwr') as TypeOf<S>;
 export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
-
-/** 制御棒の自動の調整の 2 つの実験（設計書 9.7）。画面と共有 URL が自動の調整を扱うまで（9.13 の 3）、選べる実験の一覧とは分けておく */
-export const AUTO_SAMPLES = Object.freeze({
-  'auto-step-1': autoStep1,
-  'auto-night-1': autoNight1,
-});
-export type AutoSampleId = keyof typeof AUTO_SAMPLES;

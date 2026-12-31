@@ -6,6 +6,7 @@ import type { ShareProblem } from '../share';
 import type { Figure, Span, Tab, Wave } from '../share/look';
 import type { BwrDestinationWords, BwrReliefWords, PressureWords, ReasonWords } from './bwr-story';
 import type { LargeUnits } from './format';
+import type { RodRuleWords } from './rod-control';
 import type { ChangeWords, GapWords, PointWords, ReachedWords, TurnWords, WarmedWords } from './startup-story';
 import type { DestinationWords, OffsetWords, ReliefWords, XenonWords } from './story';
 import type { LegWords } from './story-parts';
@@ -68,6 +69,8 @@ export const ja = {
     'boron-dilute-1': 'ホウ素を薄める',
     'startup-approach-1': '臨界に近づける',
     'startup-critical-1': '臨界を越える',
+    'auto-step-1': '自動で温度を合わせる',
+    'auto-night-1': '夜に下げて、朝に戻す',
     'bwr-steady-1': '定格運転',
     'bwr-flow-1': '再循環の流量を下げる',
     'bwr-valve-1': '圧力の調整を止める',
@@ -108,6 +111,17 @@ export const ja = {
       nextEvent: 'スクラム、逃がし弁が開く、棒を全部抜いても臨界に届かなくなる、また届くようになる、予定の操作の直前、のどれかまで進めます。何も起きなければ、次の 24 時間の目盛りで止まります。',
       stopsAtEvents: 'スクラムしたとき、逃がし弁が開いたとき、棒を全部抜いても臨界に届かなくなったときと、また届くようになったときに、Run を止めます。計算の範囲の端では、いつも止まります。',
     },
+    /** 制御棒の自動の調整を計算する実験での、同じ説明。キセノンを計算しない実験と、する実験 */
+    autoNotes: {
+      fast: {
+        nextEvent: 'スクラム、逃がし弁が開く、自動の調整が動かす制御棒が端に着く、予定の操作の直前、のどれかまで進めます。何も起きなければ、次の 1 時間の目盛りで止まります。',
+        stopsAtEvents: 'スクラムしたとき、逃がし弁が開いたとき、自動の調整が動かす制御棒が端に着いたときに、Run を止めます。計算の範囲の端では、いつも止まります。',
+      },
+      slow: {
+        nextEvent: 'スクラム、逃がし弁が開く、自動の調整が動かす制御棒が端に着く、棒を全部抜いても臨界に届かなくなる、また届くようになる、予定の操作の直前、のどれかまで進めます。何も起きなければ、次の 24 時間の目盛りで止まります。',
+        stopsAtEvents: 'スクラムしたとき、逃がし弁が開いたとき、自動の調整が動かす制御棒が端に着いたとき、棒を全部抜いても臨界に届かなくなったときと、また届くようになったときに、Run を止めます。計算の範囲の端では、いつも止まります。',
+      },
+    },
     reset: 'Reset',
     resetNote: '初めの状態に戻します。',
     more: 'ほかの操作',
@@ -122,7 +136,7 @@ export const ja = {
     stopsAtEventsNote: 'スクラムしたときと、逃がし弁が開いたときに、Run を止めます。計算の範囲の端では、いつも止まります。',
     before: '直前へ',
     /** 「直前へ」で選ぶできごと。左は、ボタンの字。右は、読み上げの名前 */
-    landmarks: { scram: ['スクラム', 'スクラムの直前へ'], 'relief-open': ['逃がし弁', '逃がし弁が開く直前へ'], 'range-end': ['範囲の端', '範囲の端の直前へ'] },
+    landmarks: { scram: ['スクラム', 'スクラムの直前へ'], 'relief-open': ['逃がし弁', '逃がし弁が開く直前へ'], 'range-end': ['範囲の端', '範囲の端の直前へ'], 'rod-limit': ['棒が端', '制御棒が端に着く直前へ'] },
     beforeNote: (time: string) => `いまより前で、いちばん近いものの、1 つ前の記録（${time}）へ移ります。`,
     beforeNone: 'いまより前の、残っている記録には、ありません。',
     history: '履歴',
@@ -130,9 +144,17 @@ export const ja = {
     oldest: (time: string) => `${time}〜`,
     historyText: (time: string, position: string, latest: string) => `${time}、${position} / ${latest}`,
     rod: '制御棒',
-    /** 制御棒を、自動の調整にまかせているとき */
+    /** 制御棒を、自動の調整にまかせているときと、手で動かすとき */
     rodAuto: '自動',
+    rodManual: '手動',
+    /** 自動の調整のスイッチの、字と、読み上げの名前と、説明 */
+    rodSwitch: ['自動', '制御棒の自動の調整'],
+    rodSwitchNote: '水の温度と、出力と負荷の差に合わせて、制御棒を動かします。切ると、制御棒は、いまの位置で止まり、手で動かせます。',
+    /** 制御棒を手で動かせないわけ */
+    rodDriven: 'いまは、自動の調整が動かしています。手で動かすには、「自動」を切ってください。',
     load: '負荷',
+    /** 決めた負荷に、まだ着いていないときの、いまの負荷 */
+    loadNow: (value: string) => `いま ${value}`,
     pump: 'ポンプ',
     pumpSpeed: 'ポンプの回転',
     autoScram: '自動スクラム',
@@ -315,6 +337,8 @@ export const ja = {
     values: { fission: (value: string) => `核分裂 ${value}`, flow: (value: string) => `流量 ${value}` },
     rodArrived: '制御棒が目標に着いた',
     rodLimit: { out: '制御棒を抜ききった', in: '制御棒を入れきった' },
+    /** 自動の調整を、手で入れた、切った、切って別の位置へ動かした */
+    rodControl: { on: '自動の調整を入れた', off: (rod: string) => `自動の調整を切った（制御棒は ${rod}）`, moved: (rod: string) => `自動の調整を切り、制御棒を ${rod} へ` },
     boronArrived: 'ホウ素が目標の濃度に着いた',
     /** 棒を全部抜いたときの反応度が、0 以上になったか、負になったか */
     rodsOut: { enough: '棒を全部抜けば、臨界に届くようになった', short: '棒を全部抜いても、臨界に届かなくなった' },
@@ -352,7 +376,7 @@ export const ja = {
   },
   /** 組み替える値の名前と、入り切りの書き方 */
   settings: {
-    names: { doppler: 'ドップラーの係数', moderator: '減速材の係数', void: 'ボイド係数', decay: '崩壊熱', auto: '自動スクラムの始めの値' } satisfies Record<SettingKey, string>,
+    names: { doppler: 'ドップラーの係数', moderator: '減速材の係数', void: 'ボイド係数', decay: '崩壊熱', auto: '自動スクラムの始めの値', rodAuto: '自動の調整の始めの値' } satisfies Record<SettingKey, string>,
     decay: { on: '有り', off: '無し' },
   },
   changes: {
@@ -372,6 +396,8 @@ export const ja = {
     note: '部品の形と大きさ、落ちている棒の位置は模式。水と蒸気と燃料の色は温度、白い印の長さは流れの大きさ。灰色の管は、温度を計算していない。',
     rods: '制御棒',
     inserted: (value: string) => `挿入 ${value}`,
+    /** 制御棒を、自動の調整が動かしているか。右は、読み上げの字 */
+    rodModes: { auto: ['自動', '自動'], in: ['自動 ↓', '自動で入れている'], out: ['自動 ↑', '自動で抜いている'], manual: ['手動', '手動'] },
     fuel: '燃料',
     fission: '核分裂',
     outlet: '出口',
@@ -400,15 +426,17 @@ export const ja = {
   },
   wave: {
     title: '波形に出す値',
-    names: { power: '出力と反応度', heat: '温度と圧力', slow: 'キセノン', level: '起動' } satisfies Record<Wave, string>,
+    names: { power: '出力と反応度', heat: '温度と圧力', slow: 'キセノン', level: '起動', rods: '自動の調整' } satisfies Record<Wave, string>,
     heading: (name: string, span: string) => `波形: ${name}（${span}）`,
     span: '横軸の長さ',
     spans: { 60: '1 分', 600: '10 分', 3600: '1 時間', 86400: '1 日', 172800: '2 日' } satisfies Record<Span, string>,
-    quantities: { power: '熱出力', neutron: '核分裂の出力', level: '核分裂の出力', electric: '発電', reactivity: '反応度の合計', fuel: '燃料の平均の温度', water: '1 次系の平均の温度', pressure: '1 次系の圧力', iodine: 'ヨウ素の量', xenon: 'キセノンの量', rodsOut: '棒を全部抜いたときの反応度' },
+    quantities: { power: '熱出力', neutron: '核分裂の出力', level: '核分裂の出力', electric: '発電', reactivity: '反応度の合計', fuel: '燃料の平均の温度', water: '1 次系の平均の温度', pressure: '1 次系の圧力', iodine: 'ヨウ素の量', xenon: 'キセノンの量', rodsOut: '棒を全部抜いたときの反応度', goal: '目標の温度', rod: '制御棒の挿入' },
     rated: '定格を 100 とする',
+    /** 水の温度と、目標の温度の段 */
+    withGoal: '1 次系の温度、破線は目標',
     balanced: '定格で釣り合った量を 1 とする',
     lane: (name: string, unit: string) => `${name}（${unit}）`,
-    marks: { operation: '操作', scram: 'スクラム', relief: '逃がし弁', end: '範囲の端', short: '臨界に届かない', enough: '臨界に届く', critical: '臨界' },
+    marks: { operation: '操作', scram: 'スクラム', relief: '逃がし弁', end: '範囲の端', short: '臨界に届かない', enough: '臨界に届く', critical: '臨界', out: '抜ききった', in: '入れきった' },
     joint: '・',
     /** 名前が入り切らないとき */
     others: (name: string) => `${name} ほか`,
@@ -432,6 +460,9 @@ export const ja = {
     fuelNote: (water: string) => `1 次系の平均 ${water}`,
     pressureNote: (rated: string) => `定格 ${rated}`,
     marginNote: (boiling: string) => `沸点 ${boiling}`,
+    /** 制御棒の自動の調整を計算する原子炉だけ */
+    water: '1 次系の温度',
+    waterNote: (goal: string) => `目標 ${goal}`,
   },
   tabs: { title: '詳しい値', names: { values: '値', rebuild: '組み替え', compare: '前と後', history: '履歴' } satisfies Record<Tab, string> },
   values: {
@@ -474,17 +505,35 @@ export const ja = {
     absorbed: '中性子を吸って',
     decayed: '自然に壊れて',
     pressurizerWater: '加圧器の水',
+    rodControl: {
+      title: '制御棒の自動の調整',
+      goal: '目標の温度',
+      /** `none` と `full` は、負荷が 0% と 100% のときの目標 */
+      goalNote: (none: string, full: string) => `いまの負荷での、1 次系の平均の温度の目標。負荷が 0% なら ${none}、100% なら ${full} で、間はまっすぐ結びます。`,
+      error: '温度と目標の差',
+      lead: '食い違いの分',
+      leadNote: '核分裂の出力と負荷の差の、変わったばかりの分を、温度に直した値。差が変わらなくなれば、0 に近づきます。',
+      total: '合計',
+      totalNote: '温度と目標の差と、食い違いの分を足した値。正なら制御棒を入れ、負なら抜きます。',
+      motion: '制御棒の動き',
+      motions: { in: '入れている', out: '抜いている', still: '動かない', 'stuck-in': 'もう入らない', 'stuck-out': 'もう抜けない', manual: '手動', scrammed: 'スクラムの後' },
+      load: 'いまの負荷',
+      rule: ({ start, stop, slowTo, slow, fastFrom, fast }: RodRuleWords) => `自動の調整の決まり: 合計の大きさが ${start} に届くと動かし始め、${stop} を下回ると止める。動かす速さは、${slowTo} までは 1 分に ${slow} ポイント、${fastFrom} から上は 1 分に ${fast} ポイントで、間はまっすぐ結ぶ。`,
+    },
     trips: (power: string, high: string, low: string, flow: string) => `自動スクラムの条件: 核分裂の出力が ${power} を超える。1 次系の圧力が ${high} を超えるか、${low} を下回る。流量が ${flow} を下回る。`,
     tripsOff: 'いまは、自動スクラムを切ってあります。',
   },
   rebuild: {
     apply: 'この値で、始めからやり直す',
     note: '押すまでは、何も変わりません。やり直すと、操作で変えた値は、始めの値に戻ります。自動スクラムは、いまの入り切りを引き継ぎます。',
+    /** 制御棒の自動の調整を計算する原子炉での、同じ注意 */
+    autoNote: '押すまでは、何も変わりません。やり直すと、操作で変えた値は、始めの値に戻ります。自動の調整と自動スクラムは、いまの入り切りを引き継ぎます。',
     lesson: '係数を 0 にするか、崩壊熱を無しにすると、その働きが無いときの動きを見られます。',
     range: (min: string, max: string) => `${min}〜${max}`,
     wrong: (min: string, max: string) => `${min} から ${max} までの数にしてください`,
     /** 押せないわけ */
     same: 'いまの原子炉と同じ値です。どれかを変えると、押せます。',
+    autoSame: 'いまの原子炉と同じ値です。どれかを変えるか、自動の調整を入り切りすると、押せます。',
     outside: '数でないか、範囲の外の値があります。',
     decay: '崩壊熱を出す',
   },
@@ -506,6 +555,9 @@ export const ja = {
       rodsOut: '棒を全部抜いたとき',
       fuel: '燃料の平均の温度',
       water: '1 次系の平均の温度',
+      /** 目標の 2 つは、制御棒の自動の調整を計算する原子炉だけ */
+      goal: '目標の温度',
+      error: '温度と目標の差',
       pressure: '1 次系の圧力',
       margin: '沸騰までの余裕',
       flow: '1 次系の流量',

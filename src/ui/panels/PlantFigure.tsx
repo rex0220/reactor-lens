@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { inspect, type ReactorType } from '../../engine';
+import { inspect, type ReactorType, readRodControl, type RodControlReadings } from '../../engine';
 import type { Text } from '../../text';
 import { celsius, megawatts, percent, pressure, smallPercent, writerFor } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
@@ -128,6 +128,13 @@ export function PlantFigure({ handle, ...others }: PlantFigureProps) {
   return handle.player.plant.type === 'bwr' ? <BwrPlantFigure {...others} handle={handle as PlayerHandle<'bwr'>} /> : <PwrPlantFigure {...others} handle={handle as PlayerHandle<'pwr'>} />;
 }
 
+/** 制御棒を動かしているのは、自動の調整か、手か。自動なら、動かしている向きも返す。計算しない原子炉と、スクラムの後は null */
+function rodModeOf(control: RodControlReadings | null, isScrammed: boolean): keyof Text['plant']['rodModes'] | null {
+  if (control === null || isScrammed) return null;
+  if (!control.isAuto) return 'manual';
+  return control.way === 0 ? 'auto' : control.way > 0 ? 'in' : 'out';
+}
+
 function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>) {
   const {
     plant,
@@ -163,10 +170,15 @@ function PwrPlantFigure({ handle, size, isSmall, text }: PlantFigureProps<'pwr'>
   const flow = percent(state.flow, state.flow < 0.1 ? 1 : 0);
   const relief = `${t.relief} ${isReliefOpen ? t.open : t.shut}`;
   const pump = `${t.pump} ${isPumpOn ? controls.on : controls.off}`;
+  /** 自動の調整が、制御棒を動かしているか。スクラムの後は、書かない（9.8） */
+  const mode = rodModeOf(readRodControl(plant, state), state.scram !== null);
+  const [modeText, modeName] = mode === null ? ['', ''] : (t.rodModes[mode] as [string, string]);
+  const spoken = [figures.names.plant, `${t.rods} ${t.inserted(rods)}`, ...(mode === null ? [] : [modeName]), pump, `${t.flow} ${flow}`, relief];
   return (
-    <svg viewBox={viewBox} fontSize={letter} fill="var(--color-muted)" role="img" aria-label={[figures.names.plant, `${t.rods} ${t.inserted(rods)}`, pump, `${t.flow} ${flow}`, relief].join(events.joint)} className="block size-full">
+    <svg viewBox={viewBox} fontSize={letter} fill="var(--color-muted)" role="img" aria-label={spoken.join(events.joint)} className="block size-full">
       <Parts handle={handle} secondary={secondary} />
       {pair('rods', [112, 122, 'end'], t.rods, isShort ? rods : t.inserted(rods))}
+      {word('rod-mode', [112, 122 + letter * (isShort ? 1.72 : 2.24), 'end'], modeText, true)}
       {pair('fuel', [112, 214, 'end'], t.fuel, celsius(reading.fuel, 0))}
       {pair('fission', [fissionX, 214 + letter * (isShort ? 1.6 : 2.6), 'end'], t.fission, fission)}
       {pair('pressurizer', [292, 72, 'start'], t.pressurizer, pressure(state.pressure))}

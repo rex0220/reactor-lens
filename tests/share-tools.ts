@@ -51,9 +51,10 @@ export const valuesOf = (state: AnyState): readonly unknown[] => {
   if (state.type !== 'pwr') throw new Error('加圧水型の状態ではありません');
   return pwrValues(state);
 };
-const pwrValues = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, controls: c }: State): readonly unknown[] => [
-  tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', c.rod, c.pump, c.pumpSpeed, c.load,
+const pwrValues = ({ tick, neutron, precursors, decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram, slow, rodControl, controls: c }: State): readonly unknown[] => [
+  tick, neutron, ...precursors, ...decay, fuel, water, steamSide, flow, pressure, boilingPressure, reliefOpen, rod, load, scram?.reason ?? '', scram?.tick ?? '', c.rod ?? '', c.pump, c.pumpSpeed, c.load,
   ...(slow === null ? [] : [slow.iodine, slow.xenon, slow.boron, c.boron]),
+  ...(rodControl === null ? [] : [rodControl.usual, rodControl.way]),
   c.autoScram,
 ];
 export const isSame = (one: AnyState, other: AnyState): boolean => {

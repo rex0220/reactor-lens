@@ -1,4 +1,4 @@
-import { inspect, readStartup, type StartupReadings } from '../../engine';
+import { inspect, readRodControl, readStartup, type StartupReadings } from '../../engine';
 import { multipleText, tenfoldText, type Text } from '../../text';
 import { celsius, difference, fixed, megawatts, percent, pressure, reactivity, signed, writerFor } from '../../text/format';
 import type { Player } from '../model/player';
@@ -24,18 +24,24 @@ function paceNote(readings: StartupReadings, text: Text): string {
   return told.kind === 'time' ? text.startup.meters.tenfold(told.text) : told.text;
 }
 
-/** 計測（UI-07・UI-20・UI-26）。図と同じ瞬間の値を出す（5.5）。 */
+/** 計測（UI-07・UI-20・UI-26・UI-30）。図と同じ瞬間の値を出す（5.5）。 */
 export function MetersPanel({ player: { plant, shown }, text }: { readonly player: Player; readonly text: Text }) {
   const { meters: t, bwr } = text;
   const now = inspect(plant, shown.state);
   const { power, neutron, decayPower, electric, reactivity: rho, fuel } = now;
   const { rated, kinetics } = plant;
-  const startup = plant.type === 'pwr' && shown.state.type === 'pwr' ? readStartup(plant, shown.state) : null;
+  const [startup, control] = plant.type === 'pwr' && shown.state.type === 'pwr' ? [readStartup(plant, shown.state), readRodControl(plant, shown.state)] : [null, null];
   const write = writerFor(plant);
   /** 圧力。沸騰水型では、わずかな動きも見えるように、3 桁で書く（3B-05） */
   const pressureText = (pascals: number): string => pressure(pascals, now.type === 'bwr' ? 3 : 2);
   const pressureNote = t.pressureNote(pressureText(rated.pressure));
   const boilingNote = t.marginNote(celsius(now.boilingPoint, 1));
+  /** 加圧水型の 6 つ目。起動では中性子の倍率、自動の調整では水の温度と目標に替える */
+  const last = (margin: number, water: number): Meter => {
+    if (startup !== null) return timesMeter(startup, text);
+    if (control !== null) return { label: t.water, value: celsius(water, 1), note: t.waterNote(celsius(control.goal, 1)) };
+    return { label: t.margin, value: difference(margin, 1), note: boilingNote };
+  };
   const rows: readonly Meter[] = [
     { label: t.power, value: write.thermal(power), note: t.powerNote(write.share(power / rated.power), write.share(neutron), write.thermal(decayPower)) },
     { label: t.electric, value: `${megawatts(electric)} MWe`, note: t.electricNote(percent(electric / rated.electric, 1)) },
@@ -48,7 +54,7 @@ export function MetersPanel({ player: { plant, shown }, text }: { readonly playe
         ]
       : [
           { label: t.pressure, value: pressureText(now.pressure), note: pressureNote },
-          startup === null ? { label: t.margin, value: difference(now.boilingMargin, 1), note: boilingNote } : timesMeter(startup, text),
+          last(now.boilingMargin, now.water),
         ]),
   ];
   return (

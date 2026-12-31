@@ -24,7 +24,7 @@ export const partName = (part: AnyPart, { reactivity: { parts }, bwr }: Text): s
 
 /** 起きたこと 1 つ。`plant` の時刻で、いつかも書く */
 export function happenedText<T extends ReactorType>({ plant }: Story<T>, { what, before, state }: Happened<T>, text: Text, isTimed: boolean): string {
-  const told = what.kind === 'control' ? text.history.control(changeText<T>(plant.type, what.change, text, before)) : eventText<T>(plant.type, what, text, { plant, before, state });
+  const told = what.kind === 'control' ? text.history.control(changeText<T>(plant.type, what.change, text, before, state.rod)) : eventText<T>(plant.type, what, text, { plant, before, state });
   return isTimed ? text.story.at(told, f.clock(what.tick / plant.ticksPerSecond, text.time)) : told;
 }
 

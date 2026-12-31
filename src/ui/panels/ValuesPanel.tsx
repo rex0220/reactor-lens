@@ -1,8 +1,8 @@
-import { type Energy, type EnergyOf, inspect, readStartup, type ReactorType, type ReadingsOf } from '../../engine';
+import { type Energy, type EnergyOf, inspect, readRodControl, readStartup, type ReactorType, type ReadingsOf, type RodControlReadings } from '../../engine';
 import { controlOf } from '../../share/experiment';
 import { type Tab, TABS } from '../../share/look';
-import { multipleText, tenfoldText, type Text } from '../../text';
-import { celsius, clock, concentration, cubicMetres, fixed, knobPercent, megajoules, percent, type PowerWriter, pressure, reactivity, signed, smallJoules, writerFor } from '../../text/format';
+import { multipleText, rodRuleOf, tenfoldText, type Text } from '../../text';
+import { celsius, clock, concentration, cubicMetres, difference, fixed, knobPercent, megajoules, percent, type PowerWriter, pressure, reactivity, signed, smallJoules, writerFor } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { Player } from '../model/player';
@@ -137,6 +137,45 @@ function StartupReadings({ player: { plant, shown }, text }: ValuesProps) {
   );
 }
 
+type Motion = keyof Text['values']['rodControl']['motions'];
+/** 自動の調整が、制御棒をどう動かしているか */
+function motionOf({ isAuto, way, stuck }: RodControlReadings, isScrammed: boolean): Motion {
+  if (isScrammed) return 'scrammed';
+  if (!isAuto) return 'manual';
+  if (stuck !== null) return `stuck-${stuck}`;
+  return way === 0 ? 'still' : way > 0 ? 'in' : 'out';
+}
+/** 制御棒の自動の調整を計算する原子炉だけの値と、その決まり（9.8） */
+function RodControlValues({ player: { plant, shown }, text }: ValuesProps) {
+  if (plant.type !== 'pwr' || shown.state.type !== 'pwr') return null;
+  const [control, rule] = [readRodControl(plant, shown.state), rodRuleOf(plant)];
+  if (control === null || plant.rodControl === null || rule === null) return null;
+  const { values, meters } = text;
+  const t = values.rodControl;
+  const { noLoad, slope } = plant.rodControl;
+  const { boilingMargin, boilingPoint } = inspect(plant, shown.state);
+  const gap = (kelvins: number): string => `${signed(kelvins, 2)} ℃`;
+  return (
+    <>
+      <h3 className="mt-1 font-semibold text-muted">{t.title}</h3>
+      <Rows
+        isWordy
+        text={text}
+        rows={[
+          [t.goal, celsius(control.goal, 1), t.goalNote(celsius(noLoad, 1), celsius(noLoad + slope, 1))],
+          [t.error, gap(control.error)],
+          [t.lead, gap(control.lead), t.leadNote],
+          [t.total, gap(control.total), t.totalNote],
+          [t.motion, t.motions[motionOf(control, shown.state.scram !== null)]],
+          [t.load, percent(shown.state.load, 1)],
+          [meters.margin, difference(boilingMargin, 1), meters.marginNote(celsius(boilingPoint, 1))],
+        ]}
+      />
+      <p className="mt-1 text-muted">{t.rule(rule)}</p>
+    </>
+  );
+}
+
 const pwrRows = ({ fuelToWater, waterToSteam, turbine, dump, electric, inlet, outlet, steamSide, flow, pressurizerWater }: ReadingsOf<'pwr'>, efficiency: Row, { values: t }: Text, { heat: power }: PowerWriter): readonly Row[] => [
   [t.fuelToWater, power(fuelToWater)],
   [t.waterToSteam, power(waterToSteam)],
@@ -207,6 +246,7 @@ export function ValuesPanel({ handle, experiment, tab, onTab, text }: ValuesPane
       <>
         <Balance {...handle} text={text} />
         <StartupReadings {...handle} text={text} />
+        <RodControlValues {...handle} text={text} />
         <Readings {...handle} text={text} />
         <SlowReadings {...handle} text={text} />
       </>

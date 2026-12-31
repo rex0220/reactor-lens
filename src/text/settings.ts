@@ -4,7 +4,7 @@ import { controlName } from './events';
 import { concentration, knobPercent } from './format';
 import type { Text } from './index';
 
-// 組み替える数の書き方と読み方（docs/architecture.md 5.11・7.8）。単位は、定義の JSON と同じ。
+// 組み替える数の書き方と読み方（docs/architecture.md 5.11・7.8・9.8）。単位は、定義の JSON と同じ。
 // 書いた文字を読み戻すと、いつも同じ値になる。違う値が、同じ文字になることも無い。
 
 /** 係数の単位。温度 1 K か、泡の割合 1% あたり */
@@ -51,7 +51,10 @@ export const writeBoron = (ppm: number): string => String(Number(ppm.toFixed(1))
 export function differenceText({ kind, key }: Difference, text: Text, plant: Plant, controls: Controls): { readonly name: string; readonly value: string; readonly standard: string } {
   if (kind === 'setting') return { name: text.settings.names[key], value: settingText(key, settingsOf(plant), text), standard: settingText(key, standardOf(plant), text) };
   const isBoron = key === 'boron';
+  /** 自動の調整を計算する原子炉の棒。標準は「自動」なので、位置ではなく、手で動かすことを書く（9.8） */
+  const isRodMode = key === 'rod' && plant.rodControl !== null;
   const write = (value: number | boolean | null): string => {
+    if (isRodMode) return value === null ? text.controls.rodAuto : text.controls.rodManual;
     if (typeof value === 'number') return isBoron ? `${concentration(value)} ppm` : knobPercent(value);
     if (key === 'valve') return text.bwr.controls.free;
     return value ? text.controls.on : text.controls.off;
@@ -60,11 +63,11 @@ export function differenceText({ kind, key }: Difference, text: Text, plant: Pla
   // 共有 URL からは、標準とわずかに違う値も入る。同じ数字が並ばないように、そのときだけ、丸めずに書く（1E-08）
   const numberIn = (written: string): number => parseFloat(written.replace(',', ''));
   const isSame = numberIn(write(now)) === numberIn(standard); // 「20.00%」と「20%」も、同じ数字
-  return { name: controlName(plant.type, key, text), value: typeof now !== 'number' || !isSame ? write(now) : isBoron ? `${writeNumber(now)} ppm` : `${writeShifted(now, 2)}%`, standard };
+  return { name: controlName(plant.type, key, text), value: typeof now !== 'number' || isRodMode || !isSame ? write(now) : isBoron ? `${writeNumber(now)} ppm` : `${writeShifted(now, 2)}%`, standard };
 }
 /** 組み替える値 1 つ。数には、単位を付ける */
 export function settingText(key: SettingKey, settings: Settings, { settings: { decay }, controls }: Text): string {
   if (key === 'decay') return settings.decay ? decay.on : decay.off;
-  if (key === 'auto') return settings.auto ? controls.on : controls.off;
+  if (key === 'auto' || key === 'rodAuto') return settings[key] ? controls.on : controls.off;
   return `${writeNumber(settings[key] ?? 0)} ${COEFFICIENT_UNITS[key]}`;
 }

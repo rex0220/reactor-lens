@@ -33,6 +33,8 @@ export interface BwrPlant {
   readonly slow: null;
   /** 起動は、加圧水型だけ（DEF-15） */
   readonly startup: null;
+  /** 制御棒の自動の調整も、加圧水型だけ（DEF-17） */
+  readonly rodControl: null;
   /** 計算の範囲の端にする、燃料の温度（K） */
   readonly fuelLimit: number;
   /** 釣り合った初めの状態。反応度は、ここからの変化で表す */
@@ -97,6 +99,7 @@ export function compileBwr(definition: BwrDefinition, ticksPerSecond = TICKS_PER
     trips: { power: fromPercent(trips.power), highPressure: trips.highPressure * MPA },
     slow: null,
     startup: null,
+    rodControl: null,
     fuelLimit: toKelvin(core.fuelLimit),
     start: {
       power: startPower,

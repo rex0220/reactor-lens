@@ -43,6 +43,9 @@ export const USUAL_SAMPLE_IDS = [...FAST_SAMPLE_IDS, ...SLOW_SAMPLE_IDS] as cons
 /** 止まっている状態から始まる 2 つの実験（8.7） */
 export const STARTUP_SAMPLE_IDS = ['startup-approach-1', 'startup-critical-1'] as const satisfies readonly SampleId[];
 export type StartupSampleId = (typeof STARTUP_SAMPLE_IDS)[number];
+/** 制御棒の自動の調整が入った状態から始まる 2 つの実験（9.7） */
+export const AUTO_SAMPLE_IDS = ['auto-step-1', 'auto-night-1'] as const satisfies readonly SampleId[];
+export type AutoSampleId = (typeof AUTO_SAMPLE_IDS)[number];
 
 /** キセノンとホウ素の項目。始めの濃度（ppm）だけを選べる（DEF-10） */
 export const slowItems = (start = 800): Json => ({

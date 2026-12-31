@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { SECTION_LENGTHS } from '../../engine';
 import type { Text } from '../../text';
-import { clock, fixed, shortClock } from '../../text/format';
+import { clock, fixed, percent, shortClock } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
-import { LANDMARKS } from '../model/landmarks';
+import { landmarksOf } from '../model/landmarks';
 import { isBwr, type Player, SPEEDS } from '../model/player';
 import { BoronField } from './BoronField';
 import { Actions, Button, Segments } from './Button';
@@ -22,26 +22,50 @@ interface KnobsProps {
   readonly noteFor: (own?: string) => string | undefined;
 }
 
-/** 入り切り */
-function Switch({ label, note, isOn, disabled, onSwitch }: { readonly label: string; readonly note: string | undefined; readonly isOn: boolean; readonly disabled: boolean; readonly onSwitch: (isOn: boolean) => void }) {
+/** 入り切り。`name` は、見える字だけでは分からないときの、読み上げの名前 */
+function Switch({ label, name, note, isOn, disabled, onSwitch }: { readonly label: string; readonly name?: string | undefined; readonly note: string | undefined; readonly isOn: boolean; readonly disabled: boolean; readonly onSwitch: (isOn: boolean) => void }) {
   return (
     <label className={LABEL} title={note}>
-      <input type="checkbox" checked={isOn} disabled={disabled} aria-description={note} onChange={({ target }) => onSwitch(target.checked)} className={CHECK} />
+      <input type="checkbox" checked={isOn} disabled={disabled} aria-label={name} aria-description={note} onChange={({ target }) => onSwitch(target.checked)} className={CHECK} />
       {label}
     </label>
   );
 }
 
-/** 加圧水型の操作（STP-07） */
+/** 決めた負荷に着くまでの間の、いまの負荷（P108）。着いた後も、幅を空けておく。読み上げは、値の欄にある */
+function LoadNow({ player: { plant, record, shown }, text: { controls: t } }: { readonly player: Player<'pwr'>; readonly text: Text }) {
+  if (plant.rodControl === null) return null;
+  const { load } = shown.state;
+  return (
+    <span aria-hidden="true" data-part="load-now" className="min-w-18 tabular-nums">
+      {load === record.state.controls.load ? null : t.loadNow(percent(load, 1))}
+    </span>
+  );
+}
+
+/** 加圧水型の操作（STP-07・STP-19）。自動の調整が入っている間は、制御棒を手で動かせない */
 function PwrKnobs({ player, act, text, isLocked, noteFor }: KnobsProps & { readonly player: Player<'pwr'> }) {
   const t = text.controls;
   const { record, planned } = player;
-  const { scram } = record.state;
+  const isScrammed = record.state.scram !== null;
+  const scrammed = isScrammed ? t.scrammed : undefined;
+  const isAuto = planned.rodAuto === true;
   const knob = { player, act, disabled: isLocked, reason: noteFor() };
+  const rod = <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || isScrammed || isAuto} reason={noteFor(scrammed ?? (isAuto ? t.rodDriven : undefined))} />;
+  const [label, name] = t.rodSwitch as [string, string];
   return (
     <>
-      <KnobSlider {...knob} name="rod" label={t.rod} step={0.5} disabled={isLocked || scram !== null} reason={noteFor(scram === null ? undefined : t.scrammed)} />
-      <KnobSlider {...knob} name="load" label={t.load} step={1} />
+      {planned.rodAuto === undefined ? (
+        rod
+      ) : (
+        <div className={LABEL}>
+          <Switch label={label} name={name} note={noteFor(scrammed ?? t.rodSwitchNote)} isOn={isAuto} disabled={isLocked || isScrammed} onSwitch={(isOn) => act((p) => p.automate(isOn))} />
+          {rod}
+        </div>
+      )}
+      <KnobSlider {...knob} name="load" label={t.load} step={1}>
+        <LoadNow player={player} text={text} />
+      </KnobSlider>
       <div className={LABEL}>
         <Switch label={t.pump} note={noteFor()} isOn={planned.pump === true} disabled={isLocked} onSwitch={(pump) => act((p) => p.control({ pump }))} />
         <KnobSlider {...knob} name="pumpSpeed" ariaLabel={t.pumpSpeed} step={1} />
@@ -78,8 +102,8 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const t = text.controls;
   const { record, oldest, latest, plant, planned } = player;
   const { scram } = record.state;
-  // キセノンとホウ素を計算する実験では、できごとと、目盛りの間隔が違う（P31）。起動では、臨界に届いたときも止まる（STP-18）
-  const notes = plant.startup !== null ? text.startup.notes : plant.slow === null ? { nextEvent: t.nextEventNote, stopsAtEvents: t.stopsAtEventsNote } : t.slowNotes;
+  // キセノンとホウ素を計算する実験では、できごとと、目盛りの間隔が違う（P31）。起動では、臨界に届いたときも止まる（STP-18）。自動の調整では、制御棒が端に着いたときも止まる（STP-20）
+  const notes = plant.startup !== null ? text.startup.notes : plant.rodControl !== null ? t.autoNotes[plant.slow === null ? 'fast' : 'slow'] : plant.slow === null ? { nextEvent: t.nextEventNote, stopsAtEvents: t.stopsAtEventsNote } : t.slowNotes;
   /** 長い計算の間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = player.working !== null;
   /** 押せないわけ。長い計算の途中なら、それを先に書く */
@@ -92,7 +116,7 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   const historyNote = noteFor(hasOne ? t.single : undefined);
   const knobs = { act, text, isLocked, noteFor };
   const scramNote = isBwr(player) ? text.bwr.controls.scramNote : t.scramNote;
-  const landmarks = LANDMARKS.map((key) => {
+  const landmarks = landmarksOf(plant).map((key) => {
     const at = player.before(key);
     const [label, name] = t.landmarks[key] as [string, string];
     return { key, label, name, at, disabled: isLocked || at === null, note: noteFor(at === null ? t.beforeNone : t.beforeNote(clock(secondsAt(at), text.time))) };

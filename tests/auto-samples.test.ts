@@ -2,15 +2,15 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, inspect, type Plant, type PlantEvent, readRodControl, type State } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
-import { AUTO_SAMPLES } from '../src/samples';
+import { SAMPLES } from '../src/samples';
 import { AUTO_CASES, type AutoCaseName, autoCaseJson, checkAutoOutcomes, distinctAuto, goalFor, observeAuto } from './checks/auto-outcomes';
 import { every } from './checks/report';
 import { COARSE } from './checks/slow-outcomes';
-import { autoJson, autoSlowJson, COMBINATIONS, flat, type Json, plantOf, put } from './helpers';
+import { AUTO_SAMPLE_IDS, autoJson, autoSlowJson, COMBINATIONS, flat, type Json, plantOf, put } from './helpers';
 import { named, runTicks } from './run';
 
 const HOUR = 3600;
-const { 'auto-step-1': step, 'auto-night-1': night } = AUTO_SAMPLES;
+const { 'auto-step-1': step, 'auto-night-1': night } = SAMPLES;
 const manual = put('start.rodAuto', false);
 const changed = (json: Json, ...changes: ((json: Json) => void)[]): Json => {
   const copy = structuredClone(json);
@@ -30,11 +30,11 @@ const parts = (plant: Plant, state: State, ...keys: ('rods' | 'doppler' | 'moder
 
 describe('2 つの実験の定義', () => {
   it('標準の値の、自動の調整の定義と違うのは、名前と予定の操作だけ。自動の調整を入れて始める', () => {
-    const all = (Object.keys(AUTO_SAMPLES) as (keyof typeof AUTO_SAMPLES)[]).map((id) => {
-      const { name, schedule, ...rest } = AUTO_SAMPLES[id];
+    const all = AUTO_SAMPLE_IDS.map((id) => {
+      const { name, schedule, ...rest } = SAMPLES[id];
       const { name: _, schedule: __, ...values } = JSON.parse(JSON.stringify(id === 'auto-step-1' ? autoJson() : autoSlowJson()));
       expect(rest).toEqual(values);
-      expect(initialState(plantOf(AUTO_SAMPLES[id])).controls.rod).toBeNull();
+      expect(initialState(plantOf(SAMPLES[id])).controls.rod).toBeNull();
       return [id, name, schedule];
     });
     expect(all).toEqual([

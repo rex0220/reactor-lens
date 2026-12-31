@@ -3,8 +3,8 @@ import type { State } from '../../src/engine/pwr-only';
 import { compilePlant } from '../../src/engine/definition/compile';
 import { thermalPower } from '../../src/engine/kinetics';
 import { heatFlows } from '../../src/engine/thermal';
-import { AUTO_SAMPLES, type AutoSampleId } from '../../src/samples';
-import { COMBINATIONS, flat, type Json, plantOf, TWELVE, variant } from '../helpers';
+import { SAMPLES } from '../../src/samples';
+import { type AutoSampleId, COMBINATIONS, flat, type Json, plantOf, TWELVE, variant } from '../helpers';
 import { runTicks } from '../run';
 import { kindsOf } from './auto-random';
 import { every, type Report, Tally } from './report';
@@ -74,7 +74,7 @@ export const AUTO_CASE_NAMES = Object.keys(AUTO_CASES) as AutoCaseName[];
 /** 場合の定義。`index` が `null` なら、標準の値 */
 export function autoCaseJson(name: AutoCaseName, index: number | null): Json {
   const { id, change }: Case = AUTO_CASES[name];
-  const json: Json = index === null ? structuredClone(AUTO_SAMPLES[id]) : variant(AUTO_SAMPLES[id], index);
+  const json: Json = index === null ? structuredClone(SAMPLES[id]) : variant(SAMPLES[id], index);
   change(json);
   return json;
 }

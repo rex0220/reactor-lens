@@ -9,7 +9,7 @@ import { Key } from './chart';
 import { Panel } from './Panel';
 import { PlantFigure } from './PlantFigure';
 import { ReactivityFigure } from './ReactivityFigure';
-import { blankReason, LINE_COLORS, linesOf, namesOf, WaveFigure } from './WaveFigure';
+import { blankReason, isDashed, LINE_COLORS, linesOf, namesOf, WaveFigure } from './WaveFigure';
 
 /** 大きさがまだ分からないときの、仮の大きさ（ピクセル） */
 const ASSUMED: Size = { width: 480, height: 360, rootText: 16 };
@@ -68,7 +68,7 @@ function FigureNote({ handle, look: { figure, wave, span }, text }: FiguresProps
   return (
     <>
       {linesOf(plant.type, wave).map((key) => (
-        <Key key={key} color={LINE_COLORS[key]}>
+        <Key key={key} color={LINE_COLORS[key]} isDashed={isDashed(key)}>
           {quantities[key]}
         </Key>
       ))}

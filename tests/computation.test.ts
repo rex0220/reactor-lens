@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { advance, type Change, createSession, type Glance, type HistoryRecord, initialState, inspect, type Plant, SECTION_LENGTHS, type SectionLength, type Session, startSection, type State, stateAt, type Watcher, withControls } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
-import { SAMPLE_IDS, SAMPLES } from '../src/samples';
-import { changed, isDeepFrozen, type Json, plantOf, put, randomNumbers } from './helpers';
+import { SAMPLES } from '../src/samples';
+import { changed, isDeepFrozen, type Json, plantOf, put, randomNumbers, STARTUP_SAMPLE_IDS, USUAL_SAMPLE_IDS } from './helpers';
 import { stepper } from './run';
 
 const after10 = (set: object, ...others: ((json: Json) => void)[]): Plant => plantOf(changed((json) => [put('schedule', [{ at: 10, set }]), ...others].forEach((change) => change(json))));
@@ -32,7 +32,7 @@ describe('1 区間を、刻みの数で区切る（ENG-04・ENG-08、AD-23）', 
     const random = randomNumbers(seed);
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
     const plant = plantOf(changed((json) => {
-      Object.assign(json, structuredClone(SAMPLES[pick(SAMPLE_IDS.pwr)]));
+      Object.assign(json, structuredClone(SAMPLES[pick([...USUAL_SAMPLE_IDS, ...STARTUP_SAMPLE_IDS])]));
       json.core.doppler = pick([0, -2.5]);
       json.core.moderator = pick([0, -20]);
       json.core.decayHeat = random() < 0.7;
