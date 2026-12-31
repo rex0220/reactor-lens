@@ -4,7 +4,7 @@ import { compilePlant } from '../../src/engine/definition/compile';
 import { thermalPower } from '../../src/engine/kinetics';
 import { SAMPLES } from '../../src/samples';
 import { type Json, plantOf, type SlowSampleId } from '../helpers';
-import { endOf, stepper } from '../run';
+import { endOf, runTicks, stepper } from '../run';
 import { type Report, Tally } from './report';
 
 const FINER = 8;
@@ -13,12 +13,23 @@ export const kindOf = (event: PlantEvent): string => (event.kind === 'rods-out' 
 /** 差の最大（%）。温度は K で、3 つのうちの最大。`slow` は、ヨウ素・キセノン・ホウ素のうちの最大で、計算しない実験では 0 */
 export type Gaps = Record<'neutron' | 'power' | 'temperature' | 'flow' | 'pressure' | 'slow', number>;
 
+interface Compared {
+  /** この時刻（s）までは `plant` だけで進め、その状態から両方を始める。スクラムする前だけ */
+  readonly from?: number;
+  /** 1 刻みごとに、両方の状態を渡す */
+  readonly watch?: (state: State, exact: State) => void;
+}
 /** 始めから `seconds` 秒まで比べる。どちらかが範囲の端に着いたら、そこで終わる。端に着いた刻みは比べない */
-export function differences(json: Json, seconds: number) {
+export function differences(json: Json, seconds: number, { from = 0, watch = () => {} }: Compared = {}) {
   const plant = plantOf(json);
   const finer = compilePlant(plant.definition, plant.ticksPerSecond * FINER);
   const [next, nextFiner] = [stepper(plant), stepper(finer)];
   let [state, exact] = [initialState(plant), initialState(finer)];
+  if (from > 0) {
+    ({ state } = runTicks(plant, from));
+    if (state.scram || state.tick !== from * plant.ticksPerSecond) throw new Error('途中から始められない');
+    exact = { ...state, tick: state.tick * FINER };
+  }
   const [events, exactEvents]: [PlantEvent[], PlantEvent[]] = [[], []];
   const power = ({ neutron, decay }: State): number => thermalPower(plant.kinetics, neutron, decay);
   const gap = (value: number, right: number): number => Math.abs(value / right - 1) * 100;
@@ -40,6 +51,7 @@ export function differences(json: Json, seconds: number) {
     advance();
     advanceFiner();
     if (endOf(events) || endOf(exactEvents)) break;
+    watch(state, exact);
     most.neutron = Math.max(most.neutron, gap(state.neutron, exact.neutron));
     most.power = Math.max(most.power, gap(power(state), power(exact)));
     most.temperature = Math.max(most.temperature, gap(state.fuel, exact.fuel), gap(state.water, exact.water), gap(state.steamSide, exact.steamSide));

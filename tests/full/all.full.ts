@@ -1,6 +1,9 @@
 // 長いテスト（設計書 3.9）。`vitest.full.config.ts` が、試験ごとに組に分けて、このファイルを何度も並列に動かす
 import { expect, inject, it } from 'vitest';
 import { COMBINATIONS, SLOW_SAMPLE_IDS } from '../helpers';
+import { AUTO_COMPARED, type AutoCaseName, checkAutoOutcomes, compareAutoTicks, distinctAuto } from '../checks/auto-outcomes';
+import { checkAutoMusts, checkAutoRandom } from '../checks/auto-random';
+import { AUTO_STEPS, checkAutoSteps } from '../checks/auto-steps';
 import { type BwrCaseName, bwrIndexes, checkBwrOutcomes } from '../checks/bwr-outcomes';
 import { checkBwrRandom } from '../checks/bwr-random';
 import { checkBwrCase, checkBwrStories, STORY_CASES } from '../checks/bwr-stories';
@@ -24,6 +27,9 @@ import { together } from '../checks/unused';
 const outcomesOf = (name: BwrCaseName) => (part: number, parts: number): Report => checkBwrOutcomes(name, bwrIndexes(name, part, parts));
 /** 起動の実験の、1 つの組（TST-17） */
 const startupOf = (name: StartupCaseName) => (part: number, parts: number): Report => checkStartupOutcomes(name, distinct(name, together(part, parts)));
+/** 自動の調整の実験の、1 つの組（TST-22） */
+const autoOf = (name: AutoCaseName) => (part: number, parts: number): Report => checkAutoOutcomes(name, distinctAuto(name, together(part, parts)));
+const AUTO_NAMES = Object.keys(AUTO_STEPS) as AutoCaseName[];
 
 const CHECKS = {
   'TST-03 定格運転': (part: number, parts: number) => checkOutcomes('steady-1', together(part, parts)),
@@ -63,6 +69,14 @@ const CHECKS = {
   // ふだんのテストで動かさない、1 分と 1 時間の区間。熱が出た後の操作は、10 分の区間も
   'UI-27 起動の解説、決めた操作': (part) => checkStartupStory([...HOT_STORIES, ...COLD_STORIES][part]!, [[60, 5], [600, 3], [3600, 2]]),
   'UI-27 起動の解説、でたらめな操作': (part) => checkStartupStories(part + 1, 5),
+  'TST-21 自動の調整の、刻みの粗さ': (part) => checkAutoSteps([AUTO_NAMES[part]!]),
+  'TST-22 自動で温度を合わせる': autoOf('自動で温度を合わせる'),
+  'TST-22 係数がどちらも 0': autoOf('自動で温度を合わせる、係数がどちらも 0'),
+  'TST-22 夜に下げて、朝に戻す': autoOf('夜に下げて、朝に戻す'),
+  'TST-22 3 時間後に 740 ppm': autoOf('夜に下げて、朝に戻す、3 時間後に 740 ppm'),
+  'TST-22 0.1 秒の刻み': (part, parts) => compareAutoTicks(every(parts, AUTO_COMPARED.length, part).map((index) => AUTO_COMPARED[index]!)),
+  'TST-23 自動の調整の、でたらめな操作': (part) => checkAutoRandom(part + 1, 25),
+  'TST-23 必ず含める操作': (part) => checkAutoMusts([part]),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

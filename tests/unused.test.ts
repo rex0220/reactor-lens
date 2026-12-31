@@ -1,7 +1,7 @@
 // 使われなかった仮の値だけが違う組を省いても、結果が変わらないこと（設計書 6.12）
 import { describe, expect, it } from 'vitest';
 import { initialState, type State } from '../src/engine/pwr-only';
-import { SAMPLES } from '../src/samples';
+import { AUTO_SAMPLES, SAMPLES } from '../src/samples';
 import { checkOutcomes } from './checks/outcomes';
 import { every, type Report, Tally } from './checks/report';
 import { checkSlowOutcomes, COARSE, observeSlow } from './checks/slow-outcomes';
@@ -43,6 +43,9 @@ describe('使われなかった値を見分ける', () => {
     // 起動（TST-17）。棒を深めに抜いて、早く熱を出す
     ['臨界に近づける', SAMPLES['startup-approach-1'], 120, RELIEF | DUMP],
     ['臨界を越えて、熱が出る', startupJson(put('schedule', [{ at: 1, set: { rod: 38 } }])), 240, RELIEF],
+    // 自動の調整（TST-22）
+    ['自動で温度を合わせる', AUTO_SAMPLES['auto-step-1'], 120, RELIEF | DUMP],
+    ['夜に下げて、朝に戻す', AUTO_SAMPLES['auto-night-1'], 120, RELIEF | DUMP],
   ])('%s: 使われなかった値を変えても、すべての刻みがビットまで同じ。使われた値を変えると違う', (_, json, seconds, expected) => {
     for (const index of [1755, 2340]) {
       const { bits, unused } = trace(variant(json, index), seconds);

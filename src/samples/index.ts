@@ -1,3 +1,5 @@
+import autoNight1 from './auto-night-1.json';
+import autoStep1 from './auto-step-1.json';
 import boronDilute1 from './boron-dilute-1.json';
 import bwrFlow1 from './bwr-flow-1.json';
 import bwrSteady1 from './bwr-steady-1.json';
@@ -44,3 +46,10 @@ const idsOf = <S extends string>(samples: Readonly<Record<S, unknown>>): readonl
 export const SAMPLE_IDS = Object.freeze({ pwr: idsOf(PWR), bwr: idsOf(BWR) });
 export const typeOf = <S extends SampleId>(sample: S): TypeOf<S> => (Object.hasOwn(BWR, sample) ? 'bwr' : 'pwr') as TypeOf<S>;
 export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
+
+/** 制御棒の自動の調整の 2 つの実験（設計書 9.7）。画面と共有 URL が自動の調整を扱うまで（9.13 の 3）、選べる実験の一覧とは分けておく */
+export const AUTO_SAMPLES = Object.freeze({
+  'auto-step-1': autoStep1,
+  'auto-night-1': autoNight1,
+});
+export type AutoSampleId = keyof typeof AUTO_SAMPLES;

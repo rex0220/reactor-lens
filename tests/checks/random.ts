@@ -1,11 +1,11 @@
 // でたらめな定義と操作（ENG-07・TST-02・PHY-07）。区間ごとに `advance()` で進め、同じ区間を 1 刻みずつもう一度進めて、途中も調べる
-import { advance, initialState, SECTION_LENGTHS, type SectionLength, type State, withControls } from '../../src/engine/pwr-only';
+import { advance, initialState, restoreState, SECTION_LENGTHS, type SectionLength, type State, withControls } from '../../src/engine/pwr-only';
 import { PRESSURE_LIMIT, VOLUME_LIMIT } from '../../src/engine/constants';
 import { type Change, compilePlant, type Plant } from '../../src/engine/definition/compile';
 import { totalReactivity } from '../../src/engine/kinetics';
 import { steamVolume, waterVolume } from '../../src/engine/pressurizer';
 import { boilingMargin, currentReactivity, type RangeEnd, rangeEnd } from '../../src/engine/state';
-import { plantOf, put, randomNumbers, slowItems, standard, TWELVE } from '../helpers';
+import { type Json, plantOf, put, randomNumbers, slowItems, standard, TWELVE } from '../helpers';
 import { endOf, isBroken, stepper } from '../run';
 import { type Report, Tally } from './report';
 import { kindOf } from './steps';
@@ -21,13 +21,20 @@ export const OVERSHOOT: Record<RangeEnd, readonly [name: string, amount: (plant:
 };
 
 /** v1.0.0 のときの 4 つ。1 時間を混ぜると、種ごとの並びが変わって前の記録と比べられず、時間も 5 倍になる。1 時間の区間は、`isSlow` のほうで調べる */
-const LENGTHS = SECTION_LENGTHS.filter((length) => length <= 600);
+export const LENGTHS = SECTION_LENGTHS.filter((length) => length <= 600);
 
 /** キセノンが増えて減るまで進むように、1 時間を多めにする */
-const SLOW_LENGTHS = [...LENGTHS, 3600, 3600, 3600] as const;
+export const SLOW_LENGTHS = [...LENGTHS, 3600, 3600, 3600] as const;
 
 /** 収支の残りの下限（J。PHY-07、P40）。丸め誤差がいつも同じ向きに出ると、1 時間で、標準の熱容量なら 90 J、20% 増やした定義なら 107 J までになる（付録 C.16） */
 const REST = 110;
+
+/** 外へ出して読み戻しても、同じ状態になるか（SHR-02）。出力・群・範囲の端の行き過ぎの幅も、ここで調べられる（設計書 8.6） */
+export function isPassed(plant: Plant, state: State): boolean {
+  const { applied: _, ...json }: Json = JSON.parse(JSON.stringify(state));
+  const read = restoreState(plant, json);
+  return read !== null && JSON.stringify(read) === JSON.stringify(state);
+}
 
 /**
  * `advance()` で 1 区間進め、同じ区間を 1 刻みずつもう一度進めて、途中の値・収支・範囲の端を調べる。途中の状態は、1 刻み前のものと一緒に `see` に渡す。

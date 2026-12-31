@@ -1,5 +1,5 @@
 // 起動の、でたらめな原子炉と操作（TST-18・ENG-07・PHY-07）と、必ず含めると決めた場合。設計書 8.12
-import { type Change, initialState, type Plant, readStartup, restoreState, SECTION_LENGTHS, type State, withControls } from '../../src/engine/pwr-only';
+import { type Change, initialState, type Plant, readStartup, SECTION_LENGTHS, type State, withControls } from '../../src/engine/pwr-only';
 import { HOT_POWER, scramShare, VOLUME_LIMIT } from '../../src/engine/constants';
 import type { ControlChange } from '../../src/engine/definition/types';
 import { totalReactivity } from '../../src/engine/kinetics';
@@ -8,7 +8,7 @@ import { applySchedule } from '../../src/engine/section';
 import { boilingMargin, currentReactivity, type RangeEnd, rangeEnd } from '../../src/engine/state';
 import { acting, type Json, plantOf, put, randomNumbers, startupJson, TWELVE } from '../helpers';
 import { endOf, isBroken, runTicks } from '../run';
-import { walkSection } from './random';
+import { isPassed, walkSection } from './random';
 import { type Report, Tally } from './report';
 
 /**
@@ -29,12 +29,6 @@ const SHORT = SECTION_LENGTHS.filter((length) => length <= 600);
 
 const pcm = (plant: Plant, state: State): number => totalReactivity(currentReactivity(plant, state)) * 1e5;
 
-/** 外へ出して読み戻しても、同じ状態になるか（SHR-02）。出力・群・範囲の端の行き過ぎの幅も、ここで調べられる（設計書 8.6） */
-function isPassed(plant: Plant, state: State): boolean {
-  const { applied: _, ...json }: Json = JSON.parse(JSON.stringify(state));
-  const read = restoreState(plant, json);
-  return read !== null && JSON.stringify(read) === JSON.stringify(state);
-}
 /** 読み出しの数が、どれも有限か */
 function isReadable(plant: Plant, state: State): boolean {
   const { times, goal, tenfold } = readStartup(plant, state)!;
