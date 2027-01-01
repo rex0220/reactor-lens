@@ -9,7 +9,7 @@ import { helpJa } from './help-ja';
 export const HELP_TABS = ['start', 'screen', 'moving', 'words', 'about'] as const;
 export type HelpTab = (typeof HELP_TABS)[number];
 
-/** 名前と説明。3 つ目は、見どころ */
+/** 名前と説明。3 つ目は、実験の見どころか、説明の続き */
 export type HelpRow = readonly [name: string, text: string, look?: string];
 export interface HelpSection {
   readonly heading: string;

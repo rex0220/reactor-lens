@@ -1,4 +1,4 @@
-// 製品の画面を、窓 38 通りで調べる（設計書 5.14・6.8・7.8・9.8、付録 C.7・C.17・C.23・C.37）。
+// 製品の画面を、窓 38 通りで調べる（設計書 5.14・6.8・7.8・9.8・10.8、付録 C.7・C.17・C.23・C.37・C.42）。
 // 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-screen.mjs [何組目] [組の数] [文字の大きさ（%）] [写真を置く場所]。組は、場面で分ける。6 組ずつ動かす
 // 場面は 1 度だけ作り、同じ場面のまま、窓の大きさだけを替えて調べる。写真は、その組の最後の場面で撮る
 // SCENES=谷,負荷を下げて 1 日 のように、場面も選べる
@@ -10,7 +10,7 @@ const only = process.env.ONLY?.split(',');
 const sizes = SIZES.filter(([w, h]) => only?.includes(`${w}x${h}`) ?? true);
 const picked = process.env.SCENES?.split(',');
 // 前の場面の続きになる場面は、同じ組に入れる
-const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉'], ['泡でスクラム'], ['開き始めの逃がし弁'], ['起動', '棒を抜いた後'], ['熱が出た後', '起動のスクラム'], ['自動', '自動で入れている'], ['夜へ下げる', '抜ききった後', '自動を切った後']];
+const CHAINS = [['定格'], ['スクラム', '1 時間後'], ['負荷'], ['逃がし弁'], ['組み替え'], ['共有 URL', '知らせ'], ['谷'], ['負荷を下げて 1 日'], ['ホウ素'], ['沸騰水型'], ['流量を下げる'], ['弁を絞る'], ['逃がし弁の開き'], ['仮の原子炉'], ['泡でスクラム'], ['開き始めの逃がし弁'], ['起動', '棒を抜いた後'], ['熱が出た後', '起動のスクラム'], ['自動', '自動で入れている'], ['夜へ下げる', '抜ききった後', '自動を切った後'], ['見どころ 1'], ['見どころ 2'], ['見どころ 3'], ['見どころ 4'], ['見どころ 5']];
 const scenes = CHAINS.map((chain) => chain.filter((scene) => picked?.includes(scene) ?? true)).filter((chain) => chain.length > 0).filter((_, i) => i % parts === part).flat();
 const shots = process.argv[5];
 // 公開した版と比べるときは、その版のビルドを別のポートで出し、ADDRESS=http://localhost:4418/ のように選ぶ
@@ -133,6 +133,24 @@ const tools = `(() => {
       if (document.querySelectorAll('[data-change]').length < 8 || !/手動/.test(rodMode())) add('標準と違う値が足りない', document.querySelectorAll('[data-change]').length + rodMode());
     },
   };
+  // 見どころ（10.4）。実験を 3 つずつに分け、図の代わりに、実験と、始めのまま・進めて戻した後（長い頭の言葉）を替える
+  const GUIDES = 3;
+  const guided = async (figure) => {
+    const ids = [...one('select').options].map((e) => e.value); const id = ids[(Number(scene.slice(-1)) - 1) * GUIDES + (figure >> 1)];
+    await choose(id);
+    if (figure % 2 === 1) { await press(2); if (one('[data-guide]')) add('進めても見どころが消えない', id); await press(1); }
+    if (one('[data-guide]')?.dataset.guide !== id || (one('[data-guide] b strong') !== null) !== (figure % 2 === 1)) add('見どころが違う', id + ' ' + figure);
+  };
+  const checkGuide = (at) => {
+    const [guide, pane, title, button, more] = ['[data-guide]', '.story .scroll-pane', '.story h2', '.story button', '[data-guide] > span'].map(one);
+    if (pane.scrollTop !== 0 || box(guide).top < box(pane).top - 1) add('見どころの初めが隠れる', at);
+    if (isPromised() && box(guide).bottom > box(pane).bottom) add('見どころが終わりまで入らない ' + Math.round(box(guide).bottom - box(pane).bottom), at);
+    if (!isPromised() && box(guide).bottom > box(pane).bottom && pane.scrollHeight <= pane.clientHeight) add('見どころの終わりまで送れない', at);
+    // ボタンには、押せる広さを足す、見えない余白がある（上下左右に 4 分の 1 rem）
+    if (hit(box(title), box(button), 0) || box(button).right > box(one('.story')).right || box(button).left < box(one('.story')).left || button.scrollWidth > button.clientWidth + rem / 4 + 1) add('案内のボタンが重なるか、切れる', at);
+    if (more !== null && (getComputedStyle(more).display !== 'none') !== (innerWidth < 48 * rem)) add('操作の場所の 1 文の出し方が違う', at);
+    const lines = (heights[here()] ??= {}); lines['見どころの余り'] = Math.min(lines['見どころの余り'] ?? 1e9, Math.round(box(pane).bottom - box(guide).bottom));
+  };
   /** 系統図の読み上げの、制御棒を動かしているもの。操作の欄の、いまの負荷 */
   const rodMode = () => [...document.querySelectorAll('svg[role=img]')].map((e) => e.getAttribute('aria-label')).find((name) => name.startsWith('系統図')).split('、').slice(1, 3).join();
   const plant = async () => { segments(['大きく見る図', 'Large figure']).children[0].click(); await drawn(); };
@@ -156,18 +174,25 @@ const tools = `(() => {
   const start = async (name) => {
     [scene, turn] = [name, Object.keys(SCENES).indexOf(name)];
     one('button[lang=ja]').click(); await drawn(); // 前の場面は、英語で終わっている
+    if (isGuide()) return GUIDES * 2;
     await SCENES[name]();
+    know();
+    if (isSlow !== SLOW.includes(scene)) add('計算する実験かどうかが違う', scene);
+    return (isSlow || isStartup ? 5 : 4) + (isAuto ? 1 : 0);
+  };
+  const isGuide = () => scene.startsWith('見どころ');
+  /** いまの実験の種類を読む */
+  const know = () => {
     isSlow = one('.page.slow') !== null;
     isStartup = one('select').value.startsWith('startup');
     isAuto = one('.page.auto') !== null; // 幅 1440 より狭い窓では、3 段になる（9.8）
     isBwr = one('select').value.startsWith('bwr'); // 英語では字が長く、幅 1280 だけ 3 段になる（付録 C.23）
-    if (isSlow !== SLOW.includes(scene)) add('計算する実験かどうかが違う', scene);
-    return (isSlow || isStartup ? 5 : 4) + (isAuto ? 1 : 0);
   };
   /** 図は、系統図・反応度・波形（出力と反応度）・波形（温度と圧力）・波形（キセノン。計算する実験だけ）。起動では、波形が、起動・出力と反応度・温度と圧力の 3 つ。自動の調整では、その組が先頭にふえる。横軸の長さと値の欄は、場面と図ごとに替える */
   const show = async (language, figure) => {
     [lang, fig] = [language, figure];
     one('button[lang=' + lang + ']').click(); await drawn();
+    if (isGuide()) { await guided(fig); know(); return; }
     segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
     if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); segments(['横軸の長さ', 'Time span']).children[[0, 0, 2, 1, 3, 1, 1, 0, 4, 3, 2, 0, 1, 0, 1, 2, 0, 1, 2, 1, 2, 2, 1, 1, 3, 2, 3][turn]].click(); await drawn(); }
     segments(['詳しい値', 'Details']).children[[0, 3, 1, 2][(fig + turn) % 4]].click(); await drawn();
@@ -180,6 +205,7 @@ const tools = `(() => {
       if ((more.getAttribute('aria-expanded') === 'true') !== open) more.click();
       await drawn(); count += 1;
       const at = [scene, lang, fig, open ? '開' : ''].join(' ');
+      if (isGuide()) checkGuide(at);
       if (document.documentElement.scrollWidth > innerWidth) add('横にはみ出す ' + (document.documentElement.scrollWidth - innerWidth), at);
       const panels = [...document.querySelectorAll('header, .notice, .controls, .story, .figure, .minis > section, .meters-panel, .values, .changes')].filter((e) => box(e).width > 0);
       panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => { if (hit(box(a), box(b))) add('欄が重なる ' + a.className.slice(0, 40) + ' / ' + b.className.slice(0, 40), at); }));
@@ -206,7 +232,7 @@ const tools = `(() => {
     }
   };
   const result = () => ({ count, heights, out: Object.fromEntries(Object.entries(out).map(([at, each]) => [at, Object.entries(each).map(([k, v]) => [k, v.length, v.slice(0, 3)])])) });
-  window.tools = { names: Object.keys(SCENES), start, show, check, resized, result };
+  window.tools = { names: [...Object.keys(SCENES), ...[1, 2, 3, 4, 5].map((i) => '見どころ ' + i)], start, show, check, resized, result };
 })()`;
 const began = performance.now();
 const page = await launch({ text: (16 * percent) / 100 });

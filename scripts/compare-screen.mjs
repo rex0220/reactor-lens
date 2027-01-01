@@ -1,9 +1,11 @@
 // @ts-check
-// 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・DEF-16・SHR-07・SHR-08、docs/architecture.md 7.12 の 3B-13・3RB-07、8.12）。
+// 公開した版と、いまのコードの画面を、同じ共有 URL で描き、違いが無いことを確かめる（DEF-12・DEF-16・DEF-20・SHR-07・SHR-08、docs/architecture.md 7.12 の 3B-13・3RB-07、8.12、10.8）。
 //
-// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.3.0] [分けた何番目/いくつ。省けば 0/1]。メモリーを使うので、0/12〜11/12 のように分けて、4 組ずつ動かす
-// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所を、2 つの言語で比べる。使い方の案内は、版ごとに文を足して直すので、開かない。
+// 使い方: node scripts/compare-screen.mjs [タグ。省けば v1.4.0] [分けた何番目/いくつ。省けば 0/1]。開いた画面の履歴がプロセスに残り、URL 1 つで 400 MB になることもあるので、1 組を 12 個ほどにする。v1.4.0 なら、0/60〜59/60 に分けて、4 組ずつ動かす
+// 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所、1 つ戻した所を、2 つの言語で比べる。
 // 比べるもの: 実験を選ぶ欄（v1.1.0 までの版では、炉型の名前も）を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
+// 見どころ（10 章）を足す前の版とは、見どころの出る画面だけ、解説の欄を分けて比べる。見どころとボタンを除いた残りの段落が、前の版と同じで、予定の操作だけが先頭に移っていること。ほかの欄は、文字まで同じであること（6-1-04）。
+// 使い方の案内は、版ごとに文を足して直すので、開かない。文を 2 か所しか足していない v1.4.0 とだけ、5 つのタブを比べる（初めの組で）。
 // タグの無い所（GitHub の浅い写し）では動かない。
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -12,11 +14,13 @@ import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { loaderOf } from './runs.mjs';
 
-const tag = process.argv[2] ?? 'v1.3.0';
+const tag = process.argv[2] ?? 'v1.4.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
 /** 沸騰水型を足す前の版。図に添えた炉型の名前が無い（7.11） */
 const BEFORE_BWR = ['v1.0.0', 'v1.1.0'];
 const isBefore = BEFORE_BWR.includes(tag);
+/** 見どころを足す前の版 */
+const isBeforeGuide = [...BEFORE_BWR, 'v1.2.0', 'v1.3.0', 'v1.4.0'].includes(tag);
 
 // 画面のコードが使う、ブラウザーの名前を置く
 const window = /** @type {any} */ (new Window({ url: 'https://lens.test/', width: 1280, height: 900 }));
@@ -57,14 +61,53 @@ function settle() {
 }
 /** 大きい図の説明に添えた、炉型の名前の数。前の版と比べるときは、いまのコードだけにある */
 let typeNames = 0;
+/** 描いた画面 @typedef {{ readonly page: string; readonly hasGuide: boolean; readonly rest: string; readonly told: readonly string[] }} Screen */
+/** 解説の欄で、予定の操作を書いた段落 */
+const PLANNED = /予定の操作が入ります|scheduled operation comes/;
+/**
+ * いまの画面。見どころがあれば、見どころとボタンを除く。`told` は、解説の段落。`rest` は、それも除いた残りの全部
+ * @returns {Screen}
+ */
+function screen() {
+  const page = read(document.body);
+  const isStart = /(?<!\d)0 (?:秒|s)/.test(document.querySelector('.story h2')?.textContent ?? '');
+  if (!isBeforeGuide || !isStart) return { page, hasGuide: document.querySelector('[data-guide]') !== null, rest: '', told: [] };
+  const body = /** @type {HTMLElement} */ (document.body.cloneNode(true));
+  /** @type {HTMLSelectElement} */ (body.querySelector('header select')).value = /** @type {HTMLSelectElement} */ (document.querySelector('header select')).value;
+  const story = /** @type {HTMLElement} */ (body.querySelector('.story'));
+  const guide = story.querySelector('[data-guide]');
+  if (guide !== null) {
+    guide.remove();
+    const head = /** @type {HTMLElement} */ (story.firstElementChild);
+    if (head.tagName !== 'DIV' || head.children.length !== 2 || head.children[1]?.tagName !== 'BUTTON') throw new Error(`見出しの行の形が違います: ${head.outerHTML}`);
+    head.replaceWith(/** @type {Element} */ (head.firstElementChild));
+  }
+  const told = [...story.querySelectorAll('.scroll-pane p')].filter((each) => each.closest('[role=status]') === null);
+  const texts = told.map(({ outerHTML }) => outerHTML);
+  for (const each of told) each.remove();
+  return { page, hasGuide: guide !== null, rest: read(body), told: texts };
+}
+/** 違い。無ければ null @param {Screen} old @param {Screen} now @returns {string | null} */
+function gapOf(old, now) {
+  if (!isBeforeGuide || !now.hasGuide) return old.page === now.page ? null : firstGap(old.page, now.page);
+  guides += 1;
+  if (old.rest !== now.rest) return `解説のほか: ${firstGap(old.rest, now.rest)}`;
+  const at = old.told.findIndex((each) => PLANNED.test(each));
+  const wanted = (at < 0 ? old.told : [old.told[at], ...old.told.filter((_, i) => i !== at)]).join('\n');
+  if (at > 0) moved += 1;
+  return wanted === now.told.join('\n') ? null : `解説の段落: ${firstGap(wanted, now.told.join('\n'))}`;
+}
+/** 見どころの出た画面の数と、そのうち、予定の操作を移した数 */
+let [guides, moved] = [0, 0];
 /**
  * 画面の HTML。違ってよいものは、除く（7.12）。実験を選ぶ欄は、選んでいる実験だけを残す。沸騰水型を足す前の版と比べるときは、大きい図の説明に添えた、炉型の名前も消す。
  * 自動で付く ID は、描いた回数で変わるので、出てきた順の番号にする。
+ * @param {HTMLElement} body
  */
-function read() {
+function read(body) {
   const ids = new Map();
-  const { value } = /** @type {HTMLSelectElement} */ (document.querySelector('header select'));
-  const all = document.body.innerHTML.replace(/<label[^>]*>(?:(?!<\/label>)[^])*<\/select><\/label>/, `［${value}］`);
+  const { value } = /** @type {HTMLSelectElement} */ (body.querySelector('header select'));
+  const all = body.innerHTML.replace(/<label[^>]*>(?:(?!<\/label>)[^])*<\/select><\/label>/, `［${value}］`);
   const page = !isBefore ? all : all.replace(/<span aria-hidden="true" class="[^"]* md:hidden">(?:加圧水型|PWR)<\/span>/g, () => {
     typeNames += 1;
     return '';
@@ -83,25 +126,56 @@ const buttonOf = (/** @type {string} */ name) => {
   return found;
 };
 
-/** 1 つの URL を開き、所々の HTML を集める @param {Function} App @param {string} url @param {string} language */
-function visit(App, url, language) {
+/** 1 つの URL を、1 つの言語で開いて、`look` を行う @template T @param {Function} App @param {string} url @param {string} language @param {() => T} look @returns {T} */
+function open(App, url, language, look) {
   localStorage.setItem('reactor-lens-language', language);
   history.replaceState(null, '', `/#${url}`);
   const place = document.body.appendChild(document.createElement('div'));
   const root = createRoot(/** @type {any} */ (place));
   act(() => root.render(createElement(/** @type {any} */ (App))));
   settle();
-  const seen = [read()];
-  for (let i = 0; i < choices().length; i += 1) {
-    click(/** @type {Element} */ (choices()[i]));
-    seen.push(read());
-  }
-  click(buttonOf('Step ▶'));
-  seen.push(read());
+  const seen = look();
   act(() => root.unmount());
   place.remove();
   frames = [];
   return seen;
+}
+/** 所々の画面を集める */
+function visit() {
+  const seen = [screen()];
+  for (let i = 0; i < choices().length; i += 1) {
+    click(/** @type {Element} */ (choices()[i]));
+    seen.push(screen());
+  }
+  for (const name of ['Step ▶', '◀ Step Back']) {
+    click(buttonOf(name));
+    seen.push(screen());
+  }
+  return seen;
+}
+/** 使い方の案内の、タブごとの HTML。段落などの初めで、切り分ける。見どころの行に付けた印は、除く @returns {readonly (readonly string[])[]} */
+function guideTabs() {
+  click(/** @type {Element} */ (document.querySelector('header button[aria-haspopup=dialog]')));
+  return [...document.querySelectorAll('dialog [role=tab]')].map((_, i) => {
+    click(/** @type {Element} */ (document.querySelectorAll('dialog [role=tab]')[i]));
+    const ids = new Map();
+    const html = /** @type {Element} */ (document.querySelector('dialog')).outerHTML.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
+    return html.replace(/<div data-sample="[^"]+"/g, '<div').replaceAll('<dt tabindex="-1"', '<dt').split(/(?=<(?:section|h[23]|dl|dt|dd|ol|ul|li|p|div|button|a)\b)/);
+  });
+}
+/** 案内で足した文。初めの 2 つのタブで、1 か所の終わりに足しただけで、ほかは同じであること @param {readonly (readonly string[])[]} old @param {readonly (readonly string[])[]} now @param {string} language */
+function compareGuides(old, now, language) {
+  if (old.length !== 5 || now.length !== 5) found.push(`案内 ${language}: タブの数 ${old.length} → ${now.length}`);
+  old.forEach((chunks, tab) => {
+    const others = now[tab] ?? [];
+    let [head, tail] = [0, 0];
+    while (head < chunks.length && chunks[head] === others[head]) head += 1;
+    while (tail < chunks.length - head && tail < others.length - head && chunks.at(-1 - tail) === others.at(-1 - tail)) tail += 1;
+    const [before, after] = [chunks, others].map((all) => all.slice(head, all.length - tail).join('').replace(/<[^>]*>/g, ''));
+    const isRight = tab > 1 ? before === '' && after === '' && chunks.length === others.length : chunks.length - head - tail === 1 && /** @type {string} */ (after).startsWith(/** @type {string} */ (before)) && after !== before;
+    console.log(`案内 ${language} の ${tab + 1} つ目のタブ: ${chunks.length} → ${others.length} 個。${after === before ? '同じ' : `足した文「${/** @type {string} */ (after).slice(/** @type {string} */ (before).length)}」`}`);
+    if (!isRight) found.push(`案内 ${language} の ${tab + 1} つ目のタブ: ${before} → ${after}`);
+  });
 }
 
 /** 初めて違う所の、前後 @param {string} old @param {string} now */
@@ -125,20 +199,26 @@ try {
     if (index % parts !== part) continue;
     opened += 1;
     for (const language of ['ja', 'en']) {
-      const [old, now] = [Old, Now].map((App) => visit(App, url, language));
+      const [old, now] = /** @type {[Screen[], Screen[]]} */ ([Old, Now].map((App) => open(App, url, language, visit)));
       if (old.length !== now.length) found.push(`${index} ${language}: 画面の数 ${old.length} → ${now.length}`);
-      old.forEach((page, i) => {
+      old.forEach((each, i) => {
         screens += 1;
-        if (page !== now[i]) found.push(`${index} ${language} の ${i} 番目: ${firstGap(page, now[i] ?? '')}`);
+        const other = now[i];
+        const gap = other === undefined ? '無い' : gapOf(each, other);
+        if (gap !== null) found.push(`${index} ${language} の ${i} 番目: ${gap}`);
       });
     }
+  }
+  if (tag === 'v1.4.0' && part === 0) for (const language of ['ja', 'en']) {
+    const [old, now] = [Old, Now].map((App) => open(App, /** @type {string} */ (urls[0]), language, guideTabs));
+    compareGuides(/** @type {readonly string[][]} */ (old), /** @type {readonly string[][]} */ (now), language);
   }
   await Promise.all(sides.map(({ close }) => close()));
 } finally {
   rmSync(folder, { recursive: true });
 }
 for (const line of found.slice(0, 10)) console.error(line);
-console.log(`${tag} の画面と比べました（${process.arch}、${part}/${parts}）。URL ${opened} 個、画面 ${screens} 枚。違い ${found.length} 枚`);
+console.log(`${tag} の画面と比べました（${process.arch}、${part}/${parts}）。URL ${opened} 個、画面 ${screens} 枚（見どころのある画面 ${guides} 枚、そのうち、予定の操作を移したもの ${moved} 枚）。違い ${found.length} 件`);
 const isCounted = !isBefore || typeNames === screens;
 if (!isCounted) console.error(`炉型の名前の数が合いません: ${typeNames} / ${screens}`);
 process.exit(found.length === 0 && screens > opened * 2 && isCounted ? 0 : 1);

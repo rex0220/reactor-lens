@@ -1,4 +1,4 @@
-// 公開した版と、いまの画面で、加圧水型の主な欄の位置と大きさ、部品が押せるかどうかを比べる（設計書 7.12 の 3RB-07、付録 C.23）。
+// 公開した版と、いまの画面で、主な欄の位置と大きさ、部品が押せるかどうかを比べる（設計書 7.12 の 3RB-07、付録 C.23・C.42）。進めた所では、解説の見出しと段落の位置も比べる（始めの状態では、v1.5.0 から見どころが入るので、欄だけ）。
 // 使い方: 公開した版のビルドを 4418、いまのビルドを 4417 で出してから、node compare-layout.mjs [何組目] [組の数] [文字の大きさ（%）]。組は、実験で分ける。1 組が Chrome を 2 つ使うので、3 組ずつ動かす
 // 計算は、版ごとに 1 度だけ。同じ場面のまま、窓の大きさだけを替えて測る。省いてよい条件は、設計書 7.12
 // 実験を選ぶ欄と、図の説明に添えた炉型の名前は、比べない。窓は check-screen.mjs と同じ 38 通りで、ONLY=320x568 のように選べる。SAMPLES=steady-1 で実験を選べる。
@@ -7,7 +7,7 @@ const SIZES = [[1920,1080],[1680,1050],[1440,900],[1366,768],[1366,650],[1280,80
 const [part = 0, parts = 1, percent = 100] = process.argv.slice(2, 5).map(Number);
 const only = process.env.ONLY?.split(',');
 const sizes = SIZES.filter(([w, h]) => only?.includes(`${w}x${h}`) ?? true);
-const ids = (process.env.SAMPLES?.split(',') ?? ['steady-1', 'rod-out-1', 'load-drop-1', 'pump-stop-1', 'xenon-pit-1', 'xenon-day-1', 'boron-dilute-1']).filter((_, i) => i % parts === part);
+const ids = (process.env.SAMPLES?.split(',') ?? ['steady-1', 'rod-out-1', 'load-drop-1', 'pump-stop-1', 'xenon-pit-1', 'xenon-day-1', 'boron-dilute-1', 'startup-approach-1', 'startup-critical-1', 'auto-step-1', 'auto-night-1', 'bwr-steady-1', 'bwr-flow-1', 'bwr-valve-1', 'bwr-void-1']).filter((_, i) => i % parts === part);
 /** 画面の中に置く道具。場面を替えることと、欄と部品の場所を集めること */
 const tools = `(() => {
   const one = (s) => document.querySelector(s);
@@ -19,25 +19,26 @@ const tools = `(() => {
   const next = async () => { [...one('.controls').querySelectorAll('button')][3].click(); for (let before = '', same = 0; same < 10 || before.startsWith('■'); ) { await new Promise((ok) => setTimeout(ok, 50)); same = now() === before ? same + 1 : 0; before = now(); } await drawn(); };
   const segments = (label) => [...document.querySelectorAll('[role=group]')].find((e) => label.includes(e.getAttribute('aria-label')));
   const round = (value) => Math.round(value * 10) / 10;
-  const collect = () => {
+  const collect = (isMoved) => {
     const list = [];
     const add = (name, e) => { const { left, top, width, height } = e.getBoundingClientRect(); list.push([name, round(left), round(top + scrollY), round(width), round(height), e.disabled === true || e.getAttribute('aria-disabled') === 'true']); };
     for (const s of ['header', '.controls', '.story', '.figure', '.figure .absolute', '.meters-panel', '.values', '.changes']) add(s, one(s));
     [...document.querySelectorAll('.minis > section')].forEach((e, i) => add('小さい図 ' + i, e));
     for (const e of document.querySelectorAll('header button, .controls button, .controls input, .figure button, .values button')) add((e.getAttribute('aria-label') ?? e.textContent) || e.type, e);
+    if (isMoved) for (const e of document.querySelectorAll('.story h2, .story .scroll-pane p')) add('解説「' + e.textContent.slice(0, 12) + '」', e);
     return list;
   };
   const resized = async (w, h) => { for (let i = 0; i < 100 && (innerWidth !== w || innerHeight !== h); i += 1) await new Promise((ok) => requestAnimationFrame(ok)); if (innerWidth !== w || innerHeight !== h) throw new Error('窓が替わらない ' + w + '×' + h); };
   window.tools = {
     /** 実験を選ぶ。図の数（計算する実験は、波形の組が 1 つ多い）を返す */
-    open: async (id) => { one('button[lang=ja]').click(); await choose(id); return one('.page.slow') === null ? 4 : 5; },
+    open: async (id) => { one('button[lang=ja]').click(); await choose(id); return (one('.page.slow') !== null || id.startsWith('startup') ? 5 : 4) + (one('.page.auto') === null ? 0 : 1); },
     next,
     show: async (lang, fig) => {
       one('button[lang=' + lang + ']').click(); await drawn();
       segments(['大きく見る図', 'Large figure']).children[Math.min(fig, 2)].click(); await drawn();
       if (fig >= 2) { segments(['波形に出す値', 'Values in the waveform']).children[fig - 2].click(); await drawn(); }
     },
-    collect: async (w, h) => { await resized(w, h); await drawn(); return collect(); },
+    collect: async (w, h, isMoved) => { await resized(w, h); await drawn(); return collect(isMoved); },
   };
 })()`;
 const [began, errors] = [performance.now(), []];
@@ -54,7 +55,7 @@ async function gather(port) {
       if (step === 1) await page.run('tools.next().then(tools.next)');
       for (const lang of ['ja', 'en']) for (let fig = 0; fig < figures; fig += 1) {
         await page.run(`tools.show('${lang}', ${fig})`);
-        for (const [w, h] of sizes) { await page.size(w, h); all[`${w}×${h}`][[id, step, lang, fig].join(' ')] = await page.run(`tools.collect(${w}, ${h})`); }
+        for (const [w, h] of sizes) { await page.size(w, h); all[`${w}×${h}`][[id, step, lang, fig].join(' ')] = await page.run(`tools.collect(${w}, ${h}, ${step === 1})`); }
         await page.size(1280, 800); await page.run('tools.collect(1280, 800)');
       }
     }
@@ -63,7 +64,12 @@ async function gather(port) {
   return { all, css };
 }
 const [olds, nows] = await Promise.all([gather(4418), gather(4417)]);
-let [compared, bad, locks] = [0, 0, 0];
+let [compared, bad, locks, grown] = [0, 0, 0, 0];
+/** 見どころで、解説の欄が高くなってよい所か。狭い並びの、始めの状態だけ（10.4）。上限は 14rem。その分、下の欄がずれ、図の欄も縮むことがある。ほかの部品の、左・幅・高さと、押せるかどうかは、同じ */
+const isGrown = (w, at, old, now) => w < 7.68 * percent && at.split(' ')[1] === '0' && old.every((each, k) => {
+  const other = now[k]; const [isStory, isFigure] = [each[0] === '.story', each[0].startsWith('.figure')];
+  return each[1] === other[1] && each[3] === other[3] && each[5] === other[5] && (isStory ? other[4] >= each[4] && other[4] <= 2.24 * percent + 0.1 : isFigure ? other[4] <= each[4] : each[4] === other[4]);
+});
 const round = (value) => Math.round(value * 10) / 10;
 for (const name of Object.keys(olds.all)) {
   const [old, now] = [olds.all[name], nows.all[name]];
@@ -72,7 +78,7 @@ for (const name of Object.keys(olds.all)) {
     compared += 1;
     if (old[at].length !== now[at].length) { bad += 1; console.log(`${name} ${at}: 部品の数 ${old[at].length} → ${now[at].length}`); continue; }
     const wrong = old[at].flatMap((each, k) => (JSON.stringify(each) === JSON.stringify(now[at][k]) ? [] : [`${each.join(' ')} → ${now[at][k].slice(1).join(' ')}`]));
-    if (wrong.length > 0) { bad += 1; gaps.set(at, wrong); }
+    if (wrong.length > 0) { if (isGrown(Number(name.split('×')[0]), at, old[at], now[at])) grown += 1; else { bad += 1; gaps.set(at, wrong); } }
   }
   console.log(`${name} 違い ${gaps.size} / ${Object.keys(old).length}`);
   for (const [at, wrong] of [...gaps].slice(0, 3)) console.log(`   ${at}: ${wrong.length} か所 ${wrong.slice(0, 3).join(' | ')}`);
@@ -89,4 +95,4 @@ for (const name of Object.keys(olds.all)) {
   for (const [part, { low, high, least }] of spread) { const key = ['左', '上', '幅', '高さ'].flatMap((what, i) => (low[i] === 0 && high[i] === 0 ? [] : [`${what} ${low[i]}〜${high[i]}`])).join('、') + (part.startsWith('.figure') ? `、いちばん低い ${least}` : ''); groups.set(key, [...(groups.get(key) ?? []), part]); }
   for (const [key, names] of groups) console.log(`   幅: ${names.length} 個（${names.slice(0, 3).join('・')}） ${key}`);
 }
-console.log(`文字 ${percent}%、${compared} 通りを比べました。違い ${bad}、押せるかどうかの違い ${locks}。CSS は ${olds.css} → ${nows.css}。${Math.round((performance.now() - began) / 1000)} 秒`, errors);
+console.log(`文字 ${percent}%、${compared} 通りを比べました。違い ${bad}（ほかに、狭い並びの始めの状態で、見どころのぶん解説が高くなったもの ${grown}）、押せるかどうかの違い ${locks}。CSS は ${olds.css} → ${nows.css}。${Math.round((performance.now() - began) / 1000)} 秒`, errors);

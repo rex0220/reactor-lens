@@ -280,6 +280,21 @@ describe('案内の中身（HLP-02）', () => {
     }
   });
 
+  it('画面の見どころが出るときと、案内を開くボタンのことが、案内と README にある。手順 1 に、画面の見どころとは手順が違うと書く（HLP-09、P136）', () => {
+    for (const language of BOTH) {
+      const { story, controls, guide } = TEXTS[language];
+      const [, , look] = HELP_TEXTS[language].screen[0]!.rows.find(([name]) => namesIn(name)[0] === story.title)!;
+      expect(namesIn(look!)).toEqual([controls.reset, guide.open]);
+      expect(namesIn(HELP_TEXTS[language].start.steps[0]![1]).filter((name) => name === story.title)).toHaveLength(2);
+      expect(readFileSync(place(language === 'ja' ? 'README.ja.md' : 'README.md'), 'utf8').split('\n').filter((line) => line.includes(`\`${guide.open}\``))).toEqual([expect.stringMatching(language === 'ja' ? /^- \*\*見どころから始める。/ : /^- \*\*Start with something to try\./)]);
+    }
+    const look = (texts: HelpTexts): string => texts.screen[0]!.rows[0]![2]!;
+    for (const words of ['始めの状態で、値を変えていない間は', '進めるか、値を変えると消え、始めに戻ると、また出ます', '先の記録が残っているので、[Reset] を押してから']) expect(look(HELP_TEXTS.ja)).toContain(words);
+    for (const words of ['while every value is unchanged', 'goes away when you move forward or change a value, and comes back when you return to the start', 'the later records are still there, so press [Reset]']) expect(look(HELP_TEXTS.en)).toContain(words);
+    expect(HELP_TEXTS.ja.start.steps[0]![1]).toMatch(/画面の見どころも出ますが、ここでは、この案内の手順で進めます。$/);
+    expect(HELP_TEXTS.en.start.steps[0]![1]).toMatch(/also begins with something to try on the screen, but here, follow the steps in this guide\.$/);
+  });
+
   it('加圧水型だけの話と、沸騰水型だけの話は、どちらの型の話かが分かる（HLP-06、3B-11・3RB-06）', () => {
     expect(BOTH.map((language) => HELP_TEXTS[language].start.intro).map((intro) => [/加圧水型と沸騰水型|pressurized water reactor or a boiling water reactor/.test(intro)])).toEqual([[true], [true]]);
     // 片方の型にしか無い操作と、部品と、値

@@ -25,7 +25,8 @@ export function Panel({ title, heading = title, isStrong = false, tools, action,
       {action === undefined ? (
         name
       ) : (
-        <div className="flex items-start justify-between gap-2">
+        // 文字を大きくした狭い窓では、並べると横にはみ出すので、次の行に送る
+        <div className="flex items-start justify-between gap-x-2 max-[20rem]:flex-wrap">
           {name}
           {action}
         </div>
