@@ -700,8 +700,9 @@ const CHECKS: Readonly<Record<string, () => void>> = {
     // 負荷を下げると、目標も下がる
     const [empty, full] = rule.goals.map(Number.parseFloat) as [number, number];
     expect(empty).toBeLessThan(full);
-    expect(ways).toEqual({ isInWhenHot: true, isOutWhenCold: true, isGapFirst: true, isFasterWhenLarge: true, isStill: true });
-    expectWords(rowOf('words', 4, '制御棒の自動の調整'), ['水が目標より熱ければ入れ、冷たければ抜きます', '抜ききると、自動の調整では、それより反応度を上げられません'], ['The rods go in when the water is hotter than the target, and out when it is colder. When they are all the way out, automatic control cannot raise reactivity any further']);
+    expect(ways).toEqual({ isInWhenHot: true, isOutWhenCold: true, isGapFirst: true, isFasterWhenLarge: true, isStill: true, isAgainst: { usually: false, swinging: true, dropped: true } });
+    expect([night.ways.isAgainst, night.ways.isShortInMorning]).toEqual([false, true]);
+    expectWords(rowOf('words', 4, '制御棒の自動の調整'), ['水が目標より熱いと、ふつうは入れ、冷たいと抜きます。ただし、向きを決めるのは、水の温度と目標の差に、食い違いの分を足した合計です。負荷を大きく変えたときや、出力が揺れているときは、逆に動くこともあります', '抜ききると、自動の調整では、それより反応度を上げられません'], ['The rods usually go in when the water is hotter than the target, and out when it is colder. What decides, though, is a sum: the water temperature minus the target, plus the mismatch part. After a large change in load, or while power is swinging, they can move the other way. When they are all the way out, automatic control cannot raise reactivity any further']);
     expectWords(rowOf('words', 4, '目標の温度'), [`負荷が 0% なら ${rule.goals[0]}、100% なら ${rule.goals[1]} で、間は、まっすぐ結びます。負荷を下げると、目標も下がります`], [`It is ${rule.goals[0]} at 0% load, ${rule.goals[1]} at 100%, and on a straight line in between. When the load goes down, the target goes down too`]);
     expectWords(rowOf('words', 4, '食い違い'), ['水の温度より先に、この差が変わります'], ['this gap changes before the water temperature does']);
     expectWords(rowOf('words', 4, '動かさない幅'), [`水の温度と目標の差に、食い違いの分を足した大きさが、${rule.start} に届くまでは、制御棒を動かしません`, `動かし始めたら、${rule.stop} を下回るまで続けます。そのため、落ち着いた温度は、目標とぴったり同じになるとは限りません`], [`The rods do not move until the water temperature minus the target, plus the mismatch part, reaches ${rule.start} in size`, `When they have started, they go on until it falls below ${rule.stop}. So the temperature does not always settle exactly at the target`]);
@@ -1164,13 +1165,13 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     // 自動の調整の実験の、向きと言い切り。向きは、案内と同じに、「自動の調整の実験の見どころ」と auto-help-facts.ts で確かめている（HLP-08）
     for (const [section, words] of [
       [1, ['制御棒の自動の調整を計算する実験では、制御棒がどれだけ、なぜ動いたかを書きます', '自動の調整を計算する実験の波形では、水の温度と目標、制御棒の位置を並べます', '制御棒が自動で動く実験では、自動の調整を切って、手で動かすこともできます', '自動で動く制御棒が端に着いた、という区間の、すぐ前に']],
-      [2, ['1 次系の水は、目標の', '自動の調整を切ってやり直すと', '朝に戻すと抜ききってしまう', 'キセノンとホウ素も計算するのは', '1 次系の水の温度が、負荷に合わせて動く目標を追い、朝だけ大きく下へ離れる波形と、制御棒が夜の間に抜けていき、朝に抜ききってから、また入る波形', '自動の調整が制御棒を動かしたわけの解説、系統図、キセノンとホウ素も並ぶ反応度の内訳']],
+      [2, ['1 次系の水は、目標の', '自動の調整を切ってやり直すと', '朝に戻すと抜ききってしまう', 'キセノンとホウ素も計算するのは', '1 次系の水の温度が、負荷に合わせて動く目標を追い、朝だけ大きく下へ離れる波形と、制御棒が夜の間に抜けていき、朝に抜ききってから、また入る波形', '自動の調整が制御棒を動かさないわけの解説、系統図、キセノンとホウ素も並ぶ反応度の内訳']],
       [3, ['ほかの実験では合わせないので、キセノンを計算しない実験で負荷を下げると、温度が上がったままになります', 'つでは計算していないので、長く進めるほど、本物とは違ってきます']],
       [4, ['動かし始める差と止める差、速さの比、食い違いの効き方、負荷の範囲と']],
     ] as const) for (const word of words) expect(sectionOf('ja', section)).toContain(word);
     for (const [section, words] of [
       [1, ['In the experiments that calculate automatic rod control, it tells you how far the rods moved, and why', 'In the experiments that calculate automatic rod control, it shows the water temperature, its target and the rod position', 'In the experiments where the rods move automatically, you can turn that off and move them by hand', 'the record right before the section in which the reactor scrammed', 'automatic control moved the rods all the way in or out']],
-      [2, ['When the load goes down to 90%, the rods go in on their own', 'Start again with automatic control off', 'so in the morning they are soon all the way out', 'The startup experiments start from a reactor', 'the waveforms of the primary water temperature, which follows a target that moves with the load and falls far below it only in the morning, and of the rods, which come out during the night, are all the way out in the morning, and then go in again; on the right, an explanation of why automatic control moved the rods, the plant, the parts of reactivity with xenon and boron']],
+      [2, ['When the load goes down to 90%, the rods go in on their own', 'Start again with automatic control off', 'so in the morning they are soon all the way out', 'The startup experiments start from a reactor', 'the waveforms of the primary water temperature, which follows a target that moves with the load and falls far below it only in the morning, and of the rods, which come out during the night, are all the way out in the morning, and then go in again; on the right, an explanation of why automatic control is not moving the rods, the plant, the parts of reactivity with xenon and boron']],
       [3, ['In the other experiments, nothing does that. Among them, in the experiments that do not calculate xenon, the temperature stays high after the load drops', 'or in the four with the boiling water reactor, so the longer you go on, the more those differ from a real reactor']],
       [4, ['For automatic rod control: the differences at which the rods start and stop, the ratio of their speeds, how strongly the mismatch counts, the range of the load, and a load that changes', 'is in appendix A.1']],
     ] as const) for (const word of words) expect(sectionOf('en', section)).toContain(word);
@@ -1179,9 +1180,9 @@ describe('README と LICENSE（REL-02、GEN-04〜07）', () => {
     for (const word of ['In the pressurized water reactor, change the turbine load and the pump. In the boiling water reactor, change the recirculation flow and the turbine valve']) expect(sectionOf('en', 1)).toContain(word);
     for (const word of ['沸騰水型では、圧力が 6.00 MPa まで下がったときにも終わります', '金属の熱容量とポンプの熱は、どちらの型にも入れていません', '加圧水型の、落ちている途中の制御棒の位置と、沸騰水型の、水面の高さと、上ほど大きい泡も、模式です']) expect(sectionOf('ja', 3)).toContain(word);
     for (const word of ['For the boiling water reactor, it also ends when the pressure falls to 6.00 MPa', 'The heat stored in the metal and the heat from the pump are not included for either type', 'So are the positions of falling rods in the pressurized water reactor, and the water surface and the larger bubbles near the top in the boiling water reactor']) expect(sectionOf('en', 3)).toContain(word);
-    // 出典のリンクは、値の表に 14。加圧水型と両方の型が 9 つ、沸騰水型が 4 つ（7.2）、起動が 1 つ（8.2）
+    // 出典のリンクは、値の表に 15。加圧水型と両方の型が 9 つ、沸騰水型が 4 つ（7.2）、起動が 1 つ（8.2）、自動の調整が 1 つ（9.2）
     const sources = links(sectionOf('ja', 4)).filter((link) => link.startsWith('https:'));
-    expect(new Set(sources).size).toBe(14);
+    expect(new Set(sources).size).toBe(15);
     for (const name of ['LA-11534-T', 'ANS-5.1', 'NEA/NSC/DOC(99)8', 'NEA/NSC/DOC(2001)1', 'NRC', 'IAPWS-IF97']) for (const language of BOTH) for (const text of [sectionOf(language, 4), stringsOf(HELP_TEXTS[language].about[7]).join()]) expect(text).toContain(name);
   });
 

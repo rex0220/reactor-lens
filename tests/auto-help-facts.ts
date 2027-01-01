@@ -3,14 +3,16 @@ import { expect } from 'vitest';
 import { inspect, readRodControl } from '../src/engine';
 import { AUTO_LOAD_RANGE } from '../src/engine/constants';
 import { initialState, type Plant, type Readings, type State } from '../src/engine/pwr-only';
+import { SAMPLES } from '../src/samples';
 import { plantOf, type Settings, usualOf } from '../src/share/experiment';
 import { firstLookOf } from '../src/share/look';
 import * as f from '../src/text/format';
 import { createPlayer } from '../src/ui/model/player';
+import { autoCaseJson } from './checks/auto-outcomes';
+import { type AutoSampleId, plantOf as plantFrom } from './helpers';
 import { quickly } from './jump';
 import type { Player } from './pwr';
 import { runTicks } from './run';
-import type { AutoSampleId } from './helpers';
 
 const playerOf = (id: AutoSampleId, changes: Partial<Settings> = {}): Player => {
   const made = plantOf(id, { ...usualOf(id), ...changes });
@@ -33,6 +35,16 @@ const read = ({ plant, record }: Player): Readings => inspect<'pwr'>(plant, reco
 const controlOf = ({ plant, record }: Player) => readRodControl(plant, record.state)!;
 const powerOf = (player: Player): string => f.percent(read(player).power / player.plant.rated.power, 1);
 const rodOf = ({ record }: Player): string => f.percent(record.state.rod, 1);
+/** 水の温度と目標の差が `least` ℃ より大きいのに、それと逆の向きへ棒が動く刻みがあるか。熱ければ入れ、冷たければ抜くのが、ふつうの向き（P121） */
+const movesAgainst = (plant: Plant, seconds: number, least: number): boolean => {
+  let found = false;
+  runTicks(plant, seconds, (now) => {
+    const { way, error } = readRodControl(plant, now)!;
+    found ||= way * error < -least;
+    return !found;
+  });
+  return found;
+};
 
 /** 案内のとおり、10 分の `Step` を 2 回押して、10 分まで進める。自動の調整を切って、始めからやり直し、同じ時刻まで進める（P114） */
 function stepFacts() {
@@ -93,17 +105,20 @@ function nightFacts() {
   /** 始めから、1 刻みずつ。`goal` は目標、`lack` は、タービンが使える熱の足りない大きさ */
   const watch = (from: Plant, seconds: number) => {
     const at = new Map<number, { readonly rod: number; readonly xenon: number }>();
-    let [lacking, most, low, high, gap, isCold] = [0, 0, Infinity, 0, 0, true];
-    runTicks(from, seconds, (now: State) => {
-      const { lack, error } = readRodControl(from, now)!;
+    let [lacking, most, low, high, gap, least] = [0, 0, Infinity, 0, 0, 1];
+    let [isCold, isMorning, isAgainst] = [true, true, false];
+    const { state } = runTicks(from, seconds, (now: State) => {
+      const { lack, error, way } = readRodControl(from, now)!;
+      isAgainst ||= way * error < 0;
       if (lack > 0) {
         lacking += 1;
         isCold &&= error < 0;
+        isMorning &&= now.tick > up.at * from.ticksPerSecond;
       }
       if (now.tick % (600 * from.ticksPerSecond) === 0) at.set(now.tick / from.ticksPerSecond, { rod: now.rod, xenon: now.slow!.xenon });
-      [most, low, high, gap] = [Math.max(most, lack), Math.min(low, now.water), Math.max(high, now.water), Math.min(gap, error)];
+      [most, low, high, gap, least] = [Math.max(most, lack), Math.min(low, now.water), Math.max(high, now.water), Math.min(gap, error), Math.min(least, now.rod)];
     });
-    return { at, minutes: lacking / from.ticksPerSecond / 60, most: f.percent(most, 1), low: f.celsius(low, 1), high: f.celsius(high, 1), gap, isCold };
+    return { at, state, least, lacking, minutes: lacking / from.ticksPerSecond / 60, most: f.percent(most, 1), low: f.celsius(low, 1), high: f.celsius(high, 1), gap, isCold, isMorning, isAgainst };
   };
   const day = watch(plant, 24 * HOUR);
   const at = (hours: number): { readonly rod: number; readonly xenon: number } => day.at.get(hours * HOUR)!;
@@ -119,13 +134,10 @@ function nightFacts() {
   expect(secondsOf(boron)).toBe(3 * HOUR);
   const ppm = 740;
   act(boron, (now) => now.control({ boron: ppm }));
-  let [least, isShort] = [1, false];
-  while (secondsOf(boron) < 24 * HOUR) {
-    act(boron, (now) => now.setLength(60));
-    act(boron, (now) => now.step());
-    least = Math.min(least, boron.record.state.rod);
-    isShort ||= controlOf(boron).lack > 0;
-  }
+  while (secondsOf(boron) < 24 * HOUR) act(boron, (now) => now.step());
+  // 負荷に届いているか、抜ききらないかは、区間の終わりだけでなく、すべての刻みで見る（付録 B.27 の 5G-03）。同じ操作を予定に書いた定義で計算し、終わりが同じになることも確かめる
+  const diluted = watch(quickly(plantFrom(autoCaseJson('夜に下げて、朝に戻す、3 時間後に 740 ppm', null))), 24 * HOUR);
+  expect([diluted.state.rod, diluted.state.water, diluted.state.slow!.boron]).toEqual([boron.record.state.rod, boron.record.state.water, ppm]);
   const off = watch(playerOf('auto-night-1', { rodAuto: false }).plant, 24 * HOUR);
   return {
     presses: stops.length,
@@ -138,10 +150,10 @@ function nightFacts() {
     six,
     gap: f.fixed(-day.gap, 1),
     lack: { minutes: Math.round(day.minutes), most: day.most },
-    boron: { ppm, isAllOut: least === 0, isShort },
+    boron: { ppm, isAllOut: diluted.least === 0, isShort: diluted.lacking > 0 },
     off: { low: off.low, high: off.high },
-    /** キセノンが、抜けていく間は増え、また入る間は減る。熱が足りないのは、水が目標より冷たい間だけ */
-    ways: { isRising: at(6).xenon > at(1).xenon, isFalling: at(16).xenon < at(9).xenon, isShortWhenCold: day.isCold },
+    /** キセノンが、抜けていく間は増え、また入る間は減る。熱が足りないのは、朝に戻し始めた後の、水が目標より冷たい間だけ。棒は、水が熱ければ入れ、冷たければ抜く */
+    ways: { isRising: at(6).xenon > at(1).xenon, isFalling: at(16).xenon < at(9).xenon, isShortWhenCold: day.isCold, isShortInMorning: day.isMorning, isAgainst: day.isAgainst },
   };
 }
 
@@ -157,6 +169,9 @@ function ruleFacts() {
   // 負荷を下げて 0.5 秒。食い違いは、もう変わっていて、水は、まだほとんど動いていない
   const early = runTicks(plant, 10.5).state;
   const moved = readRodControl(plant, early)!;
+  // 係数を 0 にしたときと、負荷を 15% まで下げたときは、温度の差と逆の向きにも動く（P121）
+  const swinging = playerOf('auto-step-1', { doppler: 0, moderator: 0 }).plant;
+  const dropped = plantFrom({ ...structuredClone(SAMPLES['auto-step-1']), schedule: [{ at: 10, set: { load: AUTO_LOAD_RANGE.min } }] });
   // 落ち着いた所でも、目標とぴったり同じではない
   const end = readRodControl(plant, runTicks(plant, 600).state)!;
   return {
@@ -172,6 +187,7 @@ function ruleFacts() {
       isGapFirst: moved.lead > 0.5 && Math.abs(early.water - state.water) < 0.05,
       isFasterWhenLarge: hotter.rate > hot.rate,
       isStill: end.way === 0 && Math.abs(end.error) > 0.1,
+      isAgainst: { usually: movesAgainst(plant, 600, 0), swinging: movesAgainst(swinging, 600, 1), dropped: movesAgainst(dropped, 600, 1) },
     },
   };
 }

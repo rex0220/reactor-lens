@@ -160,10 +160,25 @@ describe('結末を調べる道具（TST-22）', () => {
     expect(told('自動で温度を合わせる、係数がどちらも 0', put('core.doppler', -2.5))).toEqual(['7: 向きを変えた 回']);
     // 負荷を下げなければ、朝に戻す話にならない
     const flatNight = put('schedule', [{ at: 10, set: { load: 100 } }]);
-    expect(told('夜に下げて、朝に戻す', flatNight)).toEqual(['7: できごと scheduled', '7: 戻して 10 分後の棒 %', '7: 戻してからの、差の底 K', '7: 熱が足りない 分', '7: 足りない最大 ポイント']);
+    expect(told('夜に下げて、朝に戻す', flatNight)).toEqual(['7: できごと scheduled', '7: 戻して 10 分後の棒 %', '7: 戻してからの、差の底 K', '7: 戻してからの、熱が足りない 分', '7: 戻してからの、足りない最大 ポイント', '7: 熱が足りない 分', '7: 足りない最大 ポイント']);
     // 薄めすぎると、入れきって、沸騰の端に着く
     const over = told('夜に下げて、朝に戻す、3 時間後に 740 ppm', put('schedule', [{ at: 10, set: { boron: 1 } }]));
     expect(over.slice(0, 2)).toEqual(['7: できごと scheduled・rod-limit in・range-end boiling', '7: 最後まで進まない']);
+  });
+
+  it('熱が足りないのが、朝に戻し始めるより前だけなら、通さない（付録 B.27 の 5F-01）', () => {
+    const name = '夜に下げて、朝に戻す';
+    // 2 時間早く戻すと、足りない間は、8 時間より前に終わる
+    const early = changed(autoCaseJson(name, null), put('schedule', [{ at: 10, set: { load: 50 } }, { at: 6 * HOUR, set: { load: 100 } }]));
+    const seen = observeAuto(name, early);
+    const { '熱が足りない 分': whole, '戻してからの、熱が足りない 分': after, '戻してからの、足りない最大 ポイント': most } = seen.values;
+    expect([whole! > 30 && whole! < 65, after, most]).toEqual([true, 0, 0]);
+    const told = misses(name, seen, AUTO_CASES[name].ticksPerSecond);
+    expect(told).toEqual(expect.arrayContaining(['戻してからの、熱が足りない 分 0', '戻してからの、足りない最大 ポイント 0']));
+    expect(told.filter((what) => /^(?:熱が足りない|足りない最大)/.test(what))).toEqual([]);
+    // 標準の値では、足りないのは、朝に戻した後だけ
+    const { values } = observeAuto(name, autoCaseJson(name, null));
+    expect([values['戻してからの、熱が足りない 分'], values['戻してからの、足りない最大 ポイント']]).toEqual([values['熱が足りない 分'], values['足りない最大 ポイント']]);
   });
 
   it('「より小さい」と書いた温度の差は、境ちょうどを通さない。ほかの幅は、両端を通す（付録 B.26 の 5C-02）', () => {

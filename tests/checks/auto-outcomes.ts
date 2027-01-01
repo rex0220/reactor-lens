@@ -58,7 +58,7 @@ export const AUTO_CASES = {
     change: () => {},
     // 値の組によっては、夜の間に抜ききる。朝までにまた入れば、朝にもう一度抜ききる（P109）
     kinds: ['scheduled・scheduled・rod-limit out', 'scheduled・rod-limit out・scheduled', 'scheduled・rod-limit out・scheduled・rod-limit out'],
-    rules: { '戻して 10 分後の棒 %': [0, 0], '戻してからの、差の底 K': [-22, -10], '熱が足りない 分': [30, 65], '足りない最大 ポイント': [4, 15], '終わりの棒 %': [20, 100], '終わりの差 K': [-1.5, 1.5, 'open'] },
+    rules: { '戻して 10 分後の棒 %': [0, 0], '戻してからの、差の底 K': [-22, -10], '戻してからの、熱が足りない 分': [30, 65], '戻してからの、足りない最大 ポイント': [4, 15], '熱が足りない 分': [30, 65], '足りない最大 ポイント': [4, 15], '終わりの棒 %': [20, 100], '終わりの差 K': [-1.5, 1.5, 'open'] },
   },
   '夜に下げて、朝に戻す、3 時間後に 740 ppm': {
     ...NIGHT,
@@ -101,7 +101,9 @@ export function observeAuto(name: AutoCaseName, json: Json, ticksPerSecond: numb
   const isNight = id === 'auto-night-1';
   let [turns, last] = [0, 0];
   let [gap, low, high, bottom] = [0, Infinity, 0, 1];
-  let [drop, lackTicks, lack, morning] = [0, 0, 0, Number.NaN];
+  let [drop, morning] = [0, Number.NaN];
+  /** 熱が足りない刻みの数と、足りない大きさの最大。始めからと、朝に戻し始めてから（付録 B.27 の 5F-01） */
+  const [whole, after] = [{ ticks: 0, most: 0 }, { ticks: 0, most: 0 }];
   const { state, events } = runTicks(plant, seconds, (now) => {
     use.see(now);
     const { way } = now.rodControl!;
@@ -110,14 +112,14 @@ export function observeAuto(name: AutoCaseName, json: Json, ticksPerSecond: numb
       last = way;
     }
     if (now.rod < bottom) bottom = now.rod;
-    if (isNight) {
-      // 熱が足りないかは、朝だけでなく、いつも見る（付録 B.25 の 5RA-03）
-      if (isShort(plant, now)) {
-        lackTicks += 1;
-        lack = Math.max(lack, shortageOf(plant, now));
+    const time = now.tick / ticksPerSecond;
+    // 熱が足りないかは、朝だけでなく、いつも見る（付録 B.25 の 5RA-03）
+    if (isNight && isShort(plant, now)) {
+      for (const lack of time > BACK ? [whole, after] : [whole]) {
+        lack.ticks += 1;
+        lack.most = Math.max(lack.most, shortageOf(plant, now));
       }
     }
-    const time = now.tick / ticksPerSecond;
     if (time <= TEN_MINUTES) return;
     const error = now.water - goalFor(now.load);
     gap = Math.max(gap, Math.abs(error));
@@ -129,7 +131,8 @@ export function observeAuto(name: AutoCaseName, json: Json, ticksPerSecond: numb
   const values: Values = { '終わりの熱出力 %': thermalPower(plant.kinetics, state.neutron, state.decay) * 100, '終わりの差 K': state.water - goalFor(state.load), '終わりの棒 %': state.rod * 100, '棒の底 %': bottom * 100, '向きを変えた 回': turns };
   if (seconds > TEN_MINUTES) Object.assign(values, { '10 分後からの、差の大きさ K': gap, '10 分後からの、核分裂の出力の底 %': low * 100, '10 分後からの、核分裂の出力の山 %': high * 100 });
   if (isNight) {
-    Object.assign(values, { '戻して 10 分後の棒 %': morning * 100, '戻してからの、差の底 K': drop, '熱が足りない 分': lackTicks / ticksPerSecond / 60, '足りない最大 ポイント': lack * 100 });
+    Object.assign(values, { '戻して 10 分後の棒 %': morning * 100, '戻してからの、差の底 K': drop });
+    for (const [when, { ticks, most }] of [['', whole], ['戻してからの、', after]] as const) Object.assign(values, { [`${when}熱が足りない 分`]: ticks / ticksPerSecond / 60, [`${when}足りない最大 ポイント`]: most * 100 });
     const limit = events.find(({ kind, tick }) => kind === 'rod-limit' && tick > BACK * ticksPerSecond);
     if (limit) values['抜ききる、戻し始めてから 秒'] = limit.tick / ticksPerSecond - BACK;
   }
@@ -170,7 +173,7 @@ export function checkAutoOutcomes(name: AutoCaseName, indexes: Iterable<number>,
 
 type NightName = Extract<AutoCaseName, `夜${string}`>;
 /** 0.1 秒の刻みと製品の刻みで、違ってよい大きさ。合否の境までの余裕より小さい（P112・P116） */
-const NEARNESS: Readonly<Record<string, number>> = { '抜ききる、戻し始めてから 秒': 5, '戻してからの、差の底 K': 0.1, '10 分後からの、差の大きさ K': 0.1, '熱が足りない 分': 0.1, '足りない最大 ポイント': 0.1, '棒の底 %': 0.5, '終わりの棒 %': 0.5, '終わりの差 K': 0.5 };
+const NEARNESS: Readonly<Record<string, number>> = { '抜ききる、戻し始めてから 秒': 5, '戻してからの、差の底 K': 0.1, '10 分後からの、差の大きさ K': 0.1, '戻してからの、熱が足りない 分': 0.1, '戻してからの、足りない最大 ポイント': 0.1, '熱が足りない 分': 0.1, '足りない最大 ポイント': 0.1, '棒の底 %': 0.5, '終わりの棒 %': 0.5, '終わりの差 K': 0.5 };
 /** 上の値が、4,096 通りの中で、いちばん大きい組と、いちばん小さい組。どちらかが、合否の境にいちばん近い（付録 C.36 の表） */
 const NEAREST: Readonly<Record<NightName, readonly number[]>> = {
   '夜に下げて、朝に戻す': [36, 111, 126, 127, 1030, 1088, 1138, 1164, 1174, 1192, 1273],

@@ -51,7 +51,7 @@ The last two move the rods automatically, and the two before them are the startu
 
 ![Pass criticality, at 1 hour: on the left, the waveforms of fission power, which climbs in a straight line on a scale where each line is 10 times the one below and then levels off at 2.2% of rated power, and of the total reactivity, which goes slightly over 0 and then falls back to nearly 0; on the right, an explanation that the fuel and the water warmed up and reactivity fell, the plant, the parts of reactivity and a table of the heat balance](docs/images/startup-en.png)
 
-![Overnight load dip, at 24 hours: on the left, the waveforms of the primary water temperature, which follows a target that moves with the load and falls far below it only in the morning, and of the rods, which come out during the night, are all the way out in the morning, and then go in again; on the right, an explanation of why automatic control moved the rods, the plant, the parts of reactivity with xenon and boron, and a table of the heat balance](docs/images/night-en.png)
+![Overnight load dip, at 24 hours: on the left, the waveforms of the primary water temperature, which follows a target that moves with the load and falls far below it only in the morning, and of the rods, which come out during the night, are all the way out in the morning, and then go in again; on the right, an explanation of why automatic control is not moving the rods, the plant, the parts of reactivity with xenon and boron, and a table of the heat balance](docs/images/night-en.png)
 
 ### Four experiments with a boiling water reactor
 
@@ -95,7 +95,7 @@ Everything runs in your browser. The state and the settings of the reactor are n
 | For the pressurized water reactor: the pressures for the automatic scram, the opening of the relief valve, the spray and the heater | [NRC training manual, section 10.2](https://www.nrc.gov/docs/ML1122/ML11223A287) |
 | The automatic scram at a fission power of 25%, used only in the startup experiments | [NRC training manual, section 12.2](https://www.nrc.gov/docs/ML1122/ML11223A301.pdf) |
 | The opening temperature of the dump valve | Set to the temperature at which the plant waits at 0 power in the [NRC training manual, section 1.2](https://www.nrc.gov/docs/ML1122/ML11223A195.pdf) |
-| For automatic rod control: the differences at which the rods start and stop, the ratio of their speeds, how strongly the mismatch counts, the range of the load, and a load that changes by 5% per minute | NRC training manual, section 8.1 |
+| For automatic rod control: the differences at which the rods start and stop, the ratio of their speeds, how strongly the mismatch counts, the range of the load, and a load that changes by 5% per minute | [NRC training manual, section 8.1](https://www.nrc.gov/docs/ML1122/ML11223A250.pdf) |
 | The half-lives of iodine and xenon, the shares made by fission, the effect of xenon in balance, and how fast it is used up by absorbing neutrons | Taken from, or fitted to the figures of, the [NRC training manual, section 2.1](https://www.nrc.gov/docs/ml1122/ml11223a207.pdf) |
 | The effect of boron | Chosen from the range in [chapter 4 of a design report](https://www.nrc.gov/docs/ml1034/ml103480532.pdf) of a pressurized water reactor submitted to the NRC |
 | How fast boron is diluted and added | Worked out from the flows in the [NRC training manual, section 4.1](https://www.nrc.gov/docs/ML0230/ML023030495.pdf) |

@@ -212,9 +212,10 @@ describe('公開した共有 URL（SHR-01・SHR-04、TST-04）', () => {
         const { plant, opening: { state, before } } = result.shared as Shared<'pwr'>;
         return { plant, state, before: before ?? null };
       });
-      // 棒の動き。止まっているところから、入れる・抜く、止まる、向きが変わる。できごとは無い
-      const ways = new Set(pairs.map(({ state, before }) => (before ? `${before.rodControl!.way} → ${state.rodControl!.way}` : '')));
-      for (const way of ['0 → 1', '1 → 0', '0 → -1', '-1 → 0', '1 → 1', '-1 → -1']) expect([way, ways.has(way)]).toEqual([way, true]);
+      // 棒の動き。止まっているところから、入れる・抜く、止まる、止まらずに向きが変わる、動き続ける。できごとの無い区間だけで、そろうこと（5F-02）
+      const quiet = lines.map(({ cause, events }) => cause === 'section' && events.length === 0);
+      const ways = new Set(pairs.map(({ state, before }, i) => (before && quiet[i] ? `${before.rodControl!.way} → ${state.rodControl!.way}` : '')));
+      for (const way of ['0 → 1', '1 → 0', '0 → -1', '-1 → 0', '1 → -1', '-1 → 1', '1 → 1', '-1 → -1']) expect([way, ways.has(way)]).toEqual([way, true]);
       // 切って始める・途中で切る・手で決めた所へ動いている途中・入れ直す、負荷が動いている途中、すべて抜けている・すべて入っている、スクラムの後
       const isManual = ({ controls, scram }: State): boolean => controls.rod !== null && scram === null;
       const has: Readonly<Record<string, (plant: Plant, state: State, before: State | null) => boolean>> = {
