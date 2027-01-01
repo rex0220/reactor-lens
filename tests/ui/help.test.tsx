@@ -263,7 +263,7 @@ describe('閉じる（HLP-03）', () => {
 
   it('閉じた知らせは 1 回だけ。送った直後で、scroll がまだ届いていなくても、いまの位置を渡す', () => {
     const onClose = vi.fn();
-    render(<StrictMode><HelpDialog language="ja" start={{ tab: 'about', top: 30 }} onClose={onClose} /></StrictMode>);
+    render(<StrictMode><HelpDialog language="ja" start={{ tab: 'about', top: 30 }} sample={null} onClose={onClose} /></StrictMode>);
     expect(reading()).toEqual([J.about, 30]);
     content().scrollTop = 194;
     pressEscape();

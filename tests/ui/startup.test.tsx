@@ -149,11 +149,11 @@ describe('6 つの計測（UI-26）', () => {
 
 describe('解説の欄（UI-05・UI-27）', () => {
   const lines = (): readonly (readonly [seen: string, read: string])[] =>
-    [...region('解説').querySelectorAll('p')].filter((p) => p.closest('[role=status]') === null).map((p) => [visible(p), p.querySelector('.sr-only')?.textContent ?? p.textContent]);
+    [...region('解説').querySelectorAll('p')].filter((p) => p.closest('[role=status], [data-guide]') === null).map((p) => [visible(p), p.querySelector('.sr-only')?.textContent ?? p.textContent]);
 
-  it('始まりは、止まっていることと、予定の操作と、案内。熱が出る前の「10⁻⁸」には、読み上げの字を付ける', () => {
+  it('始まりは、予定の操作と、止まっていることと、案内。熱が出る前の「10⁻⁸」には、読み上げの字を付ける', () => {
     open(APPROACH);
-    expect(lines().map(([seen]) => seen)[0]).toMatch(/^制御棒が全部入っていて、反応度は、臨界より 2,581\.4 pcm 低い値です。/);
+    expect(lines().map(([seen]) => seen)[1]).toMatch(/^制御棒が全部入っていて、反応度は、臨界より 2,581\.4 pcm 低い値です。/);
     expect(lines().every(([seen, read]) => seen === read)).toBe(true);
     press('スクラム');
     step('1 秒');

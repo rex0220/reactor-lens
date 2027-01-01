@@ -22,5 +22,5 @@ export { initialState, inspect, skippedIn } from './reactors';
 export { advance, type Advance, isMajor, SECTION_LENGTHS, type SectionLength, type SectionRun, startSection, stateAt, type Watcher } from './section';
 export { type ControlResult, withControls } from './controls';
 export type { Cause, HistoryRecord } from './record';
-export { LAST_TICK, restoreState } from './restore';
+export { isStart, LAST_TICK, restoreState } from './restore';
 export { type Computation, createSession, DEFAULT_HISTORY_LIMIT, type Done, type Halt, type Interrupted, type Opening, type Session, type SessionOptions, type Stop } from './session';

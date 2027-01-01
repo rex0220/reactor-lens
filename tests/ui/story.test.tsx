@@ -11,11 +11,11 @@ import { plantFor } from './stage';
 
 // 解説の欄（UI-05・UI-12。設計書 5.9）。文そのものは story.test.ts、書き換える時刻は teller.test.ts で調べる。
 
-/** 見出しと、本文の段落。英語に切り替えていれば、英語の欄 */
+/** 見出しと、本文の段落。見どころ（guide.test.tsx で調べる）は除く。英語に切り替えていれば、英語の欄 */
 function panel(name = '解説'): readonly string[] {
   const story = region(name);
   const heading = within(story).getAllByRole('heading').map(({ textContent }) => textContent);
-  return [...heading, ...[...story.querySelectorAll('p')].filter((p) => p.closest('[role=status]') === null).map(({ textContent }) => textContent)];
+  return [...heading, ...[...story.querySelectorAll('p')].filter((p) => p.closest('[role=status], [data-guide]') === null).map(({ textContent }) => textContent)];
 }
 
 describe('解説の欄（UI-05）', () => {
@@ -29,7 +29,10 @@ describe('解説の欄（UI-05）', () => {
       for (const [language, button, name] of [['en', 'English', 'What happened'], ['ja', '日本語', '解説']] as const) {
         press(button);
         const { headline, topics, events } = tellStory(teller.story, TEXTS[language]);
-        expect(panel(name)).toEqual([headline, ...topics, ...(events === null ? [] : [events])]);
+        // 始めは、予定の操作だけを、いちばん前に移す（P135）。ほかは、話題の順のまま
+        const isFirst = ({ kind }: { readonly kind: string }): boolean => player.subject.state.tick === 0 && kind === 'planned';
+        const told = [true, false].flatMap((first) => topics.filter((_, i) => isFirst(teller.story.topics[i]!) === first));
+        expect(panel(name)).toEqual([headline, ...told, ...(events === null ? [] : [events])]);
       }
     };
     check();
@@ -86,10 +89,10 @@ describe('解説の欄（UI-05）', () => {
     choose('rod-out-1');
     press('▶ Run');
     const seen: (string | null)[] = [];
-    const heading = within(region('解説')).getByRole('heading');
     for (let count = 0; count < 300; count += 1) {
       pass(1);
-      if (seen.at(-1) !== heading.textContent) seen.push(heading.textContent);
+      const { textContent } = within(region('解説')).getByRole('heading');
+      if (seen.at(-1) !== textContent) seen.push(textContent);
     }
     // 描画 300 回は、約 5 秒。始まりの解説と、その後の 4〜5 回
     expect([seen[0], seen.length >= 5, seen.length <= 6]).toEqual(['始まり（0 秒）', true, true]);

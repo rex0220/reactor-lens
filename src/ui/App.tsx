@@ -7,6 +7,7 @@ import { ControlPanel } from './panels/ControlPanel';
 import { CopyButton } from './panels/CopyButton';
 import { FigurePanel, MiniFigures } from './panels/Figures';
 import { Header } from './panels/Header';
+import type { HelpHandle } from './panels/HelpButton';
 import { MetersPanel } from './panels/MetersPanel';
 import { NoticeBar } from './panels/NoticeBar';
 import { StoryPanel } from './panels/StoryPanel';
@@ -20,6 +21,7 @@ export function App() {
   const { player, teller } = handle;
   const { sample, look, see, notice, copy } = experiment;
   const copyButton = useRef<HTMLButtonElement>(null);
+  const help = useRef<HelpHandle>(null);
   /** 知らせを閉じる。閉じるボタンが消えても、キーボードの位置を失わないように、コピーのボタンへ移す */
   const closeNotice = (): void => {
     copyButton.current?.focus();
@@ -27,14 +29,14 @@ export function App() {
   };
   return (
     <div className={['page', ...(player.plant.slow === null ? [] : ['slow']), ...(player.plant.rodControl === null ? [] : ['auto'])].join(' ')}>
-      <Header text={text} language={language} onLanguage={setLanguage} sample={sample} onSample={experiment.choose}>
+      <Header text={text} language={language} onLanguage={setLanguage} sample={sample} onSample={experiment.choose} help={help}>
         <CopyButton ref={copyButton} copy={copy} isLocked={player.working !== null} text={text} />
       </Header>
       <NoticeBar notice={notice} onClose={closeNotice} text={text} />
       <ControlPanel {...handle} text={text} />
       <main className="screen">
         <div className="lead">
-          <StoryPanel player={player} teller={teller} text={text} />
+          <StoryPanel player={player} teller={teller} sample={sample} help={help} text={text} />
           <FigurePanel handle={handle} look={look} onLook={see} text={text} />
         </div>
         <ChangesPanel {...handle} rebuild={experiment.rebuild} text={text} />

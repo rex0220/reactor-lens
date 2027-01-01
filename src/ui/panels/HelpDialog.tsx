@@ -1,30 +1,31 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from 'react';
+import { SAMPLE_IDS, type SampleId } from '../../samples';
 import type { Language } from '../../text';
-import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTab, type HelpTexts, README_URLS } from '../../text/help';
+import { HELP_TABS, HELP_TEXTS, type HelpSection, type HelpTab, type HelpTexts, README_URLS } from '../../text/help';
+import { Marked } from './Marked';
 
 // 使い方の案内のダイアログ（HLP-01〜04、docs/architecture.md 5.13）。
 // ブラウザーの `<dialog>` を `showModal()` で開く。後ろの操作を止めることと、Esc で閉じることは、ブラウザーに任せる。
 
-/** 印の付いた文 */
-function Marked({ text }: { readonly text: string }) {
-  return helpParts(text).map(({ kind, text: part }, i) => {
-    if (kind === 'text') return part;
-    return (
-      <strong key={i} className="font-semibold text-accent">
-        {part}
-      </strong>
-    );
-  });
+interface SectionProps extends HelpSection {
+  /** 行が実験の見どころなら、行の順に並べた、その実験 */
+  readonly samples?: readonly SampleId[];
+  /** 印を付ける実験 */
+  readonly marked?: SampleId | null;
 }
-
 /** 見出しと、名前と説明の並び。狭い窓では、名前の下に説明を置く */
-const Section = ({ heading, rows, note }: HelpSection) => (
+const Section = ({ heading, rows, note, samples, marked = null }: SectionProps) => (
   <section className="mt-4 first:mt-0">
     <h3 className="mb-1.5 font-semibold text-muted">{heading}</h3>
     <dl>
-      {rows.map(([name, text, look]) => (
-        <div key={name} className="grid gap-x-4 border-t border-raised py-1.5 sm:grid-cols-[12rem_minmax(0,1fr)]">
-          <dt className="font-semibold">
+      {rows.map(([name, text, look], i) => (
+        <div
+          key={name}
+          data-sample={samples?.[i]}
+          className={`grid gap-x-4 border-t border-raised py-1.5 sm:grid-cols-[12rem_minmax(0,1fr)]${marked !== null && samples?.[i] === marked ? ' -mx-2 px-2 shadow-[inset_3px_0_0_var(--color-accent)]' : ''}`}
+        >
+          {/* 実験の行は、見どころのボタンから開いたときに、フォーカスを受ける。Tab では止まらない */}
+          <dt tabIndex={samples === undefined ? undefined : -1} className="font-semibold">
             <Marked text={name} />
           </dt>
           <dd>
@@ -47,7 +48,7 @@ const Section = ({ heading, rows, note }: HelpSection) => (
 );
 
 /** 「はじめに」: 番号の付いた手順、補足、炉型ごとの実験の見どころ */
-const Start = ({ start: { intro, before, steps, experiments, notes } }: Pick<HelpTexts, 'start'>) => (
+const Start = ({ start: { intro, before, steps, experiments, notes }, marked }: Pick<HelpTexts, 'start'> & { readonly marked: SampleId | null }) => (
   <>
     <p>
       <Marked text={intro} />
@@ -80,8 +81,8 @@ const Start = ({ start: { intro, before, steps, experiments, notes } }: Pick<Hel
         </li>
       ))}
     </ul>
-    <Section {...experiments.pwr} />
-    <Section {...experiments.bwr} />
+    <Section {...experiments.pwr} samples={SAMPLE_IDS.pwr} marked={marked} />
+    <Section {...experiments.bwr} samples={SAMPLE_IDS.bwr} marked={marked} />
   </>
 );
 
@@ -107,17 +108,21 @@ export interface Reading {
 }
 interface HelpDialogProps {
   readonly language: Language;
-  /** 初めに見せる所 */
+  /** 初めに見せる所。`sample` があれば、使わない */
   readonly start: Reading;
+  /** 初めに見せる実験の見どころ。その行に印を付けて、フォーカスを置く（UI-34） */
+  readonly sample: SampleId | null;
   /** 閉じたら、1 回だけ呼ぶ。読んでいた所を渡す */
   readonly onClose: (reading: Reading) => void;
 }
 
 /** 使い方の案内。描かれたら開き、閉じたら onClose を呼ぶので、親が外す。 */
-export function HelpDialog({ language, start, onClose }: HelpDialogProps) {
+export function HelpDialog({ language, start, sample, onClose }: HelpDialogProps) {
   const text = HELP_TEXTS[language];
   const id = useId();
-  const [tab, setTab] = useState(start.tab);
+  const [tab, setTab] = useState(sample === null ? start.tab : 'start');
+  /** 印を付けている実験。タブを替えたら、消す */
+  const [marked, setMarked] = useState(sample);
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   /** 送った量。閉じた後は 0 と読めるので、送るたびに覚える */
@@ -131,9 +136,17 @@ export function HelpDialog({ language, start, onClose }: HelpDialogProps) {
     // StrictMode は、この処理を 2 回行う。後始末で閉じると、close が来て、親が外してしまう
     if (current === null || current.open) return;
     current.showModal();
-    if (panel.current !== null) panel.current.scrollTop = top.current;
+    const pane = panel.current;
+    const row = sample === null ? null : current.querySelector(`[data-sample="${sample}"]`);
+    if (pane !== null && row !== null) {
+      // 行を、中身の上の端に合わせる。終わりのほうの行は、そこまで送れないので、印で見分ける
+      pane.scrollTop = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+      row.querySelector<HTMLElement>('dt')?.focus();
+      return;
+    }
+    if (pane !== null) pane.scrollTop = top.current;
     current.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-  }, []);
+  }, [sample]);
 
   /** 閉じて、すぐに親に知らせる。close の出来事は後から届く */
   const finish = (): void => {
@@ -155,6 +168,7 @@ export function HelpDialog({ language, start, onClose }: HelpDialogProps) {
   const choose = (next: HelpTab): void => {
     if (next === tab) return;
     top.current = 0;
+    setMarked(null);
     setTab(next);
   };
 
@@ -224,7 +238,7 @@ export function HelpDialog({ language, start, onClose }: HelpDialogProps) {
           }}
           className="scroll-pane min-h-32 flex-1 overscroll-contain px-4 wrap-anywhere py-3 focus-visible:-outline-offset-2"
         >
-          {tab === 'start' ? <Start start={text.start} /> : text[tab].map((section) => <Section key={section.heading} {...section} />)}
+          {tab === 'start' ? <Start start={text.start} marked={marked} /> : text[tab].map((section) => <Section key={section.heading} {...section} />)}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-2">
           <a href={README_URLS[language]} target="_blank" rel="noopener noreferrer" className="text-accent underline">
