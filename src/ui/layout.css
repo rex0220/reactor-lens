@@ -237,6 +237,16 @@
   .meters > :nth-child(n + 4) .meter-note {
     display: none;
   }
+  /* 自動の調整の実験では、目標の温度（6 つ目）を、いつも見せる。増える 1 行のぶんは、行の高さを詰めて取る（9.8） */
+  .auto .meters > :nth-child(6) .meter-note {
+    display: block;
+  }
+  .auto .meters dd {
+    line-height: 1.125rem;
+  }
+  .auto .meters .meter-note {
+    line-height: 0.875rem;
+  }
 }
 
 /* 幅 1200 ピクセルからの横長。計測をいちばん下の 1 行にして、高さ 600 ピクセルから収める */

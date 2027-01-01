@@ -1,5 +1,6 @@
 // 解説のテストで使う道具（UI-05・UI-15）
 import { type Change, type HistoryRecord, inspect, type Plant, readRodControl, type SectionLength, type State, stateAt } from '../src/engine/pwr-only';
+import { reactorOf } from '../src/engine/reactors';
 import { explain, findPast, joinDigests, type Point, pointOf, type Topic } from '../src/explain';
 import { createPlayer } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';
@@ -7,6 +8,7 @@ import { SAMPLES } from '../src/samples';
 import { plantOf, type SlowSampleId } from './helpers';
 import { quickly } from './jump';
 import { type Counts, counts, isOperation, judge, latest, type Lead, readable, trace, type Traced } from './judge';
+import { judgeHand } from './judge-auto';
 import { waterWatch } from './judge-slow';
 import type { Digest, Player, Story } from './pwr';
 
@@ -125,6 +127,17 @@ export function checker(sum: Counts): (at: ReturnType<typeof stage>, from?: numb
     wasCalm = isCalm;
   };
 }
+/** 操作だけの、いまの記録の解説を、いまの値と比べる。自動の調整を計算する原子炉だけ（9.12） */
+export function checkHand({ player, tell }: ReturnType<typeof stage>, { auto }: Counts): void {
+  const { plant, record } = player;
+  if (plant.rodControl === null || record.cause.kind !== 'control') return;
+  const story = tell();
+  readable(story);
+  const claim = (isTrue: boolean, what: string): void => {
+    if (!isTrue) throw new Error(`${what}（${JSON.stringify(record.cause)}、${story.topics.map(({ kind }) => kind).join()}）`);
+  };
+  judgeHand(plant, player.recordAt(record.position - 1).state, record, story, reactorOf<'pwr'>(plant).glanceAt(plant, record.state), claim, auto);
+}
 /** 0.1 秒の刻みの原子炉。何十時間も進めるため。製品の刻みでは、explain-valley.test.ts と explain-calm.test.ts で調べる */
 export const quick = (id: SlowSampleId): Plant => quickly(plantOf(SAMPLES[id]));
 /** 話題の数。区間の長さごと */
@@ -162,14 +175,17 @@ export const MOVED_AFTER_CALM = '落ち着いた後の 60 秒で動いた（境�
 function stays(plant: Plant, from: State, { auto }: Counts): void {
   const end = from.tick + 60 * plant.ticksPerSecond;
   if ((plant.schedule[from.applied]?.tick ?? Infinity) < end) return;
+  // 棒が動いて、もとの位置に戻っても見つけられるように、自動の調整では、すべての刻みを見る
+  const reach = plant.rodControl === null ? 12 * plant.ticksPerSecond : 1;
   for (let state = from; state.tick < end; ) {
-    state = stateAt(plant, state, state.tick + 12 * plant.ticksPerSecond);
-    const moved = Math.abs(inspect(plant, state).power - inspect(plant, from).power) / plant.rated.power;
+    state = stateAt(plant, state, state.tick + reach);
     if (plant.rodControl !== null && state.rod !== from.rod) {
       if (Math.abs(readRodControl(plant, from)!.total) < plant.rodControl.start - CLOSE) throw new Error(`落ち着いていると書いた後に、自動の調整が棒を動かした（${from.tick} → ${state.tick}）`);
       auto[MOVED_AFTER_CALM] = (auto[MOVED_AFTER_CALM] ?? 0) + 1;
       return;
     }
+    if ((state.tick - from.tick) % (12 * plant.ticksPerSecond) !== 0) continue;
+    const moved = Math.abs(inspect(plant, state).power - inspect(plant, from).power) / plant.rated.power;
     if (moved >= 0.0005) throw new Error(`落ち着いていると書いた後に、熱出力が ${moved} 動いた（${from.tick} → ${state.tick}）`);
   }
 }

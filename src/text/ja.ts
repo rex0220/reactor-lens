@@ -341,7 +341,7 @@ export const ja = {
   /** 制御棒の自動の調整の解説（設計書 9.9）。温度は単位まで、量はポイントの数だけ */
   rodStory: {
     auto: {
-      on: (goal: string, start: string) => `制御棒の自動の調整が入っています。水の温度の目標は、いまの負荷では ${goal} です。差が ${start} に届くと、制御棒を動かします。`,
+      on: (goal: string, start: string) => `制御棒の自動の調整が入っています。水の温度の目標は、いまの負荷では ${goal} です。水の温度と目標の差に、核分裂の出力と負荷の食い違いの分を足した大きさが、${start} に届くと、制御棒を動かします。`,
       off: '制御棒の自動の調整は、切ってあります。制御棒は、手で動かします。',
     },
     route: {
@@ -371,6 +371,8 @@ export const ja = {
     },
     reactivity: {
       alone: (words: RodReactivityWords) => `反応度も、制御棒の分${words.isMixed ? '（手で動かした分も含みます）' : ''}だけ、${words.total} pcm 動きました。`,
+      /** 棒の分と合計の数が違うとき */
+      mostly: ({ rods, total, isMixed }: RodReactivityWords) => `反応度は、おもに制御棒の分（${rods} pcm${isMixed ? '。手で動かした分も含みます' : ''}）で、差し引き ${total} pcm 動きました。`,
       cancelled: (words: RodReactivityWords) => `反応度は、${mixed(words)} pcm が打ち消し合い、合わせて ${words.total} pcm でした。`,
       net: (words: RodReactivityWords) => `反応度は、${mixed(words)} pcm で、差し引き ${words.total} pcm 動きました。`,
       against: (part: string) => `${part}と制御棒の分は、打ち消し合う向きです。`,
@@ -384,7 +386,7 @@ export const ja = {
     },
     lack: {
       main: ({ most, time, now, isNow }: LackWords) =>
-        `蒸気の圧力が下がり、タービンの弁を全開にしても、使える熱が、負荷に届き${now === null ? 'ませんでした' : 'ません'}。${now !== null && isNow ? `足りないのは、いまが最大で、定格の ${most} です。` : `足りないのは、最大で定格の ${most}（${time}）${now === null ? 'でした。いまは、足りています。' : `、いまは ${now} です。`}`}`,
+        `蒸気の圧力が下がり、タービンの弁を全開にしても、使える熱が、負荷に届き${now === null ? 'ませんでした' : 'ません'}。${now !== null && isNow !== false ? `足りないのは、いま${isNow ? 'が最大で' : ''}、定格の ${most} です。` : `足りないのは、最大で定格の ${most}（${time}）${now === null ? 'でした。いまは、足りています。' : `、いまは ${now} です。`}`}`,
     },
     still: {
       short: (words: StillWords, start: string) => `${sumOf(words)} です。大きさが、動かし始める ${start} に届いていないので、自動の調整は、制御棒を動かしません。`,

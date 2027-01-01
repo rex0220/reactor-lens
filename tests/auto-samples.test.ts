@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, inspect, type Plant, type PlantEvent, readRodControl, type State } from '../src/engine/pwr-only';
 import { compilePlant } from '../src/engine/definition/compile';
+import { heatFlows } from '../src/engine/thermal';
 import { SAMPLES } from '../src/samples';
-import { AUTO_CASES, type AutoCaseName, autoCaseJson, checkAutoOutcomes, distinctAuto, goalFor, observeAuto } from './checks/auto-outcomes';
+import { AUTO_CASE_NAMES, AUTO_CASES, type AutoCaseName, autoCaseJson, checkAutoOutcomes, distinctAuto, goalFor, isShort, misses, observeAuto, shortageOf } from './checks/auto-outcomes';
 import { every } from './checks/report';
 import { COARSE } from './checks/slow-outcomes';
 import { AUTO_SAMPLE_IDS, autoJson, autoSlowJson, COMBINATIONS, flat, type Json, plantOf, put } from './helpers';
@@ -163,5 +164,34 @@ describe('結末を調べる道具（TST-22）', () => {
     // 薄めすぎると、入れきって、沸騰の端に着く
     const over = told('夜に下げて、朝に戻す、3 時間後に 740 ppm', put('schedule', [{ at: 10, set: { boron: 1 } }]));
     expect(over.slice(0, 2)).toEqual(['7: できごと scheduled・rod-limit in・range-end boiling', '7: 最後まで進まない']);
+  });
+
+  it('「より小さい」と書いた温度の差は、境ちょうどを通さない。ほかの幅は、両端を通す（付録 B.26 の 5C-02）', () => {
+    for (const name of AUTO_CASE_NAMES) {
+      const { kinds: [kinds], rules, seconds } = AUTO_CASES[name];
+      const state = { tick: seconds * 10 };
+      const middle = Object.fromEntries(Object.entries(rules).map(([key, [low, high]]) => [key, high === Infinity ? low + 1 : (low + high) / 2]));
+      const isTold = (key: string, value: number): boolean => misses(name, { kinds, state, values: { ...middle, [key]: value } }, 10).length > 0;
+      expect(misses(name, { kinds, state, values: middle }, 10)).toEqual([]);
+      for (const [key, [low, high, ends]] of Object.entries(rules) as [string, readonly [number, number, 'open'?]][]) {
+        const near = 1e-9 * Math.max(1, Math.abs(low));
+        expect([key, isTold(key, low - near), isTold(key, low), isTold(key, low + near)]).toEqual([key, true, ends === 'open', low === high]);
+        if (high < Infinity) expect([key, isTold(key, high - near), isTold(key, high), isTold(key, high + near)]).toEqual([key, low === high, ends === 'open', true]);
+      }
+    }
+    const open = AUTO_CASE_NAMES.flatMap((name) => Object.entries(AUTO_CASES[name].rules).flatMap(([key, [, , ends]]: readonly [string, readonly [number, number, 'open'?]]) => (ends === 'open' ? [`${name}: ${key}`] : [])));
+    expect(open).toEqual(['自動で温度を合わせる: 終わりの差 K', '自動で温度を合わせる、係数がどちらも 0: 10 分後からの、差の大きさ K', '夜に下げて、朝に戻す: 終わりの差 K']);
+  });
+
+  it('熱の不足は、足りていれば、丸めても、ちょうど 0。足りなければ、どんなに小さくても 0 より大きい（付録 B.26 の 5C-01）', () => {
+    const plant = plantOf(SAMPLES['auto-night-1']);
+    const state = initialState(plant);
+    const at = (load: number): number => shortageOf(plant, { ...state, load });
+    const loads = Array.from({ length: 86 }, (_, i) => 0.15 + i / 100);
+    expect(loads.map(at)).toEqual(loads.map(() => 0));
+    // 弁を全開にしたときに、タービンが使える熱（定格を 1 とする）の、すぐ手前と、すぐ先
+    const most = heatFlows(plant, state, 99).turbine / plant.rated.power;
+    expect([most > 1, at(most - 1e-10), at(most + 1e-10) > 0, at(most + 1e-10) < 1e-9]).toEqual([true, 0, true, true]);
+    expect([most - 1e-10, most, most + 1e-10].map((load) => isShort(plant, { ...state, load }))).toEqual([false, false, true]);
   });
 });

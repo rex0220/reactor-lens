@@ -181,8 +181,8 @@ export type RodEnd =
   | { readonly kind: 'below'; readonly total: number; readonly isNear: boolean };
 /** 棒の動いた区間の、反応度の内訳の差。`rest` は、並べなかった分の和で、書いた桁で 0 なら null */
 export interface RodReactivity {
-  /** 棒の分だけ、打ち消し合った、差し引き */
-  readonly how: 'alone' | 'cancelled' | 'net';
+  /** 棒の分だけ、おもに棒の分（ほかの分は、合計の数にだけ出る）、打ち消し合った、差し引き */
+  readonly how: 'alone' | 'mostly' | 'cancelled' | 'net';
   readonly rods: number;
   readonly listed: readonly { readonly part: Part; readonly change: number }[];
   readonly rest: number | null;
@@ -208,12 +208,12 @@ export type RodTopic =
     }
   /**
    * もう動かせないことと、タービンが使える熱が負荷に足りないこと。両方とも null にはならない。
-   * `parts` は、始めからの反応度で、書いた桁で 0 のものは除く。`size` は、区間の中の最大（定格を 1 とする）で、`isNow` は、いまが最大か
+   * `parts` は、始めからの反応度で、書いた桁で 0 のものは除く。`size` は、区間の中の最大（定格を 1 とする）で、`isNow` は、いまが最大か。前の記録を見ないので分からなければ null
    */
   | {
       readonly kind: 'rods-limit';
       readonly stuck: { readonly side: Side; readonly error: number; readonly water: number; readonly parts: readonly { readonly part: 'moderator' | 'xenon' | 'boron'; readonly reactivity: number }[] } | null;
-      readonly lack: { readonly size: number; readonly tick: number; readonly now: number; readonly isNow: boolean } | null;
+      readonly lack: { readonly size: number; readonly tick: number; readonly now: number; readonly isNow: boolean | null } | null;
     }
   /**
    * 動かしていないわけ。`short` は、合計が、動かし始める境に届いていない。`near` は、そのすぐ手前。

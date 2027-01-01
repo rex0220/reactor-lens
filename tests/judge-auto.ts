@@ -132,7 +132,7 @@ function reactivityIn(glances: readonly Glance[], isMixed: boolean, claim: Claim
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   const [listed, rest] = [others.slice(0, 2), others.slice(2).reduce((all, { change }) => all + change, 0)];
   const largest = Math.max(Math.abs(rods), Math.abs(others[0]?.change ?? 0));
-  const how = others.length === 0 ? 'alone' : Math.abs(total) * 10 < largest ? 'cancelled' : 'net';
+  const how = others.length === 0 ? (pcm(rods) === pcm(total) ? 'alone' : 'mostly') : Math.abs(total) * 10 < largest ? 'cancelled' : 'net';
   const first = others[0];
   const against = how === 'net' && (first?.part === 'xenon' || first?.part === 'boron') && Math.sign(first.change) !== Math.sign(rods) ? first.part : null;
   // 並べた数の和と、書いた合計の違いは、丸めの分まで
@@ -153,7 +153,8 @@ function limitsIn(plant: Plant, state: State, glances: readonly Glance[]): Limit
   return {
     kind: 'rods-limit',
     stuck: isStuck ? { side, error, water: inspect(plant, state).water, parts } : null,
-    lack: digit(size * 100) === 0 ? null : { size, tick: most.tick, now, isNow: most.tick === state.tick },
+    // 1 つの刻みしか見ていなければ、いまが最大かは分からない
+    lack: digit(size * 100) === 0 ? null : { size, tick: most.tick, now, isNow: glances.length === 1 ? null : most.tick === state.tick },
   };
 }
 /** 動いていない区間の終わりの、動かないわけか、これから動かすこと */
@@ -205,6 +206,8 @@ export function judgeAuto(plant: Plant, records: readonly HistoryRecord[], { hea
   const others = glances.slice(1).reduce((all, { rod }, i) => all + (controlOf(glances[i]!).isAuto ? 0 : rod - glances[i]!.rod), 0);
   claim(Math.abs(sum(moves, 'in') - sum(moves, 'out') + others - (glances.at(-1)!.rod - glances[0]!.rod)) < 1e-12, 'わけごとの量の和が、棒の動いた量と違う');
   claim(isMixed || moves.length === 0 || others === 0, '手で動かした分が混ざっているのに、分けていない');
+  // 切っただけ、入れ直しただけなら、手動の刻みで動いていない（付録 B.26 の 5D-02）
+  const isByHand = Math.abs(others) > 1e-9;
   for (const { side, cause, control: { error, lead, total } } of moves) claim((cause === 'warmth' ? error : lead) * signOf(side) >= Math.abs(total) / 2 - 1e-12, 'わけの向きか、大きさ');
   const next = state.scram === null ? nextWay(plant, state) : null;
   if (next !== null && state.controls.rod === null) claim(next === control.way, '次の刻みで動く向き');
@@ -220,7 +223,7 @@ export function judgeAuto(plant: Plant, records: readonly HistoryRecord[], { hea
       goal: digit(goals[0] - 273.15) !== digit(goals[1] - 273.15) && why.causes.some(({ cause }) => cause === 'warmth') ? goals : null,
       limit,
       end: endIn(plant, state, glances, moves, claim),
-      reactivity: state.scram === null ? reactivityIn(glances, isMixed, claim) : null,
+      reactivity: state.scram === null ? reactivityIn(glances, isByHand, claim) : null,
     };
   };
   const [move, limits] = [moved(), limitsIn(plant, state, glances)];
@@ -260,6 +263,14 @@ export function judgeAuto(plant: Plant, records: readonly HistoryRecord[], { hea
     claim(cause.cause === 'warmth' ? digit(cause.at.error) * way > 0 : (digit(cause.at.mismatch * 100) - digit(cause.at.usual * 100)) * way >= 0.7, 'わけに添えた値の大小');
   }
 
+  // 棒の分の数は、「棒の動き」と、区間の全体を書いた熱出力の段落とで同じ（付録 B.26 の 5D-04）
+  for (const topic of topics) {
+    if (topic.kind !== 'power' || topic.extreme !== null || !('mover' in topic.leg) || topic.leg.mover?.part !== 'rods' || !move?.reactivity) continue;
+    const { how, rods, total } = move.reactivity;
+    claim(pcm(topic.leg.mover.change) === pcm(how === 'alone' ? total : rods), '棒の分の数が、2 つの段落で違う');
+    count('棒の分を、2 つの段落に書いた');
+  }
+
   // 段落の終わりに添える文
   const added: Addition[] = [];
   const isMoving = state.load !== state.controls.load && state.scram === null;
@@ -286,6 +297,7 @@ export function judgeAuto(plant: Plant, records: readonly HistoryRecord[], { hea
     if (topic.kind === 'rods-moved') {
       count(`位置 ${topic.route.kind}`);
       count(`終わり ${topic.end.kind}${topic.end.kind === 'below' && topic.end.isNear ? '（すぐ手前）' : ''}`);
+      if (isMixed && state.scram === null) count(isByHand ? '手で動かした分が混ざる' : '入り切りだけ');
       if (topic.reactivity !== null) count(`反応度 ${topic.reactivity.how}${topic.reactivity.against === null ? '' : `（${topic.reactivity.against}）`}`);
       count(`わけ ${topic.why.side} ${topic.why.causes.map(({ cause }) => cause).join('・')}`);
       if (topic.limit !== null && topic.end.kind !== 'stuck' && topic.end.kind !== 'limit') count('端に着いて、離れた');
@@ -296,4 +308,29 @@ export function judgeAuto(plant: Plant, records: readonly HistoryRecord[], { hea
   }
   for (const { kind } of additions) count(`添える ${kind}`);
   if (isManual) count('手動');
+}
+
+/** 操作だけの記録の解説（9.9）。棒を触ったときに書くことを、いまの値から別に求める（付録 B.26 の 5D-01） */
+export function judgeHand(plant: Plant, before: State, { cause, state }: HistoryRecord, { topics, additions }: Story, glance: Glance, claim: Claim, counts: AutoCounts): void {
+  const { controls: { rod }, scram } = state;
+  const isTouched = cause.kind === 'control' && 'rod' in cause.change;
+  const { total, way } = controlOf(glance);
+  const isAtEnd = Math.abs(total) >= plant.rodControl!.start && state.rod === (total > 0 ? 1 : 0);
+  const want = ((): Topic | null => {
+    if (!isTouched || scram !== null) return null;
+    if (rod !== null) return rod === state.rod && before.controls.rod === null ? { kind: 'rods-held', rod } : null;
+    const limits = limitsIn(plant, state, [glance]);
+    claim(!isAtEnd || (limits !== null && limits.stuck !== null && way === 0), '端にいて、境に届いているのに、読み出しが「動けない」になっていない');
+    return limits !== null && limits.stuck !== null ? limits : stillIn(plant, [glance]);
+  })();
+  const told = topics.filter(({ kind }) => kind.startsWith('rods-'));
+  const gap = different(told, want === null ? [] : [want]);
+  claim(gap === null, `操作だけの記録に書いた、棒のこと（${gap}）`);
+  claim(want === null || topics[1] === told[0], '操作のすぐ次に書いていない');
+  const pending = topics.flatMap((topic) => (topic.kind === 'pending' ? topic.what : []));
+  claim(pending.includes('rods') === ((isTouched && want === null) || (cause.kind === 'control' && 'scram' in cause.change)) || topics.length === 3, '棒の位置が、まだ変わっていないこと');
+  const isMoving = state.load !== state.controls.load && scram === null && cause.kind === 'control' && 'load' in cause.change;
+  claim(additions.length === (isMoving ? 1 : 0), '操作だけの記録に添える文');
+  if (want?.kind === 'rods-limit') counts[`操作だけ 端 ${want.stuck!.side}`] = (counts[`操作だけ 端 ${want.stuck!.side}`] ?? 0) + 1;
+  else if (want !== null) counts[`操作だけ ${want.kind === 'rods-still' ? want.state : want.kind}`] = (counts[`操作だけ ${want.kind === 'rods-still' ? want.state : want.kind}`] ?? 0) + 1;
 }

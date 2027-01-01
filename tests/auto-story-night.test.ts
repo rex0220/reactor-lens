@@ -8,7 +8,11 @@ import { SAMPLES } from '../src/samples';
 import { checker, stage, topicOf } from './story-tools';
 
 it.each(LONG_STORIES.filter((name) => name !== LONGEST_STORY))('%s', (name) => {
-  expect(checkAutoStory(name).failures).toEqual([]);
+  const { failures, counts: seen } = checkAutoStory(name);
+  expect(failures).toEqual([]);
+  // 端にいる間に入れ直すと、「すぐ手前」ではなく、もう動かせないことを書く（付録 B.26 の 5D-01）
+  if (name === '1 ppm まで薄める') expect(seen['操作だけ 端 in']).toBe(1);
+  if (name === '2000 ppm まで濃くする') expect(seen['操作だけ 端 out']).toBe(1);
 });
 
 // 抜ききるのは 8 時間 3 分 36.6 秒。9 時間 19 分台に、その先へ動かそうとしなくなり、9 時間 25 分に入れ始める

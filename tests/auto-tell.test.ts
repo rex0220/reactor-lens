@@ -34,8 +34,8 @@ it('始まりの記録', () => {
   expect([written({ kind: 'rods-auto', goal: kelvin(308) }), written({ kind: 'rods-auto', goal: null })]).toMatchInlineSnapshot(`
     [
       [
-        "制御棒の自動の調整が入っています。水の温度の目標は、いまの負荷では 308.0 ℃ です。差が 0.83 ℃ に届くと、制御棒を動かします。",
-        "Automatic rod control is on. The target for the water temperature is 308.0 ℃ at the present load. The rods move when the gap reaches 0.83 ℃.",
+        "制御棒の自動の調整が入っています。水の温度の目標は、いまの負荷では 308.0 ℃ です。水の温度と目標の差に、核分裂の出力と負荷の食い違いの分を足した大きさが、0.83 ℃ に届くと、制御棒を動かします。",
+        "Automatic rod control is on. The target for the water temperature is 308.0 ℃ at the present load. The rods move when the water temperature minus the target, plus a part for the mismatch between fission power and load, reaches 0.83 ℃ in size.",
       ],
       [
         "制御棒の自動の調整は、切ってあります。制御棒は、手で動かします。",
@@ -270,6 +270,8 @@ describe('棒の動き', () => {
       at({ listed: [{ part: 'boron', change: 50 * PCM }], total: -11.9 * PCM, against: 'boron' }),
       at({ how: 'alone', listed: [], total: -61.9 * PCM }),
       at({ how: 'alone', listed: [], total: -61.9 * PCM, isMixed: true }),
+      at({ how: 'mostly', rods: -0.9 * PCM, listed: [], total: -0.8 * PCM }),
+      at({ how: 'mostly', rods: -0.9 * PCM, listed: [], total: -0.8 * PCM, isMixed: true }),
     ]).toMatchInlineSnapshot(`
       [
         [
@@ -304,6 +306,14 @@ describe('棒の動き', () => {
           "反応度も、制御棒の分（手で動かした分も含みます）だけ、−61.9 pcm 動きました。",
           "Reactivity moved by −61.9 pcm too, all from the rods (including moves by hand).",
         ],
+        [
+          "反応度は、おもに制御棒の分（−0.9 pcm）で、差し引き −0.8 pcm 動きました。",
+          "Mainly because of the rods (−0.9 pcm), reactivity moved by −0.8 pcm.",
+        ],
+        [
+          "反応度は、おもに制御棒の分（−0.9 pcm。手で動かした分も含みます）で、差し引き −0.8 pcm 動きました。",
+          "Mainly because of the rods (−0.9 pcm, including moves by hand), reactivity moved by −0.8 pcm.",
+        ],
       ]
     `);
   });
@@ -320,6 +330,7 @@ it('もう動かせないことと、足りないこと', () => {
     at({ error: -0.04 }),
     at(null, most),
     at(null, { ...most, isNow: true, now: most.size }),
+    at(null, { ...most, isNow: null, now: most.size }),
     at(null, { ...most, now: 0.0001 }),
     at({}, most),
   ]).toMatchInlineSnapshot(`
@@ -347,6 +358,10 @@ it('もう動かせないことと、足りないこと', () => {
       [
         "蒸気の圧力が下がり、タービンの弁を全開にしても、使える熱が、負荷に届きません。足りないのは、いまが最大で、定格の 8.6% です。",
         "The steam pressure is lower, and even with the turbine valve fully open, the heat the turbine can use does not reach the load. The shortfall is at its largest now, 8.6% of rated power.",
+      ],
+      [
+        "蒸気の圧力が下がり、タービンの弁を全開にしても、使える熱が、負荷に届きません。足りないのは、いま、定格の 8.6% です。",
+        "The steam pressure is lower, and even with the turbine valve fully open, the heat the turbine can use does not reach the load. The shortfall is now 8.6% of rated power.",
       ],
       [
         "蒸気の圧力が下がり、タービンの弁を全開にしても、使える熱が、負荷に届きませんでした。足りないのは、最大で定格の 8.6%（8 時間 10 分 0 秒）でした。いまは、足りています。",

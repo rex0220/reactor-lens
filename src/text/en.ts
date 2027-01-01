@@ -308,7 +308,7 @@ export const en: Text = {
   },
   rodStory: {
     auto: {
-      on: (goal, start) => `Automatic rod control is on. The target for the water temperature is ${goal} at the present load. The rods move when the gap reaches ${start}.`,
+      on: (goal, start) => `Automatic rod control is on. The target for the water temperature is ${goal} at the present load. The rods move when the water temperature minus the target, plus a part for the mismatch between fission power and load, reaches ${start} in size.`,
       off: 'Automatic rod control is off. You move the rods by hand.',
     },
     route: {
@@ -333,6 +333,7 @@ export const en: Text = {
     },
     reactivity: {
       alone: (words) => `Reactivity moved by ${words.total} pcm too, all from the rods${words.isMixed ? ' (including moves by hand)' : ''}.`,
+      mostly: ({ rods, total, isMixed }) => `Mainly because of the rods (${rods} pcm${isMixed ? ', including moves by hand' : ''}), reactivity moved by ${total} pcm.`,
       cancelled: (words) => `In reactivity, ${mixed(words)} pcm cancel out and come to ${words.total} pcm.`,
       net: (words) => `In reactivity, ${mixed(words)} pcm add up to ${words.total} pcm.`,
       against: (part) => `${part} and the rods act in opposite directions.`,
@@ -344,7 +345,7 @@ export const en: Text = {
     },
     lack: {
       main: ({ most, time, now, isNow }) =>
-        `The steam pressure is lower, and even with the turbine valve fully open, the heat the turbine can use ${now === null ? 'did not reach' : 'does not reach'} the load. ${now !== null && isNow ? `The shortfall is at its largest now, ${most} of rated power.` : `The shortfall was ${most} of rated power at its largest (${time})${now === null ? '' : `, and is ${now} now`}.`}${now === null ? ' There is no shortfall now.' : ''}`,
+        `The steam pressure is lower, and even with the turbine valve fully open, the heat the turbine can use ${now === null ? 'did not reach' : 'does not reach'} the load. ${now !== null && isNow !== false ? `The shortfall is ${isNow ? 'at its largest now,' : 'now'} ${most} of rated power.` : `The shortfall was ${most} of rated power at its largest (${time})${now === null ? '' : `, and is ${now} now`}.`}${now === null ? ' There is no shortfall now.' : ''}`,
     },
     still: {
       short: (words, start) => `${sumOf(words)} Its size has not reached ${start}, so automatic control does not move the rods.`,

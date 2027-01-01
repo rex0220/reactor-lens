@@ -22,8 +22,9 @@ export interface MovedWords {
 }
 /** わけの 1 つ。`warmth` の `gap` は、符号の無い温度の差。`mismatch` は、いまの差と、ならした差（ポイント） */
 export type CauseWords = { readonly time: string } & ({ readonly cause: 'warmth'; readonly gap: string } | { readonly cause: 'mismatch'; readonly now: string; readonly usual: string });
-/** 反応度の内訳の差。`list` の初めは、制御棒 */
+/** 反応度の内訳の差。`list` の初めは、制御棒で、`rods` と同じ数 */
 export interface RodReactivityWords {
+  readonly rods: string;
   readonly list: readonly (readonly [part: string, value: string])[];
   readonly rest: string | null;
   readonly total: string;
@@ -35,12 +36,12 @@ export interface WaterWords {
   readonly gap: string | null;
   readonly isHotter: boolean;
 }
-/** 足りない大きさ。`now` は、足りていれば null。`isNow` は、いまが最大か */
+/** 足りない大きさ。`now` は、足りていれば null。`isNow` は、いまが最大か。分からなければ null */
 export interface LackWords {
   readonly most: string;
   readonly time: string;
   readonly now: string | null;
-  readonly isNow: boolean;
+  readonly isNow: boolean | null;
 }
 /** 差と合計。`lead` は、書いた桁で 0 なら null */
 export interface StillWords {
@@ -99,6 +100,7 @@ function endText(end: RodEnd, arrived: string | null, plant: Plant, { rodStory: 
 function reactivityText({ how, rods, listed, rest, total, against, isMixed }: RodReactivity, text: Text): readonly string[] {
   const { rodStory: { reactivity: t } } = text;
   const words: RodReactivityWords = {
+    rods: f.pcm(rods),
     list: [[partName('rods', text), f.pcm(rods)], ...listed.map(({ part, change }) => [partName(part, text), f.pcm(change)] as const)],
     rest: rest === null ? null : f.pcm(rest),
     total: f.pcm(total),

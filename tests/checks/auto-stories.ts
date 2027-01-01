@@ -52,9 +52,9 @@ const CASES = {
   '夜に下げて、朝に戻す': { plant: quick('auto-night-1'), acts: [], seconds: 14 * H, lengths: [[60, 10], [600, 6]], more: [[1, 60], [3600, 3]] },
   '夜に下げて、朝に戻す、3 時間後に 740 ppm': { plant: quick('auto-night-1'), acts: [[3 * H, { boron: 740 }]], seconds: 12 * H, lengths: [[600, 6]], more: [[60, 10], [3600, 3]] },
   '夜に下げて、朝に戻す、手動': { plant: quick('auto-night-1'), acts: [[5, cut]], seconds: 10 * H, lengths: [[600, 6]], more: [[60, 10], [3600, 3]] },
-  // 入れきって、入ったままになる
-  '1 ppm まで薄める': { plant: () => quickly(plantOf(autoSlowJson())), acts: [[10, { boron: 1 }]], seconds: 10 * H, lengths: [[600, 6]], more: [[60, 10], [3600, 2]] },
-  '2000 ppm まで濃くする': { plant: () => quickly(plantOf(autoSlowJson())), acts: [[10, { boron: 2000 }]], seconds: 4 * H, lengths: [[60, 10]], more: [[600, 3]] },
+  // 入れきって、沸騰の端に着く。水が無くなる端に着く下の操作と同じく、棒が端にいる間に、切って入れ直す（付録 B.26 の 5D-01）
+  '1 ppm まで薄める': { plant: () => quickly(plantOf(autoSlowJson())), acts: [[10, { boron: 1 }], [27_660, cut], [27_660, on]], seconds: 10 * H, lengths: [[600, 6]], more: [[60, 10], [3600, 2]] },
+  '2000 ppm まで濃くする': { plant: () => quickly(plantOf(autoSlowJson())), acts: [[10, { boron: 2000 }], [0.4 * H, cut], [0.4 * H, on]], seconds: 4 * H, lengths: [[60, 10]], more: [[600, 3]] },
   // 抜ききった後、負荷を下げて戻すと、もう 1 度抜ききる。全部をまとめた区間では、初めに着いたことは、できごとの行に出る
   '840 ppm まで濃くして、負荷を下げて戻す': { plant: () => quickly(plantOf(autoSlowJson())), acts: [[10, { boron: 840 }], [2 * H, { load: 0.8 }], [2.5 * H, { load: 1 }]], seconds: 11 * 1200, lengths: [[600, 30]], more: [[60, 10]] },
   // 54 時間後あたりから、落ち着く（付録 H.8）

@@ -2,12 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import { type Change, readRodControl } from '../src/engine/pwr-only';
 import type { Topic } from '../src/explain';
-import { movedTopics } from '../src/explain/rod-topics';
+import { movedTopics, stillTopic } from '../src/explain/rod-topics';
 import { SAMPLES } from '../src/samples';
 import { AUTO_STORIES, checkAutoStories, checkAutoStory, LONG_STORIES } from './checks/auto-stories';
 import { autoJson, autoSlowJson, flat, planned, plantOf, put } from './helpers';
 import type { Digest } from './pwr';
-import { kindsOf, MOVED_AFTER_CALM, stage, topicOf } from './story-tools';
+import { counts, pcm } from './judge';
+import { checker, kindsOf, MOVED_AFTER_CALM, stage, topicOf } from './story-tools';
 
 it.each(AUTO_STORIES.filter((name) => !LONG_STORIES.includes(name)))('%s', (name) => {
   const { failures, counts } = checkAutoStory(name);
@@ -16,6 +17,8 @@ it.each(AUTO_STORIES.filter((name) => !LONG_STORIES.includes(name)))('%s', (name
   expect(counts[MOVED_AFTER_CALM]).toBeUndefined();
   // この 2 つは、ほかの操作では通らない所を調べるためのもの
   if (name === '20% に下げて、100% に戻す') expect(counts['添える lack']).toBeGreaterThan(0);
+  if (name === '動いている途中で切る') expect([counts['入り切りだけ']! > 0, counts['手で動かした分が混ざる']]).toEqual([true, undefined]);
+  if (name === '手で動かして、戻す') expect(counts['手で動かした分が混ざる']).toBeGreaterThan(0);
   if (name === '840 ppm まで濃くして、負荷を下げて戻す') expect(counts['端に 2 度着いた']).toBeGreaterThan(0);
 });
 it('でたらめな原子炉と操作でも、解説が、すべての刻みの値と合う', () => {
@@ -119,7 +122,7 @@ describe('前の記録が無いときと、操作だけの記録（UI-31。設�
     const { state } = at.player.record;
     const lack = lackNow();
     expect(lack).toBeGreaterThanOrEqual(0.01);
-    expect(topicOf(stage(plant, state).tell(), 'rods-limit')).toEqual({ kind: 'rods-limit', stuck: null, lack: { size: lack, now: lack, tick: state.tick, isNow: true } });
+    expect(topicOf(stage(plant, state).tell(), 'rods-limit')).toEqual({ kind: 'rods-limit', stuck: null, lack: { size: lack, now: lack, tick: state.tick, isNow: null } });
   });
 
   it('スクラムの後に、自動の調整を入れようとしても、動くとは書かない', () => {
@@ -128,6 +131,21 @@ describe('前の記録が無いときと、操作だけの記録（UI-31。設�
     at.control({ scram: true });
     expect(kindsOf(at.step(1))).toEqual(['heat', 'cooling']);
   });
+});
+
+it('棒の分と、反応度の合計が、書いた桁で違えば、「だけ」とは書かない。すぐ後の段落の、棒の分と同じ数を書く（P120。付録 B.26 の 5D-04）', () => {
+  const at = step();
+  at.goTo(10.1);
+  const sum = counts();
+  const check = checker(sum);
+  const stories = [at.step(0.1), at.step(0.1)].map((story) => {
+    check(at);
+    return story;
+  });
+  const [rods, power] = [topicOf(stories[0]!, 'rods-moved').reactivity!, topicOf(stories[0]!, 'power')];
+  expect([rods.how, pcm(rods.rods), pcm(rods.total)]).toEqual(['mostly', -0.9, -0.8]);
+  expect('mover' in power.leg && power.leg.mover !== null && [power.leg.mover.part, pcm(power.leg.mover.change)]).toEqual(['rods', -0.9]);
+  expect(sum.auto['棒の分を、2 つの段落に書いた']).toBe(2);
 });
 
 describe('めったに無い区間（UI-31）。要約の値を替えて、じかに調べる', () => {
@@ -144,6 +162,18 @@ describe('めったに無い区間（UI-31）。要約の値を替えて、じ�
   it('並べなかった内訳が、足して、書いた桁で 0 なら、「ほかに」を書かない', () => {
     const lastWith = (xenon: number, boron: number): Partial<Digest> => ({ last: { ...digest.first, reactivity: { total: -7e-5, rods: -60e-5, doppler: 50e-5, moderator: 3e-5, xenon, boron } }, first: { ...digest.first, reactivity: { total: 0, rods: 0, doppler: 0, moderator: 0, xenon: 0, boron: 0 } } });
     expect([moved(lastWith(0.3e-5, -0.3e-5)).reactivity!.rest, moved(lastWith(0.3e-5, -0.1e-5)).reactivity!.rest]).toEqual([null, expect.closeTo(0.2e-5, 12)]);
+  });
+
+  it('ほかの内訳が、どれも書いた桁で 0 なら、棒の分と合計の、書いた桁の数で「だけ」と「おもに」を分ける（P120）', () => {
+    const howAt = (total: number, doppler: number) =>
+      moved({ first: { ...digest.first, reactivity: { total: 0, rods: 0, doppler: 0, moderator: 0, xenon: 0, boron: 0 } }, last: { ...digest.first, reactivity: { total: total * 1e-5, rods: -0.92e-5, doppler: doppler * 1e-5, moderator: 0, xenon: 0, boron: 0 } } }).reactivity!.how;
+    expect([howAt(-0.88, 0.04), howAt(-0.84, 0.04), howAt(-0.72, 0.2)]).toEqual(['alone', 'mostly', 'net']);
+  });
+
+  it('「すぐ手前」は、合計が、動かし始める境に届いていないときだけ（付録 B.26 の 5D-01）', () => {
+    const { start } = plant.rodControl!;
+    const stateAt = (total: number) => (stillTopic(plant, { ...readRodControl(plant, record.state)!, way: 0, total }) as Extract<Topic, { kind: 'rods-still' }>).state;
+    expect([0.8, start - 1e-6, -start + 1e-6, 14, -14].map(stateAt)).toEqual(['short', 'near', 'near', 'short', 'short']);
   });
 });
 

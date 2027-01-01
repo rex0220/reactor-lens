@@ -8,8 +8,8 @@ import { endOf, runTicks, stepper } from '../run';
 import { type Report, Tally } from './report';
 
 const FINER = 8;
-/** できごとの種類。「届かなくなった」と「届くようになった」は、別の種類とみなす（付録 B.11 の 2RA-04） */
-export const kindOf = (event: PlantEvent): string => (event.kind === 'rods-out' ? `rods-out ${event.isEnough ? '+' : '-'}` : event.kind);
+/** できごとの種類。「届かなくなった」と「届くようになった」（付録 B.11 の 2RA-04）、「抜ききった」と「入れきった」（付録 B.26 の 5C-03）は、別の種類とみなす */
+export const kindOf = (event: PlantEvent): string => (event.kind === 'rods-out' ? `rods-out ${event.isEnough ? '+' : '-'}` : event.kind === 'rod-limit' ? `rod-limit ${event.end}` : event.kind);
 /** 差の最大（%）。温度は K で、3 つのうちの最大。`slow` は、ヨウ素・キセノン・ホウ素のうちの最大で、計算しない実験では 0 */
 export type Gaps = Record<'neutron' | 'power' | 'temperature' | 'flow' | 'pressure' | 'slow', number>;
 

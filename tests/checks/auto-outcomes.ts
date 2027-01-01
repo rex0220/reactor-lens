@@ -1,5 +1,5 @@
 // 自動の調整の 2 つの実験の結末が、12 個の仮の値を 20% ずつ増減した 4,096 通りで変わらないか（TST-22）。合否の表と、刻みの比べの上限は設計書 9.7
-import type { State } from '../../src/engine/pwr-only';
+import type { Plant, State } from '../../src/engine/pwr-only';
 import { compilePlant } from '../../src/engine/definition/compile';
 import { thermalPower } from '../../src/engine/kinetics';
 import { heatFlows } from '../../src/engine/thermal';
@@ -31,8 +31,8 @@ interface Case {
   readonly change: (json: Json) => void;
   /** 起きるできごとのすべて。どれか 1 つの並びと同じ */
   readonly kinds: readonly string[];
-  /** すべての通りで満たす幅。両端を含む */
-  readonly rules: Readonly<Record<string, readonly [low: number, high: number]>>;
+  /** すべての通りで満たす幅。両端を含む。`'open'` なら、両端を含まない（9.7 で「より小さい」と書いた、温度の差） */
+  readonly rules: Readonly<Record<string, readonly [low: number, high: number, ends?: 'open']>>;
 }
 const NIGHT = { id: 'auto-night-1', seconds: 12 * HOUR, ticksPerSecond: COARSE } as const;
 
@@ -43,7 +43,7 @@ export const AUTO_CASES = {
     ticksPerSecond: FINE,
     change: () => {},
     kinds: ['scheduled'],
-    rules: { '終わりの熱出力 %': [89.9, 90.1], '終わりの差 K': [-0.83, 0.83], '終わりの棒 %': [22, 26], '向きを変えた 回': [0, 0] },
+    rules: { '終わりの熱出力 %': [89.9, 90.1], '終わりの差 K': [-0.83, 0.83, 'open'], '終わりの棒 %': [22, 26], '向きを変えた 回': [0, 0] },
   },
   '自動で温度を合わせる、係数がどちらも 0': {
     id: 'auto-step-1',
@@ -51,14 +51,14 @@ export const AUTO_CASES = {
     ticksPerSecond: FINE,
     change: flat,
     kinds: ['scheduled'],
-    rules: { '10 分後からの、差の大きさ K': [0, 1.5], '10 分後からの、核分裂の出力の底 %': [80, 100], '10 分後からの、核分裂の出力の山 %': [80, 100], '向きを変えた 回': [20, Infinity] },
+    rules: { '10 分後からの、差の大きさ K': [-1.5, 1.5, 'open'], '10 分後からの、核分裂の出力の底 %': [80, 100], '10 分後からの、核分裂の出力の山 %': [80, 100], '向きを変えた 回': [20, Infinity] },
   },
   '夜に下げて、朝に戻す': {
     ...NIGHT,
     change: () => {},
     // 値の組によっては、夜の間に抜ききる。朝までにまた入れば、朝にもう一度抜ききる（P109）
     kinds: ['scheduled・scheduled・rod-limit out', 'scheduled・rod-limit out・scheduled', 'scheduled・rod-limit out・scheduled・rod-limit out'],
-    rules: { '戻して 10 分後の棒 %': [0, 0], '戻してからの、差の底 K': [-22, -10], '熱が足りない 分': [30, 65], '足りない最大 ポイント': [4, 15], '終わりの棒 %': [20, 100], '終わりの差 K': [-1.5, 1.5] },
+    rules: { '戻して 10 分後の棒 %': [0, 0], '戻してからの、差の底 K': [-22, -10], '熱が足りない 分': [30, 65], '足りない最大 ポイント': [4, 15], '終わりの棒 %': [20, 100], '終わりの差 K': [-1.5, 1.5, 'open'] },
   },
   '夜に下げて、朝に戻す、3 時間後に 740 ppm': {
     ...NIGHT,
@@ -81,7 +81,12 @@ export function autoCaseJson(name: AutoCaseName, index: number | null): Json {
 /** `indexes` のうち、同じ定義になる組を 1 つにしたもの */
 export const distinctAuto = (name: AutoCaseName, indexes: readonly number[]): number[] => (name === '自動で温度を合わせる、係数がどちらも 0' ? indexes.filter((index) => (index & COEFFICIENTS) === 0) : [...indexes]);
 
-interface Seen {
+/** タービンが使える熱が、負荷に足りない大きさ（定格を 1 とする）。割る前に引くので、足りていれば、丸めても、ちょうど 0 になる（付録 B.26 の 5C-01） */
+export const shortageOf = (plant: Plant, now: State): number => (plant.rated.power * now.load - heatFlows(plant, now, now.load).turbine) / plant.rated.power;
+/** 足りないか。どんなに小さくても数える */
+export const isShort = (plant: Plant, now: State): boolean => shortageOf(plant, now) > 0;
+
+export interface Seen {
   readonly kinds: string;
   readonly state: State;
   readonly values: Values;
@@ -107,10 +112,9 @@ export function observeAuto(name: AutoCaseName, json: Json, ticksPerSecond: numb
     if (now.rod < bottom) bottom = now.rod;
     if (isNight) {
       // 熱が足りないかは、朝だけでなく、いつも見る（付録 B.25 の 5RA-03）
-      const short = now.load - heatFlows(plant, now, now.load).turbine / plant.rated.power;
-      if (short > 1e-9) {
+      if (isShort(plant, now)) {
         lackTicks += 1;
-        lack = Math.max(lack, short);
+        lack = Math.max(lack, shortageOf(plant, now));
       }
     }
     const time = now.tick / ticksPerSecond;
@@ -133,15 +137,15 @@ export function observeAuto(name: AutoCaseName, json: Json, ticksPerSecond: numb
 }
 
 /** 合否の表のとおりか。違う所を並べる */
-function misses(name: AutoCaseName, { kinds, state, values }: Seen, ticksPerSecond: number): string[] {
+export function misses(name: AutoCaseName, { kinds, state, values }: Pick<Seen, 'kinds' | 'values'> & { readonly state: Pick<State, 'tick'> }, ticksPerSecond: number): string[] {
   const { seconds, kinds: allowed, rules }: Case = AUTO_CASES[name];
   return [
     // 範囲の端に届いても、スクラムしても、できごとが増えるので、ここで見つかる
     ...(allowed.includes(kinds) ? [] : [`できごと ${kinds}`]),
     ...(state.tick === seconds * ticksPerSecond ? [] : ['最後まで進まない']),
-    ...Object.entries(rules).flatMap(([key, [low, high]]) => {
+    ...Object.entries(rules).flatMap(([key, [low, high, ends]]) => {
       const value = values[key] ?? Number.NaN;
-      return value >= low && value <= high ? [] : [`${key} ${value}`];
+      return (ends === 'open' ? value > low && value < high : value >= low && value <= high) ? [] : [`${key} ${value}`];
     }),
   ];
 }

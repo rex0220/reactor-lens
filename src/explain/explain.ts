@@ -36,10 +36,10 @@ function changeTopics(happened: readonly Happened[]): readonly Topic[] {
 }
 
 /** 操作だけの記録に添えること。時間が過ぎていないので、目標のほかは変わっていない */
-function pendingTopics(plant: Plant, happened: readonly Happened[], state: State): readonly Topic[] {
+function pendingTopics(plant: Plant, happened: readonly Happened[], state: State, readings: Readings): readonly Topic[] {
   const { controls, scram } = state;
   // 自動の調整を入れたか、切っただけなら、棒の位置が「まだ変わっていない」とは書かない（9.9）
-  const switched = switchTopics(plant, state, happened);
+  const switched = switchTopics(plant, state, readings, happened);
   const keys = new Set(happened.flatMap(({ what }) => (what.kind === 'scram' ? ['scram'] : 'change' in what ? Object.keys(what.change) : [])));
   const what: Pending[] = [];
   if ((keys.has('rod') && switched.length === 0) || keys.has('scram')) what.push('rods');
@@ -203,7 +203,7 @@ function explainPwr(told: Told<'pwr'>): Story<'pwr'> {
     ...(state.scram === null ? [] : movedTopics(plant, state, digest, happened)),
     ...reliefTopics(happened, state.reliefOpen),
   ];
-  const usual = before === null ? firstTopics(plant, last, readings, past) : hasPassed(told) ? sectionTopics(plant, state, readings, digest, happened, past) : pendingTopics(plant, happened, state);
+  const usual = before === null ? firstTopics(plant, last, readings, past) : hasPassed(told) ? sectionTopics(plant, state, readings, digest, happened, past) : pendingTopics(plant, happened, state, readings);
   // 「臨界に届いた」が入った段落は、操作より先に書く（8.9）
   const lead = usual.filter((topic) => 'reached' in topic && topic.reached !== null);
   const all = [...urgent, ...lead, ...changeTopics(happened), ...usual.filter((topic) => !lead.includes(topic))];

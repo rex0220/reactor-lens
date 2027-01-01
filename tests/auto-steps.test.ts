@@ -24,7 +24,7 @@ describe('刻みの誤差（TST-21）', () => {
 
   it('「夜に下げて、朝に戻す」の、朝の 40 分。抜ききる時刻も、値も、近い', () => {
     const { most, rod, water, late, kinds, exactKinds, times } = compareAuto('夜に下げて、朝に戻す', { from: 28_800, until: 31_200 });
-    expect([kinds, exactKinds]).toEqual([['scheduled', 'rod-limit'], ['scheduled', 'rod-limit']]);
+    expect([kinds, exactKinds]).toEqual([['scheduled', 'rod-limit out'], ['scheduled', 'rod-limit out']]);
     expect(times[1]).toBeCloseTo(29_016.606, 3);
     for (const [key, limit] of Object.entries({ neutron: 0.0025, temperature: 0.00045, pressure: 0.00055, slow: 2.2e-6 })) expect(most[key as keyof typeof most], key).toBeLessThan(limit);
     expect(rod).toBeLessThan(0.00062);

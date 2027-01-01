@@ -1,7 +1,7 @@
 // 操作の並びを動かして、どの記録の解説も、すべての刻みの値と比べる（UI-27・UI-31。設計書 8.12・9.12）
 import { type Change, inspect, type Plant, SECTION_LENGTHS, type SectionLength, type State } from '../../src/engine/pwr-only';
 import { type Counts, trace, type Traced } from '../judge';
-import { checker, stage } from '../story-tools';
+import { checker, checkHand, stage } from '../story-tools';
 
 /** 秒と、操作。関数なら、そのときの状態から決める */
 export type Acts = readonly (readonly [seconds: number, hand: Change | ((state: State) => Change)])[];
@@ -11,7 +11,7 @@ const LENGTHS = [...SECTION_LENGTHS].reverse();
 const fit = (now: number, until: number, length: number): SectionLength => LENGTHS.find((each) => each <= length && each <= until - now + 1e-6) ?? 0.1;
 
 /**
- * 1 つの操作の並びを、`length` の区間で動かして、すべての記録の解説を調べる。`Run` の間と同じように、続いた `joined` 件をまとめた解説も、操作をまたいで調べる
+ * 1 つの操作の並びを、`length` の区間で動かして、すべての記録の解説を調べる。操作だけの記録は、自動の調整を計算する原子炉だけ。`Run` の間と同じように、続いた `joined` 件をまとめた解説も、操作をまたいで調べる
  */
 export function follow(plant: Plant, { acts, seconds }: { readonly acts: Acts; readonly seconds: number }, length: number, joined: number, sum: Counts, fail: (what: string) => void): void {
   const at = stage(plant);
@@ -33,7 +33,10 @@ export function follow(plant: Plant, { acts, seconds }: { readonly acts: Acts; r
     const [next] = queue;
     if (next !== undefined && next[0] <= now() + 1e-6) {
       const [, hand] = next;
+      const { position } = player.record;
       at.control(typeof hand === 'function' ? hand(player.record.state) : hand);
+      // 断られた操作は、記録にならない
+      if (player.record.position > position) guard(() => checkHand(at, sum));
       queue.shift();
       continue;
     }

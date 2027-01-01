@@ -20,16 +20,23 @@ const LISTED = 2;
 const ZERO_CELSIUS = 273.15;
 const point = (rod: number): number => written(rod * 100);
 const pcm = (reactivity: number): number => written(reactivity * 1e5);
-/** 合計の大きさが、書いた桁（0.01 ℃）で、動かし始める境と同じか */
-const isNear = ({ rodControl }: Plant, total: number): boolean => rodControl !== null && written(Math.abs(total), 2) >= written(rodControl.start, 2);
+/** 合計の大きさが、動かし始める境に届いていないのに、書いた桁（0.01 ℃）では同じか */
+const isNear = ({ rodControl }: Plant, total: number): boolean => rodControl !== null && Math.abs(total) < rodControl.start && written(Math.abs(total), 2) >= written(rodControl.start, 2);
 
-/** 手で動かした分か、スクラムの分が、前と後の位置に混ざるか */
+/** 途中で、入り切り、手の操作、スクラムがあったか。あれば、前と後の位置ではなく、量で書く */
 const isHandled = (happened: readonly Happened[]): boolean => happened.some(({ what }) => what.kind === 'scram' || ('change' in what && what.change.rod !== undefined));
 
+/** 自動の調整が、ある向きに動かした量 */
+const amountOf = ({ pushes }: RodDigest, side: Side): number => pushes[side].warmth.amount + pushes[side].mismatch.amount;
+/** これより小さい位置の差は、足し算の丸めとみなす */
+const ROUNDING = 1e-9;
+/** 手で動かした分が、前と後の位置の差に残っているか。入り切りをしただけなら、残らない（5D-02） */
+const isMovedByHand = ({ first, last }: Digest, rods: RodDigest): boolean => Math.abs(last.rod - first.rod - (amountOf(rods, 'in') - amountOf(rods, 'out'))) > ROUNDING;
+
 /** 棒の位置の書き方（9.9 の表）。上から順に見て、初めに当てはまったもの */
-function routeOf({ first, last }: Digest, { pushes, turns, ways, range: [low, high] }: RodDigest, isMixed: boolean): RodRoute {
-  const amountOf = (side: Side): number => pushes[side].warmth.amount + pushes[side].mismatch.amount;
-  if (isMixed) return { kind: 'amounts', in: amountOf('in'), out: amountOf('out'), turns };
+function routeOf({ first, last }: Digest, rods: RodDigest, isBroken: boolean): RodRoute {
+  const { turns, ways, range: [low, high] } = rods;
+  if (isBroken) return { kind: 'amounts', in: amountOf(rods, 'in'), out: amountOf(rods, 'out'), turns };
   const [from, to] = [first.rod, last.rod];
   const [a, b] = [point(from), point(to)];
   if (ways !== null && turns === 1) {
@@ -42,9 +49,9 @@ function routeOf({ first, last }: Digest, { pushes, turns, ways, range: [low, hi
   return turns === 0 ? { kind: 'slight', side, rod: to } : { kind: 'returned', rod: to, turns, range };
 }
 /** わけ。多かった向きの、量の多いほう。少ないほうが 3 分の 1 以上なら、両方（AD-60） */
-function whyOf({ pushes }: RodDigest): Extract<Topic, { kind: 'rods-moved' }>['why'] {
-  const [into, out] = [pushes.in, pushes.out];
-  const side: Side = into.warmth.amount + into.mismatch.amount >= out.warmth.amount + out.mismatch.amount ? 'in' : 'out';
+function whyOf(rods: RodDigest): Extract<Topic, { kind: 'rods-moved' }>['why'] {
+  const { pushes } = rods;
+  const side: Side = amountOf(rods, 'in') >= amountOf(rods, 'out') ? 'in' : 'out';
   const all = (['warmth', 'mismatch'] as const).map((cause) => ({ cause, ...pushes[side][cause] })).sort((a, b) => b.amount - a.amount);
   const largest = all[0]?.amount ?? 0;
   return { side, causes: all.flatMap(({ cause, amount, best }) => (best === null || amount < largest * NOTABLE_CAUSE ? [] : [{ cause, at: { tick: best.tick, error: best.error, mismatch: best.mismatch, usual: best.usual } }])) };
@@ -70,7 +77,8 @@ function reactivityOf({ first, last }: Digest, isMixed: boolean): RodReactivity 
   const total = last.reactivity.total - first.reactivity.total;
   const [main] = others;
   const isCancelled = Math.abs(total) < Math.max(Math.abs(rods), Math.abs(main?.change ?? 0)) * CANCELLED;
-  const how = main === undefined ? 'alone' : isCancelled ? 'cancelled' : 'net';
+  // 書いた桁に出ない分が集まって、棒の分と合計の数が違うことがある。すぐ後の段落の、棒の分と食い違わないように書く（P120）
+  const how = main === undefined ? (pcm(total) === pcm(rods) ? 'alone' : 'mostly') : isCancelled ? 'cancelled' : 'net';
   const against = how === 'net' && main !== undefined && (main.part === 'xenon' || main.part === 'boron') && main.change * rods < 0 ? main.part : null;
   return { how, rods, listed, rest: pcm(rest) === 0 ? null : rest, total, against, isMixed };
 }
@@ -80,7 +88,6 @@ export function movedTopics(plant: Plant, state: State, digest: Digest | null, h
   const control = readRodControl(plant, state);
   if (control === null || digest === null || digest.rods === null || digest.rods.ways === null) return [];
   const { first, last, rods } = digest;
-  const isMixed = isHandled(happened);
   const why = whyOf(rods);
   const goals = [first, last].map(({ rodControl }) => rodControl?.goal ?? control.goal) as [number, number];
   const isGoalMoved = written(goals[0] - ZERO_CELSIUS) !== written(goals[1] - ZERO_CELSIUS);
@@ -88,12 +95,12 @@ export function movedTopics(plant: Plant, state: State, digest: Digest | null, h
   return [
     {
       kind: 'rods-moved',
-      route: routeOf(digest, rods, isMixed),
+      route: routeOf(digest, rods, isHandled(happened)),
       why,
       goal: isGoalMoved && why.causes.some(({ cause }) => cause === 'warmth') ? goals : null,
       limit,
       end: endOf(plant, state, control, rods),
-      reactivity: state.scram === null ? reactivityOf(digest, isMixed) : null,
+      reactivity: state.scram === null ? reactivityOf(digest, isMovedByHand(digest, rods)) : null,
     },
   ];
 }
@@ -101,7 +108,7 @@ export function movedTopics(plant: Plant, state: State, digest: Digest | null, h
 /** もう動かせないことと、負荷に足りないこと。どちらも無ければ、書かない */
 export function limitTopics({ water, reactivity }: Readings, { stuck, error, lack: now }: RodControlReadings, tick: number, digest: Digest | null): readonly Topic[] {
   const most = digest === null ? (now > 0 ? { size: now, tick } : null) : (digest.rods?.lack ?? null);
-  const lack = most === null || written(most.size * 100) === 0 ? null : { ...most, now, isNow: most.tick === tick };
+  const lack = most === null || written(most.size * 100) === 0 ? null : { ...most, now, isNow: digest === null ? null : most.tick === tick };
   if (stuck === null && lack === null) return [];
   const parts = (['moderator', 'xenon', 'boron'] as const).flatMap((part) => (pcm(reactivity[part]) === 0 ? [] : [{ part, reactivity: reactivity[part] }]));
   return [{ kind: 'rods-limit', stuck: stuck && { side: stuck, error, water, parts }, lack }];
@@ -113,12 +120,12 @@ export function stillTopic(plant: Plant, { error, lead, total, way }: RodControl
   const state = way === 0 ? (isNear(plant, total) ? 'near' : 'short') : Math.abs(total) >= start ? 'reached' : 'going';
   return { kind: 'rods-still', state, side: sideOf(way), error, lead: written(lead, 2) === 0 ? null : lead, total };
 }
-/** 操作だけの記録で、自動の調整を入れたか、切っただけのときに書くこと。棒を別の位置へ動かすなら、書かない */
-export function switchTopics(plant: Plant, state: State, happened: readonly Happened[]): readonly Topic[] {
+/** 操作だけの記録で、自動の調整を入れたか、切っただけのときに書くこと。棒を別の位置へ動かすなら、書かない。端にいて、その先へ動かそうとしていれば、動かないわけは、端にいること（5D-01） */
+export function switchTopics(plant: Plant, state: State, readings: Readings, happened: readonly Happened[]): readonly Topic[] {
   const control = readRodControl(plant, state);
   const [last] = happened.filter(({ what }) => 'change' in what && what.change.rod !== undefined).slice(-1);
   if (control === null || last === undefined || state.scram !== null) return [];
-  if (control.isAuto) return [stillTopic(plant, control)];
+  if (control.isAuto) return control.stuck === null ? [stillTopic(plant, control)] : limitTopics(readings, control, state.tick, null);
   return last.before.rod === null && state.controls.rod === state.rod ? [{ kind: 'rods-held', rod: state.rod }] : [];
 }
 
