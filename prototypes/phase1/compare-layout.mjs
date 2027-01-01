@@ -65,11 +65,27 @@ async function gather(port) {
 }
 const [olds, nows] = await Promise.all([gather(4418), gather(4417)]);
 let [compared, bad, locks, grown] = [0, 0, 0, 0];
-/** 見どころで、解説の欄が高くなってよい所か。狭い並びの、始めの状態だけ（10.4）。上限は 14rem。その分、下の欄がずれ、図の欄も縮むことがある。ほかの部品の、左・幅・高さと、押せるかどうかは、同じ */
-const isGrown = (w, at, old, now) => w < 7.68 * percent && at.split(' ')[1] === '0' && old.every((each, k) => {
-  const other = now[k]; const [isStory, isFigure] = [each[0] === '.story', each[0].startsWith('.figure')];
-  return each[1] === other[1] && each[3] === other[3] && each[5] === other[5] && (isStory ? other[4] >= each[4] && other[4] <= 2.24 * percent + 0.1 : isFigure ? other[4] <= each[4] : each[4] === other[4]);
-});
+/** 座標は 0.1 ピクセルに丸めてあるので、足し引きした値は、その分だけ許す */
+const same = (a, b) => Math.abs(a - b) <= 0.15;
+/**
+ * 違いが、見どころで解説の欄が高くなったためだけか（10.4）。狭い並びの、始めの状態だけにある。上限は 14rem。図の欄は、その分、縮むことがある。
+ * 題名・操作・解説の上の端は同じ。図の中は解説の伸びた分、図の下は、伸びた分から図の縮んだ分を引いた分だけ、下がる。ほかの部品の、左・幅・高さと、押せるかどうかは、同じ（6-2-02）
+ */
+const isGrown = (w, at, old, now) => {
+  if (w >= 7.68 * percent || at.split(' ')[1] !== '0') return false;
+  const [story, figure, longer, other] = [[old, '.story'], [old, '.figure'], [now, '.story'], [now, '.figure']].map(([list, name]) => list.find((each) => each[0] === name));
+  const [grow, shrink] = [longer[4] - story[4], figure[4] - other[4]];
+  if (grow <= 0.15 || longer[4] > 2.24 * percent + 0.1 || shrink < -0.15) return false;
+  return old.every(([name, left, top, width, height, isLocked], k) => {
+    const [, ...moved] = now[k]; const down = moved[1] - top;
+    if (moved[0] !== left || moved[2] !== width || moved[4] !== isLocked) return false;
+    if (name === '.story') return down === 0;
+    if (name.startsWith('.figure')) return same(down, grow) && same(height - moved[3], shrink);
+    if (moved[3] !== height) return false;
+    if (top < story[2] + story[4]) return down === 0;
+    return same(down, grow - shrink) || (top < figure[2] + figure[4] && same(down, grow));
+  });
+};
 const round = (value) => Math.round(value * 10) / 10;
 for (const name of Object.keys(olds.all)) {
   const [old, now] = [olds.all[name], nows.all[name]];

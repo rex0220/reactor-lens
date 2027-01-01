@@ -5,7 +5,8 @@
 // 開く URL は、その版の一覧（tests/urls/）の全部。開いた所と、図と値の欄の選ぶボタンを 1 つずつ押した所、1 区間進めた所、1 つ戻した所を、2 つの言語で比べる。
 // 比べるもの: 実験を選ぶ欄（v1.1.0 までの版では、炉型の名前も）を除いた、画面の HTML の全部（文字、図の座標、読み上げの名前、押せるかどうか）。並びと大きさは、本物の Chrome で見る（7.12）。
 // 見どころ（10 章）を足す前の版とは、見どころの出る画面だけ、解説の欄を分けて比べる。見どころとボタンを除いた残りの段落が、前の版と同じで、予定の操作だけが先頭に移っていること。ほかの欄は、文字まで同じであること（6-1-04）。
-// 使い方の案内は、版ごとに文を足して直すので、開かない。文を 2 か所しか足していない v1.4.0 とだけ、5 つのタブを比べる（初めの組で）。
+// 進めた所に見どころがあれば、残りが同じでも、違いとして数える（6-2-01）。
+// 使い方の案内は、版ごとに文を足して直すので、開かない。文を 2 か所しか足していない v1.4.0 とだけ、5 つのタブを、HTML のまま比べる（初めの組で。6-2-03）。
 // タグの無い所（GitHub の浅い写し）では動かない。
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -59,9 +60,13 @@ function settle() {
     });
   }
 }
-/** 大きい図の説明に添えた、炉型の名前の数。前の版と比べるときは、いまのコードだけにある */
+/** 大きい図の説明に添えた、炉型の名前 */
+const TYPE_NAME = /<span aria-hidden="true" class="[^"]* md:hidden">(?:加圧水型|PWR)<\/span>/g;
+/** その数。前の版と比べるときは、いまのコードだけにある。画面 1 枚に 1 つ */
 let typeNames = 0;
-/** 描いた画面 @typedef {{ readonly page: string; readonly hasGuide: boolean; readonly rest: string; readonly told: readonly string[] }} Screen */
+/** 描いた画面 @typedef {{ readonly page: string; readonly isStart: boolean; readonly hasGuide: boolean; readonly rest: string; readonly told: readonly string[] }} Screen */
+/** 履歴のつまみの読み上げの、始めの状態の書き方。解説の見出しは、進めた後も「0 秒 → 1 秒」と始まるので、使わない（6-2-01） */
+const START = /^0 (?:秒、|s, )0 \/ /;
 /** 解説の欄で、予定の操作を書いた段落 */
 const PLANNED = /予定の操作が入ります|scheduled operation comes/;
 /**
@@ -70,8 +75,9 @@ const PLANNED = /予定の操作が入ります|scheduled operation comes/;
  */
 function screen() {
   const page = read(document.body);
-  const isStart = /(?<!\d)0 (?:秒|s)/.test(document.querySelector('.story h2')?.textContent ?? '');
-  if (!isBeforeGuide || !isStart) return { page, hasGuide: document.querySelector('[data-guide]') !== null, rest: '', told: [] };
+  if (isBefore) typeNames += document.body.innerHTML.match(TYPE_NAME)?.length ?? 0;
+  const isStart = START.test(document.querySelector('.controls input[aria-valuetext*=" / "]')?.getAttribute('aria-valuetext') ?? '');
+  if (!isBeforeGuide || !isStart) return { page, isStart, hasGuide: document.querySelector('[data-guide]') !== null, rest: '', told: [] };
   const body = /** @type {HTMLElement} */ (document.body.cloneNode(true));
   /** @type {HTMLSelectElement} */ (body.querySelector('header select')).value = /** @type {HTMLSelectElement} */ (document.querySelector('header select')).value;
   const story = /** @type {HTMLElement} */ (body.querySelector('.story'));
@@ -85,11 +91,12 @@ function screen() {
   const told = [...story.querySelectorAll('.scroll-pane p')].filter((each) => each.closest('[role=status]') === null);
   const texts = told.map(({ outerHTML }) => outerHTML);
   for (const each of told) each.remove();
-  return { page, hasGuide: guide !== null, rest: read(body), told: texts };
+  return { page, isStart, hasGuide: guide !== null, rest: read(body), told: texts };
 }
 /** 違い。無ければ null @param {Screen} old @param {Screen} now @returns {string | null} */
 function gapOf(old, now) {
   if (!isBeforeGuide || !now.hasGuide) return old.page === now.page ? null : firstGap(old.page, now.page);
+  if (!now.isStart) return '進めた所に、見どころがあります';
   guides += 1;
   if (old.rest !== now.rest) return `解説のほか: ${firstGap(old.rest, now.rest)}`;
   const at = old.told.findIndex((each) => PLANNED.test(each));
@@ -108,11 +115,7 @@ function read(body) {
   const ids = new Map();
   const { value } = /** @type {HTMLSelectElement} */ (body.querySelector('header select'));
   const all = body.innerHTML.replace(/<label[^>]*>(?:(?!<\/label>)[^])*<\/select><\/label>/, `［${value}］`);
-  const page = !isBefore ? all : all.replace(/<span aria-hidden="true" class="[^"]* md:hidden">(?:加圧水型|PWR)<\/span>/g, () => {
-    typeNames += 1;
-    return '';
-  });
-  return page.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
+  return (isBefore ? all.replace(TYPE_NAME, '') : all).replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
 }
 const click = (/** @type {Element} */ element) => {
   act(() => void element.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
@@ -150,31 +153,40 @@ function visit() {
   for (const name of ['Step ▶', '◀ Step Back']) {
     click(buttonOf(name));
     seen.push(screen());
+    if (name === 'Step ▶' && seen.at(-1)?.isStart) throw new Error('進めた所を、始めの状態と見分けられません');
   }
   return seen;
 }
-/** 使い方の案内の、タブごとの HTML。段落などの初めで、切り分ける。見どころの行に付けた印は、除く @returns {readonly (readonly string[])[]} */
+/** 使い方の案内の、タブごとの HTML。見どころの行に付けた印は、除く @returns {readonly string[]} */
 function guideTabs() {
   click(/** @type {Element} */ (document.querySelector('header button[aria-haspopup=dialog]')));
   return [...document.querySelectorAll('dialog [role=tab]')].map((_, i) => {
     click(/** @type {Element} */ (document.querySelectorAll('dialog [role=tab]')[i]));
     const ids = new Map();
     const html = /** @type {Element} */ (document.querySelector('dialog')).outerHTML.replace(/_r_[0-9a-z]+_/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), ids.get(id)));
-    return html.replace(/<div data-sample="[^"]+"/g, '<div').replaceAll('<dt tabindex="-1"', '<dt').split(/(?=<(?:section|h[23]|dl|dt|dd|ol|ul|li|p|div|button|a)\b)/);
+    return html.replace(/<div data-sample="[^"]+"/g, '<div').replaceAll('<dt tabindex="-1"', '<dt');
   });
 }
-/** 案内で足した文。初めの 2 つのタブで、1 か所の終わりに足しただけで、ほかは同じであること @param {readonly (readonly string[])[]} old @param {readonly (readonly string[])[]} now @param {string} language */
+/** 案内の初めの 2 つのタブで、足してよいもの。手順の段落の続きの文と、説明の続きの段落を、1 つずつ */
+const ADDED = [/^(?:[^<>]|<strong class="[^"<>]*">[^<>]+<\/strong>)+$/, /^<p class="[^"<>]*">(?:[^<>]|<strong class="[^"<>]*">[^<>]+<\/strong>)+<\/p>$/];
+/** `old` に、`wanted` に合うものを 1 か所だけ足すと `now` になるなら、足したもの。ならなければ null @param {string} old @param {string} now @param {RegExp} wanted */
+function addedIn(old, now, wanted) {
+  const size = now.length - old.length;
+  for (let at = 0; size > 0 && at <= old.length; at += 1) {
+    if (now.slice(at + size) === old.slice(at) && wanted.test(now.slice(at, at + size))) return now.slice(at, at + size);
+    if (old[at] !== now[at]) return null;
+  }
+  return null;
+}
+/** 案内で足した文のほかは、HTML の全部が同じであること @param {readonly string[]} old @param {readonly string[]} now @param {string} language */
 function compareGuides(old, now, language) {
   if (old.length !== 5 || now.length !== 5) found.push(`案内 ${language}: タブの数 ${old.length} → ${now.length}`);
-  old.forEach((chunks, tab) => {
-    const others = now[tab] ?? [];
-    let [head, tail] = [0, 0];
-    while (head < chunks.length && chunks[head] === others[head]) head += 1;
-    while (tail < chunks.length - head && tail < others.length - head && chunks.at(-1 - tail) === others.at(-1 - tail)) tail += 1;
-    const [before, after] = [chunks, others].map((all) => all.slice(head, all.length - tail).join('').replace(/<[^>]*>/g, ''));
-    const isRight = tab > 1 ? before === '' && after === '' && chunks.length === others.length : chunks.length - head - tail === 1 && /** @type {string} */ (after).startsWith(/** @type {string} */ (before)) && after !== before;
-    console.log(`案内 ${language} の ${tab + 1} つ目のタブ: ${chunks.length} → ${others.length} 個。${after === before ? '同じ' : `足した文「${/** @type {string} */ (after).slice(/** @type {string} */ (before).length)}」`}`);
-    if (!isRight) found.push(`案内 ${language} の ${tab + 1} つ目のタブ: ${before} → ${after}`);
+  old.forEach((html, tab) => {
+    const other = now[tab] ?? '';
+    const wanted = ADDED[tab];
+    const added = wanted === undefined ? null : addedIn(html, other, wanted);
+    console.log(`案内 ${language} の ${tab + 1} つ目のタブ: ${html.length} → ${other.length} 字。${html === other ? '同じ' : `足したもの「${added}」`}`);
+    if (wanted === undefined ? html !== other : added === null) found.push(`案内 ${language} の ${tab + 1} つ目のタブ: ${firstGap(html, other)}`);
   });
 }
 
@@ -211,7 +223,7 @@ try {
   }
   if (tag === 'v1.4.0' && part === 0) for (const language of ['ja', 'en']) {
     const [old, now] = [Old, Now].map((App) => open(App, /** @type {string} */ (urls[0]), language, guideTabs));
-    compareGuides(/** @type {readonly string[][]} */ (old), /** @type {readonly string[][]} */ (now), language);
+    compareGuides(/** @type {readonly string[]} */ (old), /** @type {readonly string[]} */ (now), language);
   }
   await Promise.all(sides.map(({ close }) => close()));
 } finally {

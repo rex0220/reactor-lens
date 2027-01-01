@@ -8,9 +8,10 @@ import { HELP_TABS, HELP_TEXTS, helpParts } from '../../src/text/help';
 import { createPlayer } from '../../src/ui/model/player';
 import { createTeller } from '../../src/ui/model/teller';
 import { Panel } from '../../src/ui/panels/Panel';
+import { quickly } from '../jump';
 import { background, button, checkbox, choose, dialog, dialogOrNull, history as records, openHelp, pass, press, pressEscape, region, settle, show, slide } from './page';
 import { setCost } from './setup';
-import { plantFor } from './stage';
+import { across, mount, plantFor, pointsOf, readerOf, wave } from './stage';
 
 // 見どころと、案内を開くボタン（UI-33・34、TST-26、docs/architecture.md 10.3〜10.5）。出す決まりと文は tests/guide.test.ts。
 
@@ -173,6 +174,33 @@ describe('見どころ（UI-33）', () => {
     for (const name of names.slice(1)) press(name);
     const figure = region('波形');
     expect(within(figure).getByRole('img').getAttribute('aria-label')).toContain('自動の調整（1 日）');
+  });
+
+  it('「夜に下げて、朝に戻す」を、文のとおりに 4 回進めて選ぶと、水の温度と棒の位置が、24 時間ぶん出て、夜と朝に動いている（6-2-04）', () => {
+    const plant = quickly(plantFor('auto-night-1'));
+    const stage = mount(plant, {}, { wave: 'power', span: 60 });
+    const row = TEXTS.ja.guide.rows['auto-night-1'];
+    for (let i = 0; i < Number(/(\d) 回/.exec(row)![1]); i += 1) stage.next();
+    for (const { text } of helpParts(row).filter(({ kind }) => kind === 'name').slice(1)) press(text);
+    /** 時刻（時間）ごとの、水の温度（℃）と、制御棒の挿入（%）。付録 H.1 の表の値 */
+    const wanted = [[0, 308, 20], [10 / 60, 300.71, 33.08], [6, 299.49, 16.15], [8.15, 292.5, 0], [16, 308.62, 29.1], [24, 307.25, 26.31]] as const;
+    for (const [key, at] of [['water', 1], ['rod', 2]] as const) {
+      const line = wave().querySelector(`[data-line=${key}]`)!;
+      const lane = line.closest('[data-part=lane]')!;
+      const [left, right] = /^M([\d.]+) .*H([\d.]+)$/.exec(lane.querySelector('path')!.getAttribute('d')!)!.slice(1).map(Number) as [number, number];
+      const points = pointsOf(line) as [x: number, y: number][];
+      const places = points.map(([x]) => x);
+      // 欄の左の端（始め）から、右の端（24 時間後の、いま）まで、途切れずにつながる
+      for (const [place, edge] of [[places[0]!, left], [places.at(-1)!, right], [across(wave().querySelector('[data-part=now]')), right]] as const) expect(place).toBeCloseTo(edge, 1);
+      expect(Math.max(...places.slice(1).map((x, i) => x - places[i]!))).toBeLessThan((right - left) / 100);
+      const toValue = readerOf(lane);
+      for (const row of wanted) {
+        const place = left + ((right - left) * row[0]) / 24;
+        const nearest = points.reduce((a, b) => (Math.abs(b[0] - place) < Math.abs(a[0] - place) ? b : a));
+        expect(Math.abs(toValue(nearest[1]) - row[at]), `${key} ${row[0]} 時間: ${toValue(nearest[1])}`).toBeLessThan(1);
+      }
+    }
+    expect(stage.player.shown.state.tick).toBe(24 * 3600 * plant.ticksPerSecond);
   });
 });
 
