@@ -94,6 +94,37 @@ export const STARTUP_RUNS = /** @type {const} */ ([
   ['startup-approach-1', { doppler: 0, moderator: 0, auto: false }, [[600, 4], [1, 2], { rod: 0 }, [1, 200]]],
 ]);
 
+/**
+ * v1.4.0 で足した、制御棒の自動の調整の 2 つの実験の動かし方。前の版には無いので、`compare-release.mjs` は飛ばす。`{ rodAuto }` は、自動の調整の入り切り。
+ * 5 つのわけのスクラム、棒が両方の端に着く・端から戻る、切って始める・途中で切る・入れ直す、負荷が動いている途中、範囲の端の 3 つ（圧力・沸騰・加圧器の水が無くなる）、ホウ素、谷に入る・出る、組み替えられる 5 つの値、係数 0 が、どれも入るようにする。即発臨界は、負荷が 15% より下がらず、出力が小さくなる前に水が冷えきるので、入れない。
+ */
+export const AUTO_RUNS = /** @type {const} */ ([
+  // 2 つの実験のまま。「自動で温度を合わせる」は、その後に切って、手で動かし、入れ直す。急に負荷を上げると、圧力が下がってスクラムする
+  ['auto-step-1', {}, [[1, 20], [60, 9], { load: 0.15 }, [1, 30], { rodAuto: false }, [60, 4], { rod: 0.3 }, [1, 25], { rodAuto: true }, [60, 9], { load: 1 }, [0.1, 40], [600, 3]]],
+  ['auto-night-1', {}, [[1, 14], [60, 12], [600, 46], [60, 20], [600, 20], [3600, 10]]],
+  // 切って始め、途中で入れる。係数も替える
+  ['auto-step-1', { rodAuto: false }, [[1, 14], [60, 9], { rodAuto: true }, [1, 40], [600, 2]]],
+  ['auto-night-1', { rodAuto: false, doppler: -1.3, moderator: -33.3 }, [[1, 14], [600, 50], { rodAuto: true }, [60, 12], [3600, 3]]],
+  // 係数 0。自動の調整があると、負荷の近くにとどまる。切って棒を抜くと、出力が上がり続けて、圧力の端に着く
+  ['auto-step-1', { doppler: 0, moderator: 0 }, [[1, 40], [60, 20], { load: 0.97 }, [1, 40], [600, 2]]],
+  ['auto-step-1', { doppler: 0, moderator: 0, rodAuto: false, auto: false }, [[1, 20], { rod: 0.1 }, [1, 60]]],
+  // ホウ素を薄めると、深く入って、朝に抜ききらない。崩壊熱は無し。その後、ポンプを止める
+  ['auto-night-1', { doppler: -4.1, decay: false }, [{ boron: 740 }, [600, 49], [60, 20], { pump: false }, [1, 20], [600, 3]]],
+  // うんと薄めると、すべて入りきって、沸騰の端に着く。うんと濃くすると、抜ききって、加圧器の水が無くなる
+  ['auto-night-1', { auto: false }, [{ boron: 1, load: 0.15 }, [3600, 14]]],
+  ['auto-night-1', {}, [{ boron: 2000 }, [600, 20]]],
+  // 棒が動いている途中で手で止めて、谷に入り、出る
+  ['auto-night-1', {}, [[1, 20], [60, 2], { scram: true }, [0.1, 26], [1, 5], [3600, 22]]],
+  // 手で抜くと、核分裂の出力が高すぎてスクラムする。切ったまま負荷を下げると、圧力が高すぎてスクラムする
+  ['auto-step-1', { doppler: -1.3, moderator: -7.25 }, [[1, 12], { rodAuto: false }, { rod: 0 }, [1, 40], [600, 1]]],
+  ['auto-step-1', { doppler: -1.3, moderator: 0 }, [{ rodAuto: false }, { load: 0.15 }, [1, 90], [600, 1]]],
+  // 深く入れてから自動に戻しても、間に合わずに、加圧器の水が無くなる
+  ['auto-step-1', { auto: false }, [[1, 12], { load: 0.15 }, [1, 20], { rodAuto: false }, { rod: 1 }, [1, 120], { rodAuto: true }, [1, 200]]],
+]);
+
+/** 1 つの操作をする。`{ rodAuto }` は、画面のスイッチと同じ（切ると、棒はその場で止まる） @param {any} player @param {object} move */
+export const operate = (player, move) => ('rodAuto' in move ? player.automate(move.rodAuto) : player.control(move));
+
 /** `root` の下の `src/` を、画面と同じように読む。TypeScript を、Vite に読ませる @param {string} root */
 export async function loaderOf(root) {
   const server = await createServer({ root, configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false, ws: false } });

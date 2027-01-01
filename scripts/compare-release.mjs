@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BWR_RUNS, loaderOf, RUNS, SLOW_RUNS, STARTUP_RUNS } from './runs.mjs';
+import { AUTO_RUNS, BWR_RUNS, loaderOf, operate, RUNS, SLOW_RUNS, STARTUP_RUNS } from './runs.mjs';
 
 const tag = process.argv[2] ?? 'v1.3.0';
 const [part = 0, parts = 1] = (process.argv[3] ?? '0/1').split('/').map(Number);
@@ -65,7 +65,7 @@ let [count, records, sentences] = [0, 0, 0];
 try {
   execFileSync('tar', ['-x', '-C', folder], { input: execFileSync('git', ['archive', tag, 'src'], { maxBuffer: 2 ** 28 }) });
   const [old, now] = [await sideOf(folder), await sideOf(process.cwd())];
-  const runs = [...RUNS, ...SLOW_RUNS, ...BWR_RUNS, ...STARTUP_RUNS].filter(([sample]) => old.has(sample));
+  const runs = [...RUNS, ...SLOW_RUNS, ...BWR_RUNS, ...STARTUP_RUNS, ...AUTO_RUNS].filter(([sample]) => old.has(sample));
   runs.forEach(([sample, changes, moves], run) => {
     if (run % parts !== part) return;
     count += 1;
@@ -86,7 +86,7 @@ try {
     check();
     run: for (const move of moves) {
       if (!Array.isArray(move)) {
-        act((player) => player.control(move));
+        act((player) => operate(player, move));
         continue;
       }
       const [length, times] = move;

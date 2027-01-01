@@ -155,6 +155,17 @@ describe('`?` のボタンと中身（HLP-01・02）', () => {
       press(name);
       look();
     }
+    // 制御棒の自動の調整を計算する実験だけに出る名前。系統図の棒の下と、スイッチを切った後の「標準と違う値」も見る
+    choose('auto-step-1');
+    look();
+    press(t.figures.names.plant);
+    look();
+    fireEvent.click(checkbox(t.controls.rodSwitch[1]!));
+    settle();
+    look();
+    // 標準の値は、「（標準 自動）」のように、かっこの中に書いてある
+    const shown = region(t.changes.title).textContent;
+    for (const name of names) if (shown.includes(t.changes.standard(name))) seen.add(name);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
   });
 });
