@@ -18,7 +18,7 @@ const readings = inspect(plant, start);
 const told = { ...plant, trips: { ...plant.trips, startupPower: 0.25 } };
 const at = (change: Partial<State>): State => ({ ...start, ...change });
 const section: Headline = { kind: 'section', from: 2000, to: 14_000, major: null };
-const storyOf = (topics: readonly Topic[], headline: Headline = section, others: readonly Happened[] = [], omitted = 0): Story => ({ plant: told, headline, topics, others, omitted });
+const storyOf = (topics: readonly Topic[], headline: Headline = section, others: readonly Happened[] = [], omitted = 0): Story => ({ plant: told, headline, topics, additions: [], others, omitted });
 const happened = (what: Happened['what'], state = start): Happened => ({ what, before: start.controls, state });
 const byHand = (tick: number, change: ControlChange): Happened => happened({ kind: 'control', tick, change });
 
@@ -135,6 +135,7 @@ const TOPICS: readonly (readonly [Topic, string])[] = [
   [{ kind: 'since', differences: [{ key: 'fuel', from: degrees(650), to: degrees(655) }, { key: 'water', from: degrees(308), to: degrees(313.2) }], power: 1, reactivity, lesson: 'rods' }, '制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ 100.0% です。変わったのは温度です。始めと比べて、燃料は 650.0 ℃ から 655.0 ℃、1 次系の水は 308.0 ℃ から 313.2 ℃ に変わりました。反応度は、制御棒 +120.0、ドップラー −20.0、減速材 −100.0 pcm が打ち消し合っています。'],
   [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'load' }, '制御棒の位置は始めと同じですが、熱出力は、負荷に見合う大きさに変わりました。始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
   [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: null }, '始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
+  [{ kind: 'since', differences: [{ key: 'power', from: 1, to: 0.9 }], power: 0.9, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'auto' }, '落ち着いた熱出力は、負荷と同じ 90.0% です。制御棒の位置で変わったのは、水の温度です。始めと比べて、熱出力は 100.0% から 90.0% に変わりました。'],
   [{ kind: 'since', differences: [{ key: 'water', from: degrees(308), to: degrees(311.6) }], power: 1, reactivity: { ...reactivity, rods: 0, doppler: 0, moderator: 0 }, lesson: 'boron' }, 'ホウ素の濃度を変えましたが、制御棒を動かしたときと同じく、負荷が同じなので、熱出力は始めと同じ 100.0% です。変わったのは温度です。始めと比べて、1 次系の水は 308.0 ℃ から 311.6 ℃ に変わりました。'],
   ...XENON,
   [{ kind: 'unsettled', place: 'steamSide', rate: 18.23e6 }, 'まだ落ち着いていません。2 次側に、毎秒 18.2 MJ の熱がたまっています。'],

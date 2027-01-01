@@ -2,7 +2,7 @@ import type { EventOf, HistoryRecord, Plant, PlantOf, ReactorType, Readings } fr
 import type { Digest } from './digest';
 import type { Happened } from './happenings';
 import type { Course } from './leg';
-import type { HeatTopic, Headline, Point, PowerTopic, ReliefTopic, Story } from './topics';
+import type { Addition, HeatTopic, Headline, Point, PowerTopic, ReliefTopic, Story } from './topics';
 
 // どちらの炉型の解説にも使うもの（docs/architecture.md 5.9・7.9）。
 
@@ -27,7 +27,7 @@ export const EVENTS = 3;
 export const NOTABLE = 0.001;
 
 /** 見出しに書く順 */
-const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out', 'critical'] as const satisfies readonly EventOf<ReactorType>['kind'][];
+const MAJORS = ['range-end', 'scram', 'relief-open', 'rods-out', 'critical', 'rod-limit'] as const satisfies readonly EventOf<ReactorType>['kind'][];
 
 /** 記録の間に、時間が過ぎたか。操作だけなら過ぎていない */
 export const hasPassed = <T extends ReactorType>({ before, records }: Told<T>): boolean => before !== null && before.state.tick < (records.at(-1) as HistoryRecord<T>).state.tick;
@@ -72,6 +72,6 @@ export function heatTopic({ rated, kinetics, startup }: Plant, { power, decayPow
 }
 
 /** 話題と、話題に書いていないできごとから、解説を作る */
-export function storyOf<T extends ReactorType>(told: Told<T>, topics: Story<T>['topics'], others: readonly Happened<T>[]): Story<T> {
-  return { plant: told.plant, headline: headlineOf(told), topics, others: others.slice(-EVENTS), omitted: Math.max(others.length - EVENTS, 0) };
+export function storyOf<T extends ReactorType>(told: Told<T>, topics: Story<T>['topics'], others: readonly Happened<T>[], additions: readonly Addition[] = []): Story<T> {
+  return { plant: told.plant, headline: headlineOf(told), topics, additions, others: others.slice(-EVENTS), omitted: Math.max(others.length - EVENTS, 0) };
 }

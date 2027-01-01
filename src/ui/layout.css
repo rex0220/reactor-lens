@@ -256,6 +256,10 @@
   .story {
     height: clamp(6.6rem, calc(27svh - 3.4rem), 10.5rem);
   }
+  /* 自動の調整が棒を動かした区間は、10 行になる。高い窓では、そこまで広げる（9.8） */
+  .auto .story {
+    height: clamp(6.6rem, calc(27svh - 3.4rem), 15rem);
+  }
   .meters {
     grid-template-columns: repeat(6, auto);
   }

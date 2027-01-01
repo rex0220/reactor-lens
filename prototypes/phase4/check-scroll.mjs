@@ -2,8 +2,8 @@
 // 使い方: npm run build && npx vite preview --port 4417 を動かしてから、node check-scroll.mjs
 import { launch } from '../phase1/chrome.mjs';
 const SIZES = [[1920, 1080], [1440, 900], [820, 1180], [1366, 768], [390, 844], [1280, 720], [1024, 768], [1200, 600], [768, 680]];
-// 実験ごとの、1 区間の長さと、進める回数。合わせて 16 件ずつ（始まりを含む）
-const PLANS = { 'startup-approach-1': [['1 分', 15]], 'startup-critical-1': [['1 分', 6], ['10 分', 9]] };
+// 実験ごとの、1 区間の長さと、進める回数。合わせて 16 件ずつ（始まりを含む）。PLANS='{"auto-step-1":[["1 分",6],["10 分",9]]}' のように、ほかの実験も選べる（付録 C.38）
+const PLANS = process.env.PLANS ? JSON.parse(process.env.PLANS) : { 'startup-approach-1': [['1 分', 15]], 'startup-critical-1': [['1 分', 6], ['10 分', 9]] };
 const page = await launch();
 await page.size(1280, 800); await page.open(process.env.ADDRESS ?? 'http://localhost:4417/');
 await page.run(`(() => {

@@ -1,5 +1,6 @@
 import type { GlanceOf, Plant, PlantOf, Readings, ReadingsOf, ReactorType, StateOf, XenonRates } from '../engine';
 import { joinClimbs, type StartupDigest, watchClimb } from './climb';
+import { isRodStill, joinRods, type RodDigest, watchRods } from './rods';
 import { joinShares, type VoidShares, watchVoids } from './voids';
 
 // 区間の要約（docs/architecture.md 5.9）。すべての刻みを見て、熱出力の山と谷、そこまでとそこからの幅を覚える。
@@ -42,6 +43,8 @@ export interface Digest<T extends ReactorType = ReactorType> {
   readonly voids: VoidShares | null;
   /** 中性子の山と谷など（8.9）。起動の原子炉でなければ null */
   readonly startup: StartupDigest | null;
+  /** 自動の調整が、制御棒をどう動かしたか（9.9）。計算しない原子炉では null */
+  readonly rods: RodDigest | null;
 }
 /** `scale` 倍した `rates` を足す */
 const addRates = (sum: XenonRates, rates: XenonRates, scale: number): XenonRates => ({
@@ -134,6 +137,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
   let past: { readonly tick: number; readonly rates: XenonRates } | null = null;
   const voids = watchVoids<T>(plant);
   const climb = watchClimb<T>(plant);
+  const rods = watchRods<T>(plant);
   const see = (turn: Turn<T> | null, isNew: boolean, now: GlanceOf<T>, here: Band, whole: Band): Turn<T> =>
     turn === null || isNew ? { at: now, before: whole, after: here } : { at: turn.at, before: turn.before, after: wider(turn.after, here) };
   return {
@@ -143,6 +147,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
       last = now;
       voids?.tick(now);
       climb?.tick(now);
+      rods?.tick(now);
       all = all === null ? here : wider(all, here);
       top = see(top, top !== null && now.power > top.at.power, now, here, all);
       bottom = see(bottom, bottom !== null && now.power < bottom.at.power, now, here, all);
@@ -152,7 +157,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
       const offset = Math.abs(readings.reactivity.total);
       const isLeaving = isWatched && offset > STEADY.noise && offset * Math.max(1, offset / before.offset) ** (STEADY.seconds / ((tick - before.tick) * tickSeconds)) >= STEADY.reactivity;
       before = { tick, offset };
-      since = isQuiet(readings) && isArrived(state) && !isLeaving ? (since ?? tick) : null;
+      since = isQuiet(readings) && isArrived(state) && isRodStill(plant, state) && !isLeaving ? (since ?? tick) : null;
       if (flows === null || readings.type !== 'pwr' || readings.slow === null) return;
       const { rates } = readings.slow;
       // 前に見たときからの和。その間の速さは、まっすぐ変わったとみなす（台形）
@@ -160,7 +165,7 @@ export function createDigester<T extends ReactorType>(plant: PlantOf<T>, from: S
       if (past !== null) flows = addRates(addRates(flows, past.rates, half), rates, half);
       past = { tick, rates };
     },
-    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows, voids: voids === null ? null : voids.end(), startup: climb === null ? null : climb.end() })),
+    end: () => (first === null || last === null || all === null || top === null || bottom === null ? null : Object.freeze({ first, last, all, top, bottom, calm: since, flows, voids: voids === null ? null : voids.end(), startup: climb === null ? null : climb.end(), rods: rods === null ? null : rods.end() })),
   };
 }
 
@@ -177,5 +182,6 @@ export function joinDigests<T extends ReactorType>(a: Digest<T>, b: Digest<T>): 
     flows: a.flows && b.flows && addRates(a.flows, b.flows, 1),
     voids: a.voids && b.voids && joinShares(a.voids, b.voids),
     startup: a.startup && b.startup && joinClimbs(a.startup, b.startup),
+    rods: a.rods && b.rods && joinRods(a.rods, b.rods),
   };
 }

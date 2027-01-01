@@ -57,10 +57,10 @@ function legText(plant: Pick<Plant, 'startup'>, leg: Leg<AnyPart>, text: Text, i
   return [t.legs[reason](legWords(plant, leg, move < 0 ? 'down' : 'up')), ...(mover === null ? [] : [moverText(mover, text, isBrief)])].join(gap);
 }
 export const extremeText = ({ kind, tick, power }: Extreme, { ticksPerSecond, startup }: Pick<Plant, 'ticksPerSecond' | 'startup'>, { story: { extreme: t }, time }: Text): string => t[kind](f.clock(tick / ticksPerSecond, time), f.writerFor({ startup }).share(power));
-/** `hasVoids` は、同じ解説の「圧力と泡」に、泡の割合の前と後を書いたか。区間の全体の動きなら、同じ数字を繰り返さない */
-function powerText(plant: Plant, { leg, extreme, half }: PowerTopic<ReactorType>, hasVoids: boolean, text: Text): string {
+/** `written` は、同じ解説の「圧力と泡」か「棒の動き」に、前と後の値を書いた内訳。区間の全体の動きなら、同じ数字を繰り返さない */
+function powerText(plant: Plant, { leg, extreme, half }: PowerTopic<ReactorType>, written: 'void' | 'rods' | null, text: Text): string {
   const { story: t, gap } = text;
-  const told = legText(plant, leg, text, hasVoids && half === null && leg.mover?.part === 'void');
+  const told = legText(plant, leg, text, half === null && written !== null && leg.mover?.part === written);
   if (extreme === null) return told;
   if (half === 'after') return t.after(told);
   return `${extremeText(extreme, plant, text)}${gap}${t.before(told)}`;
@@ -94,6 +94,6 @@ export function tellShared<T extends ReactorType>(story: Story<T>, topic: Extrac
     case 'heat':
       return heatText(plant, topic, text);
     case 'power':
-      return powerText(plant, topic, story.topics.some(({ kind }) => kind === 'voids'), text);
+      return powerText(plant, topic, story.topics.some(({ kind }) => kind === 'voids') ? 'void' : story.topics.some(({ kind }) => kind === 'rods-moved') ? 'rods' : null, text);
   }
 }

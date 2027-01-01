@@ -145,6 +145,90 @@ export type StartupTopic =
   /** 熱が出た後の、温まった分と反応度の内訳。`isFlat` は、温度の係数がどちらも 0 */
   | { readonly kind: 'warmth'; readonly warmth: Warmth; readonly rods: number; readonly total: number; readonly isFlat: boolean };
 
+/** 制御棒を動かす向き。入れるほうと、抜くほう */
+export type Side = 'in' | 'out';
+/** 自動の調整が棒を動かしたわけ（AD-60）。`warmth` は、水の温度と目標の差。`mismatch` は、核分裂の出力と負荷の食い違い */
+export type RodCause = 'warmth' | 'mismatch';
+/** わけに添える値。`error` は、温度の差（K）。`mismatch` は、核分裂の出力から負荷を引いた差、`usual` は、それを少し前までならした差（定格を 1 とする） */
+export interface RodMoment {
+  readonly tick: number;
+  readonly error: number;
+  readonly mismatch: number;
+  readonly usual: number;
+}
+/** 棒の位置の書き方（9.9 の表）。位置は、挿入率。`range` は、動いた幅で、前と後の位置の外に出たときだけ */
+export type RodRoute =
+  /** 手で動かした分か、スクラムの分が混ざるので、入れた量と、抜いた量で書く */
+  | { readonly kind: 'amounts'; readonly in: number; readonly out: number; readonly turns: number }
+  /** `side` に `turn` まで動かしてから、戻した */
+  | { readonly kind: 'turned'; readonly side: Side; readonly from: number; readonly turn: number; readonly to: number }
+  | { readonly kind: 'moved'; readonly side: Side; readonly from: number; readonly to: number; readonly turns: number; readonly range: readonly [low: number, high: number] | null }
+  /** 書いた桁では、同じ位置 */
+  | { readonly kind: 'slight'; readonly side: Side; readonly rod: number }
+  | { readonly kind: 'returned'; readonly rod: number; readonly turns: number; readonly range: readonly [low: number, high: number] | null };
+/** 区間の終わりの、自動の調整のようす（9.9 の表） */
+export type RodEnd =
+  | { readonly kind: 'scrammed' | 'manual' }
+  /** 端にいて、その先へ動かそうとしている */
+  | { readonly kind: 'stuck'; readonly side: Side }
+  /** `moving` は、いまも動かしている。`starting` は、これから動かし始める */
+  | { readonly kind: 'moving' | 'starting'; readonly side: Side }
+  /** 端に着いて止まった。いまは、その先へ動かそうとしていない */
+  | { readonly kind: 'limit'; readonly side: Side }
+  /** 動かしている途中で切った。入れ直した後は、動かしていない */
+  | { readonly kind: 'cut' }
+  /** 合計が、止まる境を下回って止まった。`total` は、いまの合計（K）。`isNear` は、書いた桁では、動かし始める境と同じか */
+  | { readonly kind: 'below'; readonly total: number; readonly isNear: boolean };
+/** 棒の動いた区間の、反応度の内訳の差。`rest` は、並べなかった分の和で、書いた桁で 0 なら null */
+export interface RodReactivity {
+  /** 棒の分だけ、打ち消し合った、差し引き */
+  readonly how: 'alone' | 'cancelled' | 'net';
+  readonly rods: number;
+  readonly listed: readonly { readonly part: Part; readonly change: number }[];
+  readonly rest: number | null;
+  readonly total: number;
+  /** 棒の分と逆の向きで、いちばん大きい内訳が、キセノンかホウ素なら、それ */
+  readonly against: 'xenon' | 'boron' | null;
+  /** 棒の分に、手で動かした分も入っているか */
+  readonly isMixed: boolean;
+}
+/** 制御棒の自動の調整の話題（9.9） */
+export type RodTopic =
+  /** 始まりの記録。`goal` は、いまの目標の温度（K）。切って始めるなら null */
+  | { readonly kind: 'rods-auto'; readonly goal: number | null }
+  /** 自動の調整が、棒を動かした。`goal` は、わけが温度で、目標が書いた桁で動いたときの、前と後（K）。`limit` は、区間の中で最後に端に着いたできごと */
+  | {
+      readonly kind: 'rods-moved';
+      readonly route: RodRoute;
+      readonly why: { readonly side: Side; readonly causes: readonly { readonly cause: RodCause; readonly at: RodMoment }[] };
+      readonly goal: readonly [from: number, to: number] | null;
+      readonly limit: Extract<EventOf<'pwr'>, { kind: 'rod-limit' }> | null;
+      readonly end: RodEnd;
+      readonly reactivity: RodReactivity | null;
+    }
+  /**
+   * もう動かせないことと、タービンが使える熱が負荷に足りないこと。両方とも null にはならない。
+   * `parts` は、始めからの反応度で、書いた桁で 0 のものは除く。`size` は、区間の中の最大（定格を 1 とする）で、`isNow` は、いまが最大か
+   */
+  | {
+      readonly kind: 'rods-limit';
+      readonly stuck: { readonly side: Side; readonly error: number; readonly water: number; readonly parts: readonly { readonly part: 'moderator' | 'xenon' | 'boron'; readonly reactivity: number }[] } | null;
+      readonly lack: { readonly size: number; readonly tick: number; readonly now: number; readonly isNow: boolean } | null;
+    }
+  /**
+   * 動かしていないわけ。`short` は、合計が、動かし始める境に届いていない。`near` は、そのすぐ手前。
+   * `reached` は、届いたので、これから動かす。`going` は、前が分からないときの、動かしている途中。`lead` は、書いた桁で 0 なら null
+   */
+  | { readonly kind: 'rods-still'; readonly state: 'short' | 'near' | 'reached' | 'going'; readonly side: Side; readonly error: number; readonly lead: number | null; readonly total: number }
+  /** 切っただけなので、棒は、いまの位置で止まる */
+  | { readonly kind: 'rods-held'; readonly rod: number };
+/** 段落の終わりに添える文（9.9）。`at` は、段落の番号 */
+export type Addition =
+  /** 負荷が `goal` へ動いている途中。`seconds` は、着くまでの秒数 */
+  | { readonly at: number; readonly kind: 'load'; readonly goal: number; readonly load: number; readonly seconds: number }
+  /** 「足りない」の段落が入らなかったときの、足りない大きさ */
+  | { readonly at: number; readonly kind: 'lack'; readonly size: number; readonly now: number };
+
 /** どちらの炉型でも書く話題 */
 type SharedTopic<T extends ReactorType> =
   /** 手の操作と予定の操作。`isIdle` は、スクラムの後なので、負荷が効かない（加圧水型だけ） */
@@ -162,6 +246,7 @@ type SharedTopic<T extends ReactorType> =
 export type Topic =
   | SharedTopic<'pwr'>
   | StartupTopic
+  | RodTopic
   /** 計算の範囲の端。`readings` は、届いた所の値 */
   | { readonly kind: 'end'; readonly reason: RangeEndOf<'pwr'>; readonly readings: Readings }
   /** `value` は、条件に使う値（核分裂の出力か流量の比、圧力）。`dropped` は、いままでに入った反応度の割合 */
@@ -173,7 +258,7 @@ export type Topic =
   /** 落ち着いている */
   | { readonly kind: 'calm'; readonly readings: Readings; readonly share: number }
   /** 落ち着いた所の、始めとの違い。`lesson` は、いまの操作の値と熱出力で決まる、見どころ */
-  | { readonly kind: 'since'; readonly differences: readonly Difference[]; readonly power: number; readonly reactivity: Readings['reactivity']; readonly lesson: 'rods' | 'load' | 'boron' | null }
+  | { readonly kind: 'since'; readonly differences: readonly Difference[]; readonly power: number; readonly reactivity: Readings['reactivity']; readonly lesson: 'rods' | 'load' | 'boron' | 'auto' | null }
   /** まだ落ち着いていない。いちばん熱がたまるか、減っている所 */
   | { readonly kind: 'unsettled'; readonly place: 'fuel' | 'water' | 'steamSide'; readonly rate: number }
   /** 区間のキセノンの動き（6.9）。量は、定格で釣り合ったときを 1 とする。`change` は反応度の差、`turn` は、区間と向きが逆のときの、いまの速さ（反応度、1 時間あたり） */
@@ -247,6 +332,8 @@ export interface Story<T extends ReactorType = ReactorType> {
   readonly plant: PlantOf<T>;
   readonly headline: Headline<T>;
   readonly topics: readonly { readonly pwr: Topic; readonly bwr: BwrTopic }[T][];
+  /** 段落の終わりに添えること。自動の調整を計算する原子炉だけ */
+  readonly additions: readonly Addition[];
   /** 話題に書いていないできごと。新しいものだけを、古い順に並べる */
   readonly others: readonly Happened<T>[];
   /** 並べ切れなかった、古いできごとの数 */

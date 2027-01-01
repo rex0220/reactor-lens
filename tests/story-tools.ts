@@ -1,5 +1,5 @@
 // 解説のテストで使う道具（UI-05・UI-15）
-import { type Change, type HistoryRecord, inspect, type Plant, type SectionLength, type State, stateAt } from '../src/engine/pwr-only';
+import { type Change, type HistoryRecord, inspect, type Plant, readRodControl, type SectionLength, type State, stateAt } from '../src/engine/pwr-only';
 import { explain, findPast, joinDigests, type Point, pointOf, type Topic } from '../src/explain';
 import { createPlayer } from '../src/ui/model/player';
 import { createTeller } from '../src/ui/model/teller';
@@ -117,7 +117,7 @@ export function checker(sum: Counts): (at: ReturnType<typeof stage>, from?: numb
     else if (own.isLong || isOperated) past = { record, lead: { states: own.states, isBalanced: false } };
     else past = { record, lead: { states: latest(plant, [...leadIn().states, ...states]).states, isBalanced: leadIn().isBalanced } };
     // 操作をしなければ、その後の 60 秒で、熱出力が 0.05% 以上動かない。重いので、落ち着いたばかりの所と、ときどきだけ見る
-    if (isCalm && (!wasCalm || sum.calm % 25 === 0)) stays(plant, state);
+    if (isCalm && (!wasCalm || sum.calm % 25 === 0)) stays(plant, state, sum);
     if (plant.slow !== null) {
       watch ??= waterWatch(plant, sum.slow);
       watch(states, state, isCalm, isOperated);
@@ -156,12 +156,20 @@ export function walk(plant: Plant, lengths: readonly [SectionLength, ...SectionL
   }
   return groups.map(({ sum: { sections, slow: { topics, turns, quietCrossings, offsets, water } } }) => ({ sections, ...topics, turns, quietCrossings, offsets, water }));
 }
-function stays(plant: Plant, from: State): void {
+/** 「落ち着いている」と書いた後に、自動の調整が棒を動かしてよいのは、合計が、動かし始める境の、この差（℃）まで近いときだけ（9.9） */
+const CLOSE = 0.02;
+export const MOVED_AFTER_CALM = '落ち着いた後の 60 秒で動いた（境のすぐ手前）';
+function stays(plant: Plant, from: State, { auto }: Counts): void {
   const end = from.tick + 60 * plant.ticksPerSecond;
   if ((plant.schedule[from.applied]?.tick ?? Infinity) < end) return;
   for (let state = from; state.tick < end; ) {
     state = stateAt(plant, state, state.tick + 12 * plant.ticksPerSecond);
     const moved = Math.abs(inspect(plant, state).power - inspect(plant, from).power) / plant.rated.power;
+    if (plant.rodControl !== null && state.rod !== from.rod) {
+      if (Math.abs(readRodControl(plant, from)!.total) < plant.rodControl.start - CLOSE) throw new Error(`落ち着いていると書いた後に、自動の調整が棒を動かした（${from.tick} → ${state.tick}）`);
+      auto[MOVED_AFTER_CALM] = (auto[MOVED_AFTER_CALM] ?? 0) + 1;
+      return;
+    }
     if (moved >= 0.0005) throw new Error(`落ち着いていると書いた後に、熱出力が ${moved} 動いた（${from.tick} → ${state.tick}）`);
   }
 }

@@ -4,6 +4,7 @@ import { tellBwr } from './bwr-story';
 import { eventText } from './events';
 import * as f from './format';
 import type { Text } from './index';
+import { tellAddition, tellRods } from './rod-story';
 import { tellStartup } from './startup-story';
 import { amountsOf, digitsFor, happenedText, megawatts, tellShared, unless } from './story-parts';
 
@@ -205,6 +206,12 @@ function tellTopic(story: Story, topic: Topic, text: Text): string {
     case 'growth':
     case 'warmth':
       return tellStartup(plant, topic, text);
+    case 'rods-auto':
+    case 'rods-moved':
+    case 'rods-limit':
+    case 'rods-still':
+    case 'rods-held':
+      return tellRods(plant, topic, text);
     default:
       return tellShared<'pwr'>(story, topic, text);
   }
@@ -219,10 +226,11 @@ function tellHeadline({ headline, plant: { type, ticksPerSecond } }: AnyStory, t
 
 const isBwr = (story: AnyStory): story is AnyStory<'bwr'> => story.plant.type === 'bwr';
 export function tellStory(story: AnyStory, text: Text): ToldStory {
-  const { others, omitted } = story;
+  const { others, omitted, additions } = story;
+  const topics = isBwr(story) ? story.topics.map((topic) => tellBwr(story, topic, text)) : (story as Story).topics.map((topic) => tellTopic(story as Story, topic, text));
   return {
     headline: tellHeadline(story, text),
-    topics: isBwr(story) ? story.topics.map((topic) => tellBwr(story, topic, text)) : (story as Story).topics.map((topic) => tellTopic(story as Story, topic, text)),
+    topics: topics.map((told, i) => [told, ...additions.filter(({ at }) => at === i).map((addition) => tellAddition(addition, text))].join(text.gap)),
     events: others.length === 0 ? null : text.story.events(others.map((one) => happenedText(story, one, text, true)), omitted === 0 ? null : f.fixed(omitted, 0)),
   };
 }

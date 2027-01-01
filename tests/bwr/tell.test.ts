@@ -9,7 +9,7 @@ import type { BwrPlant } from '../../src/engine/definition/bwr-compile';
 const plant = bwr();
 /** 話題 1 つの、日本語と英語の文 */
 function written(topic: BwrTopic, of: BwrPlant = plant): readonly string[] {
-  const story: Story<'bwr'> = { plant: of, headline: { kind: 'section', from: 0, to: 200, major: null }, topics: [topic], others: [], omitted: 0 };
+  const story: Story<'bwr'> = { plant: of, headline: { kind: 'section', from: 0, to: 200, major: null }, topics: [topic], additions: [], others: [], omitted: 0 };
   readable(story);
   return [TEXTS.ja, TEXTS.en].map((text) => tellStory(story, text).topics[0] as string);
 }
@@ -173,7 +173,7 @@ describe('熱出力の動き', () => {
   const extreme = { kind: 'peak', tick: 100, power: 1.05 } as const;
   /** 圧力と泡の話題と並べたときの、熱出力の文 */
   const told = (topics: readonly BwrTopic[]) => {
-    const story: Story<'bwr'> = { plant, headline: { kind: 'section', from: 0, to: 200, major: null }, topics, others: [], omitted: 0 };
+    const story: Story<'bwr'> = { plant, headline: { kind: 'section', from: 0, to: 200, major: null }, topics, additions: [], others: [], omitted: 0 };
     readable(story);
     return [TEXTS.ja, TEXTS.en].map((text) => tellStory(story, text).topics.filter((_, i) => topics[i]!.kind === 'power'));
   };

@@ -14,7 +14,7 @@ const SEEN = { ja: new Set<string>(), en: new Set<string>() };
 const SPIES = (['ja', 'en'] as const).map((language) => ({ ...TEXTS[language], startup: { ...TEXTS[language].startup, story: watched(TEXTS[language].startup.story, SEEN[language]) } }));
 /** 話題 1 つの、日本語と英語の文 */
 function written(topic: Topic): readonly [ja: string, en: string] {
-  const story: Story = { plant, headline: { kind: 'section', from: 0, to: 200, major: null }, topics: [topic], others: [], omitted: 0 };
+  const story: Story = { plant, headline: { kind: 'section', from: 0, to: 200, major: null }, topics: [topic], additions: [], others: [], omitted: 0 };
   readable(story);
   return SPIES.map((text) => tellStory(story, text).topics[0]!) as [string, string];
 }

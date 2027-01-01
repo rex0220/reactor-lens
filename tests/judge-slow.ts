@@ -79,8 +79,16 @@ interface Found {
   /** 熱出力の段落の数 */
   readonly powers: 1 | 2;
 }
-/** 区間の解説の、キセノンとホウ素にかかわる所を調べる */
-export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { topics }: Story, glances: readonly Glance[], { urgent, isSettled, powers }: Found, claim: (isTrue: boolean, what: string) => void, sum: SlowCounts): void {
+/** 自動の調整の原子炉で、順を決めるのに使うこと（judge-auto.ts） */
+export interface SlowRows {
+  readonly isCalm: boolean;
+  readonly xenon: readonly Topic['kind'][];
+  readonly isOffset: boolean;
+  /** スクラムの後の話題 */
+  readonly stopped: readonly Topic['kind'][];
+}
+/** 区間の解説の、キセノンとホウ素にかかわる所を調べる。自動の調整の原子炉の、話題の順は、judge-auto.ts で調べる */
+export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { topics }: Story, glances: readonly Glance[], { urgent, isSettled, powers }: Found, claim: (isTrue: boolean, what: string) => void, sum: SlowCounts): SlowRows {
   const { state } = records.at(-1) as HistoryRecord;
   const now = inspect(plant, state);
   const [first, last] = [glances[0] as Glance, glances.at(-1) as Glance];
@@ -112,16 +120,19 @@ export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { top
   const since: Topic['kind'][] = isMoved ? ['since'] : [];
   const power: Topic['kind'][] = powers === 2 ? ['power', 'power'] : ['power'];
   const isCalm = isSettled && unstill(plant, state).length === 0;
-  const usual = (): Topic['kind'][] => {
+  const stopped = (): Topic['kind'][] => {
     if (isBack) return ['back', ...power, ...xenonKinds];
-    if (state.scram !== null && crossings.length > 0) return ['rods-out', ...xenonKinds, 'heat'];
-    if (state.scram !== null) return hasXenon ? ['xenon', 'rods-out', 'heat'] : ['heat', 'cooling', ...xenonKinds];
+    if (crossings.length > 0) return ['rods-out', ...xenonKinds, 'heat'];
+    return hasXenon ? ['xenon', 'rods-out', 'heat'] : ['heat', 'cooling', ...xenonKinds];
+  };
+  const usual = (): Topic['kind'][] => {
+    if (state.scram !== null) return stopped();
     if (isOffset) return ['offset', 'xenon', ...since];
     return isCalm ? ['calm', ...since, ...xenonKinds] : [...power, ...unsettled, ...xenonKinds];
   };
   const kinds = topics.map(({ kind }) => kind);
   const wanted = [...urgent, ...usual()].slice(0, 3);
-  claim(kinds.join() === wanted.join(), `話題の順（${wanted.join()} のはず。落ち着いた条件のうち、まだのもの: ${[...(isSettled ? [] : ['10 秒']), ...unstill(plant, state)].join()}）`);
+  if (plant.rodControl === null) claim(kinds.join() === wanted.join(), `話題の順（${wanted.join()} のはず。落ち着いた条件のうち、まだのもの: ${[...(isSettled ? [] : ['10 秒']), ...unstill(plant, state)].join()}）`);
   for (const kind of kinds) sum.topics[kind] = (sum.topics[kind] ?? 0) + 1;
 
   for (const topic of topics) {
@@ -178,6 +189,7 @@ export function judgeSlow(plant: Plant, records: readonly HistoryRecord[], { top
       if (!topic.isLasting) sum.faint += 1;
     }
   }
+  return { isCalm, xenon: xenonKinds, isOffset, stopped: stopped() };
 }
 /** 止まった後の、熱出力の動きのわけ。核分裂の分が、崩壊熱の分より大きいときだけ、反応度で説明できる */
 export const isLedByFission = (plant: Plant, from: Glance, to: Glance): boolean => {

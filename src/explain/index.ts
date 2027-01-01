@@ -5,5 +5,5 @@ export { type Happened, happenedIn, type Happening, happeningsOf } from './happe
 export type { BwrPart, Extreme, Leg, Mover, Part, PartOf, Reason } from './leg';
 export { findPast, pointOf } from './startup';
 export type { Told } from './story';
-export type { BwrPending, BwrPlace, BwrScramReason, BwrTopic, Change, Compared, Destination, Difference, Drive, Heading, HeatTopic, Headline, Multiples, Pending, Place, Point, PowerTopic, Reached, Shift, StartupTopic, Story, Topic, VoidReason, Warmth, XenonPart } from './topics';
+export type { Addition, BwrPending, BwrPlace, BwrScramReason, BwrTopic, Change, Compared, Destination, Difference, Drive, Heading, HeatTopic, Headline, Multiples, Pending, Place, Point, PowerTopic, Reached, RodCause, RodEnd, RodMoment, RodReactivity, RodRoute, RodTopic, Shift, Side, StartupTopic, Story, Topic, VoidReason, Warmth, XenonPart } from './topics';
 export type { VoidCause } from './voids';

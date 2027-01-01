@@ -45,6 +45,8 @@ const CHECKS: Record<CheckName, readonly [parts: number, total: number]> = {
   'TST-22 0.1 秒の刻み': [13, 39],
   'TST-23 自動の調整の、でたらめな操作': [20, 500],
   'TST-23 必ず含める操作': [7, 7],
+  'UI-31 自動の調整の解説、決めた操作': [23, 23],
+  'UI-31 自動の調整の解説、でたらめな操作': [40, 200],
 };
 
 export default defineConfig({

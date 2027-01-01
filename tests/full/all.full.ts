@@ -4,6 +4,7 @@ import { COMBINATIONS, SLOW_SAMPLE_IDS } from '../helpers';
 import { AUTO_COMPARED, type AutoCaseName, checkAutoOutcomes, compareAutoTicks, distinctAuto } from '../checks/auto-outcomes';
 import { checkAutoMusts, checkAutoRandom } from '../checks/auto-random';
 import { AUTO_STEPS, checkAutoSteps } from '../checks/auto-steps';
+import { AUTO_STORIES, checkAutoStories, checkAutoStory } from '../checks/auto-stories';
 import { type BwrCaseName, bwrIndexes, checkBwrOutcomes } from '../checks/bwr-outcomes';
 import { checkBwrRandom } from '../checks/bwr-random';
 import { checkBwrCase, checkBwrStories, STORY_CASES } from '../checks/bwr-stories';
@@ -77,6 +78,8 @@ const CHECKS = {
   'TST-22 0.1 秒の刻み': (part, parts) => compareAutoTicks(every(parts, AUTO_COMPARED.length, part).map((index) => AUTO_COMPARED[index]!)),
   'TST-23 自動の調整の、でたらめな操作': (part) => checkAutoRandom(part + 1, 25),
   'TST-23 必ず含める操作': (part) => checkAutoMusts([part]),
+  'UI-31 自動の調整の解説、決めた操作': (part) => checkAutoStory(AUTO_STORIES[part]!, true),
+  'UI-31 自動の調整の解説、でたらめな操作': (part) => checkAutoStories(part + 1, 5),
 } satisfies Record<string, (part: number, parts: number) => Report>;
 export type CheckName = keyof typeof CHECKS;
 

@@ -1,6 +1,7 @@
-import type { BwrPlace, Compared, Pending, Place, XenonPart } from '../explain';
+import type { BwrPlace, Compared, Pending, Place, Side, XenonPart } from '../explain';
 import type { ReasonWords } from './bwr-story';
 import type { Text } from './index';
+import type { CauseWords, MovedWords, RodReactivityWords, StillWords } from './rod-story';
 import type { ChangeWords, GapWords } from './startup-story';
 
 // 英語の文。形は ja.ts と同じ。
@@ -44,6 +45,12 @@ const gapsOf = ({ fuel, water }: GapWords): string => `Compared with the start, 
 const WARMED = { fuel: 'the fuel', water: 'the water', both: 'the fuel and the water' } as const;
 const capital = (sentence: string): string => `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`;
 const HEATED = { doppler: 'fuel', moderator: 'primary water', both: 'primary water and fuel' } as const;
+const causeOf = (side: Side, words: CauseWords): string =>
+  words.cause === 'warmth' ? `the water was ${words.gap} ℃ ${side === 'in' ? 'above' : 'below'} the target` : `fission power minus load (${words.now} points) was ${side === 'in' ? 'above' : 'below'} its recent average (${words.usual} points)`;
+const timesOf = (turns: number): string => `${turns} ${turns === 1 ? 'time' : 'times'}`;
+const spanOf = (range: MovedWords['range']): string => (range === null ? '' : ` They moved between ${range[0]} and ${range[1]}.`);
+const mixed = ({ list, rest, isMixed }: RodReactivityWords): string => `${list.map(([part, value], i) => `${inner(part)} ${value}${i === 0 && isMixed ? ' (including moves by hand)' : ''}`).join(', ')}${rest === null ? '' : `, others ${rest}`}`;
+const sumOf = ({ error, lead, total }: StillWords): string => (lead === null ? `The temperature minus the target is ${error}.` : `The temperature minus the target, ${error}, and the mismatch part, ${lead}, add up to ${total}.`);
 
 export const en: Text = {
   title: 'Reactor Lens',
@@ -249,6 +256,7 @@ export const en: Text = {
         rods: (power) => `The rods have moved, but the load is the same, so thermal power is ${power}, the same as at the start. What changed is the temperature.`,
         load: () => 'The rods are where they were at the start, yet thermal power has changed to match the load.',
         boron: (power) => `The boron concentration has changed, but, as with the rods, the load is the same, so thermal power is ${power}, the same as at the start. What changed is the temperature.`,
+        auto: (power) => `Thermal power has settled at ${power}, the same as the load. What the rod position changed is the water temperature.`,
       },
       main: (list) => `Since the start, ${series(list.map(([key, from, to]) => `${COMPARED[key]} went from ${from} to ${to}`))}.`,
       parts: (list) => `Reactivity cancels out: ${list.map(([part, value]) => `${part} ${value}`).join(', ')} pcm.`,
@@ -297,6 +305,58 @@ export const en: Text = {
     standing: (power, reactivity) => `Thermal power is ${power} and reactivity is ${reactivity} pcm.`,
     planned: (time, change) => `A scheduled operation comes at ${time} (${change}).`,
     guide: (step, run) => `Press “${step}” to go one section at a time, or “${run}” to keep going.`,
+  },
+  rodStory: {
+    auto: {
+      on: (goal, start) => `Automatic rod control is on. The target for the water temperature is ${goal} at the present load. The rods move when the gap reaches ${start}.`,
+      off: 'Automatic rod control is off. You move the rods by hand.',
+    },
+    route: {
+      amounts: (list, turns) => `Automatic control moved the rods ${list.map(({ side, amount }) => (amount === null ? `very slightly ${side}` : `${side} by ${amount} points`)).join(' and ')}${turns === null ? '' : ` (it changed direction ${timesOf(turns)})`}.`,
+      turned: (side, from, turn, to) => `Automatic control moved the rods ${side} from ${from} to ${turn}, and then back ${side === 'in' ? 'out' : 'in'} to ${to}.`,
+      moved: ({ side, from, to, turns, range }) => (turns === null ? `Automatic control moved the rods ${side} from ${from} to ${to}.` : `Automatic control moved the rods from ${from} to ${to}, and changed direction ${timesOf(turns)} on the way.${spanOf(range)}`),
+      slight: (side, rod) => `Automatic control moved the rods ${side} very slightly (${rod}).`,
+      returned: (rod, turns, range) => `Automatic control changed direction ${timesOf(turns)} and brought the rods back to the same position (${rod}).${spanOf(range)}`,
+    },
+    why: (side, main, other) => (other === null ? `They went ${side} mainly because ${causeOf(side, main)} at ${main.time}.` : `They went ${side} because ${causeOf(side, main)} at ${main.time}, and because ${causeOf(side, other)} at ${other.time}.`),
+    goal: (from, to, isUp) => `The target followed the load ${isUp ? 'up' : 'down'} from ${from} to ${to}.`,
+    limit: (side, time) => `At ${time}, the rods were all the way ${side}.`,
+    end: {
+      manual: 'Automatic control was then turned off.',
+      stuck: (side, time) => (time === null ? `The rods are now all the way ${side} and cannot go any further.` : `At ${time}, they were all the way ${side} and stopped there.`),
+      moving: (side) => `They are still going ${side}.`,
+      starting: (side) => `They are now about to start going ${side}.`,
+      limit: (side, time) => `They stopped when they were all the way ${side}${time === null ? '' : ` (${time})`}.`,
+      cut: 'Automatic control was turned off while it was moving the rods. Since it was turned on again, it has not moved them.',
+      below: (stop) => `They stopped when the temperature gap plus the mismatch part fell below ${stop} in size.`,
+      now: (total, start, isNear) => `That sum is now ${total}, ${isNear ? 'just ' : ''}short of the ${start} in size that starts the rods.`,
+    },
+    reactivity: {
+      alone: (words) => `Reactivity moved by ${words.total} pcm too, all from the rods${words.isMixed ? ' (including moves by hand)' : ''}.`,
+      cancelled: (words) => `In reactivity, ${mixed(words)} pcm cancel out and come to ${words.total} pcm.`,
+      net: (words) => `In reactivity, ${mixed(words)} pcm add up to ${words.total} pcm.`,
+      against: (part) => `${part} and the rods act in opposite directions.`,
+    },
+    stuck: {
+      main: (side) => `The rods are all the way ${side}, so they cannot ${side === 'out' ? 'add' : 'take away'} any more reactivity.`,
+      water: ({ water, gap, isHotter }) => (gap === null ? `The water is at ${water}, almost on target.` : `The water is ${gap} ${isHotter ? 'above' : 'below'} the target, at ${water}.`),
+      parts: (list) => `Since the start, ${series(list.map(({ part, isRaising, change }) => `${part === 'moderator' ? `${isRaising ? 'cooler' : 'warmer'} water (moderator)` : part} has ${raised(isRaising)} reactivity by ${change} pcm`))}.`,
+    },
+    lack: {
+      main: ({ most, time, now, isNow }) =>
+        `The steam pressure is lower, and even with the turbine valve fully open, the heat the turbine can use ${now === null ? 'did not reach' : 'does not reach'} the load. ${now !== null && isNow ? `The shortfall is at its largest now, ${most} of rated power.` : `The shortfall was ${most} of rated power at its largest (${time})${now === null ? '' : `, and is ${now} now`}.`}${now === null ? ' There is no shortfall now.' : ''}`,
+    },
+    still: {
+      short: (words, start) => `${sumOf(words)} Its size has not reached ${start}, so automatic control does not move the rods.`,
+      near: (words, start) => `${sumOf(words)} Its size is just short of ${start}, so automatic control does not move the rods yet.`,
+      reached: (words, side, start) => `${sumOf(words)} Its size has reached ${start}, so automatic control is about to move the rods ${side}.`,
+      going: (words, side, stop) => `${sumOf(words)} Automatic control keeps moving the rods ${side} until its size falls below ${stop}.`,
+    },
+    held: (rod) => `Automatic control is off now, so the rods stop where they are, at ${rod}. From here on, you can move them by hand.`,
+    additions: {
+      load: (goal, now, isUp, time) => `The load is on its way ${isUp ? 'up' : 'down'} to ${goal} and is at ${now} now (${time} to go).`,
+      lack: (most, isNow) => `The heat the turbine can use ${isNow ? 'does' : 'did'} not reach the load (short by up to ${most} of rated power).`,
+    },
   },
   events: {
     scheduled: (change) => `Scheduled operation: ${change}`,

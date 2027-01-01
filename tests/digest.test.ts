@@ -27,7 +27,7 @@ const bandOf = (list: readonly Glance[]): Band => {
   return { low: Math.min(...powers), high: Math.max(...powers), lowReactivity: Math.min(...totals), highReactivity: Math.max(...totals) };
 };
 /** すべてを並べて数え上げた答え。同じ高さなら、早いほう */
-function counted(list: readonly Glance[]): Omit<Digest, 'calm' | 'flows' | 'voids' | 'startup'> {
+function counted(list: readonly Glance[]): Omit<Digest, 'calm' | 'flows' | 'voids' | 'startup' | 'rods'> {
   const powers = list.map(({ power }) => power);
   const turnAt = (index: number) => ({ at: list[index] as Glance, before: bandOf(list.slice(0, index + 1)), after: bandOf(list.slice(index)) });
   return { first: list[0] as Glance, last: list.at(-1) as Glance, all: bandOf(list), top: turnAt(powers.indexOf(Math.max(...powers))), bottom: turnAt(powers.indexOf(Math.min(...powers))) };
@@ -56,7 +56,7 @@ describe('区間の要約（AD-28・AD-29）', () => {
       // 同じ値が何度も出るように、少ない種類から選ぶ
       const list = Array.from({ length: 2 + Math.floor(random() * 12) }, (_, tick) => glance(tick, 97 + Math.floor(random() * 6), [Math.floor(random() * 9) - 4, 0, 0]));
       const whole = digestOf(list);
-      expect(whole).toEqual({ ...counted(list), calm: null, flows: null, voids: null, startup: null });
+      expect(whole).toEqual({ ...counted(list), calm: null, flows: null, voids: null, startup: null, rods: null });
       const cut = 1 + Math.floor(random() * (list.length - 1));
       // 後の区間は、前の区間の終わりから始まる
       expect(joinDigests(digestOf(list.slice(0, cut)), digestOf(list.slice(cut - 1)))).toEqual(whole);

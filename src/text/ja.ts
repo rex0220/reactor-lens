@@ -1,5 +1,5 @@
 import type { ControlsOf, NoTenfold, RangeEndOf, ReactorType, ScramReason, SectionLength } from '../engine';
-import type { BwrPending, BwrPlace, Compared, Drive, Part, Pending, Place, Reason, XenonPart } from '../explain';
+import type { BwrPending, BwrPlace, Compared, Drive, Part, Pending, Place, Reason, Side, XenonPart } from '../explain';
 import type { SampleId } from '../samples';
 import type { SettingKey } from '../share/experiment';
 import type { ShareProblem } from '../share';
@@ -7,6 +7,7 @@ import type { Figure, Span, Tab, Wave } from '../share/look';
 import type { BwrDestinationWords, BwrReliefWords, PressureWords, ReasonWords } from './bwr-story';
 import type { LargeUnits } from './format';
 import type { RodRuleWords } from './rod-control';
+import type { AmountWords, CauseWords, LackWords, MovedWords, RodReactivityWords, StillWords, WaterWords } from './rod-story';
 import type { ChangeWords, GapWords, PointWords, ReachedWords, TurnWords, WarmedWords } from './startup-story';
 import type { DestinationWords, OffsetWords, ReliefWords, XenonWords } from './story';
 import type { LegWords } from './story-parts';
@@ -51,6 +52,13 @@ const times = (multiple: string): string => (/[万億]$/.test(multiple) ? `${mul
 const moved = (what: string, { from, to, isUp }: ChangeWords): string => (from === null ? `${what}は ${to} pcm のままです。` : `${what}は ${from} から ${to} pcm に${isUp ? '上' : '下'}がりました。`);
 const gapsOf = ({ fuel, water }: GapWords): string => `始めとの温度の差は、燃料が ${fuel}、水が ${water} です。`;
 const WARMED = { fuel: '燃料が', water: '水が', both: '燃料と水が' } as const;
+/** 制御棒を入れる・抜く（自動の調整の解説）。`stem` は「ます」に、`past` は「た」に続く形まで */
+const RODS = { in: { stem: '入れ', past: '入れた', on: '入れて', end: '入れき' }, out: { stem: '抜き', past: '抜いた', on: '抜いて', end: '抜きき' } } as const satisfies Record<Side, object>;
+const causeOf = (side: Side, words: CauseWords): string =>
+  words.cause === 'warmth' ? `水が目標より ${words.gap} ℃ ${side === 'in' ? '熱' : '冷た'}かった` : `核分裂の出力と負荷の差（${words.now} ポイント）が、少し前までをならした差（${words.usual} ポイント）より、出力の${side === 'in' ? '多い' : '少ない'}ほうにあった`;
+const spanOf = (range: MovedWords['range']): string => (range === null ? '' : `この間、${range[0]} から ${range[1]} の間を動いています。`);
+const mixed = ({ list, rest, isMixed }: RodReactivityWords): string => `${list.map(([part, value], i) => `${part} ${value}${i === 0 && isMixed ? '（手で動かした分も含みます）' : ''}`).join('、')}${rest === null ? '' : `、ほかに ${rest}`}`;
+const sumOf = ({ error, lead, total }: StillWords): string => (lead === null ? `温度と目標の差は ${error}` : `温度と目標の差 ${error} と、食い違いの分 ${lead} の合計は ${total}`);
 
 export const ja = {
   title: 'Reactor Lens',
@@ -272,6 +280,8 @@ export const ja = {
         rods: (power: string) => `制御棒を動かしましたが、負荷が同じなので、熱出力は始めと同じ ${power} です。変わったのは温度です。`,
         load: () => '制御棒の位置は始めと同じですが、熱出力は、負荷に見合う大きさに変わりました。',
         boron: (power: string) => `ホウ素の濃度を変えましたが、制御棒を動かしたときと同じく、負荷が同じなので、熱出力は始めと同じ ${power} です。変わったのは温度です。`,
+        /** 自動の調整が入っていて、負荷も棒の位置も、始めと違う */
+        auto: (power: string) => `落ち着いた熱出力は、負荷と同じ ${power} です。制御棒の位置で変わったのは、水の温度です。`,
       },
       main: (list: readonly (readonly [key: Compared, from: string, to: string])[]) => `始めと比べて、${list.map(([key, from, to]) => `${COMPARED[key]}は ${from} から ${to}`).join('、')} に変わりました。`,
       parts: (list: readonly (readonly [part: string, value: string])[]) => `反応度は、${list.map(([part, value]) => `${part} ${value}`).join('、')} pcm が打ち消し合っています。`,
@@ -327,6 +337,67 @@ export const ja = {
     standing: (power: string, reactivity: string) => `熱出力は ${power}、反応度は ${reactivity} pcm です。`,
     planned: (time: string, change: string) => `${time}に、予定の操作が入ります（${change}）。`,
     guide: (step: string, run: string) => `「${step}」で 1 区間ずつ、「${run}」で続けて進みます。`,
+  },
+  /** 制御棒の自動の調整の解説（設計書 9.9）。温度は単位まで、量はポイントの数だけ */
+  rodStory: {
+    auto: {
+      on: (goal: string, start: string) => `制御棒の自動の調整が入っています。水の温度の目標は、いまの負荷では ${goal} です。差が ${start} に届くと、制御棒を動かします。`,
+      off: '制御棒の自動の調整は、切ってあります。制御棒は、手で動かします。',
+    },
+    route: {
+      amounts: (list: readonly AmountWords[], turns: number | null) =>
+        `自動の調整は、制御棒を${list.map(({ side, amount }, i) => `${amount === null ? 'わずかに' : `${i === 0 ? ' ' : ''}${amount} ポイント`}${RODS[side].stem}`).join('、')}ました${turns === null ? '' : `（途中で、向きを ${turns} 回変えました）`}。`,
+      turned: (side: Side, from: string, turn: string, to: string) => `自動の調整が、制御棒を ${from} から ${turn} まで${RODS[side].past}後、${to} まで${RODS[side === 'in' ? 'out' : 'in'].stem}ました。`,
+      moved: ({ side, from, to, turns, range }: MovedWords) =>
+        turns === null ? `自動の調整が、制御棒を ${from} から ${to} まで${RODS[side].stem}ました。` : `自動の調整が、制御棒を ${from} から ${to} に動かしました。途中で、向きを ${turns} 回変えています。${spanOf(range)}`,
+      slight: (side: Side, rod: string) => `自動の調整が、制御棒をわずかに${RODS[side].stem}ました（${rod}）。`,
+      returned: (rod: string, turns: number, range: MovedWords['range']) => `自動の調整は、向きを ${turns} 回変えて、制御棒を同じ位置（${rod}）に戻しました。${spanOf(range)}`,
+    },
+    /** `other` は、もう 1 つのわけ。少なければ null */
+    why: (side: Side, main: CauseWords, other: CauseWords | null) =>
+      other === null ? `${RODS[side].past}のは、おもに、${causeOf(side, main)}ためです（${main.time}）。` : `${RODS[side].past}のは、${causeOf(side, main)}こと（${main.time}）と、${causeOf(side, other)}こと（${other.time}）のためです。`,
+    goal: (from: string, to: string, isUp: boolean) => `負荷に合わせて、目標は ${from} から ${to} に${isUp ? '上' : '下'}がりました。`,
+    limit: (side: Side, time: string) => `${time}に、制御棒を${RODS[side].end}りました。`,
+    end: {
+      manual: 'その後、自動の調整を切りました。',
+      /** `time` は、着いた時刻。その間に着いたのでなければ null */
+      stuck: (side: Side, time: string | null) => (time === null ? `いまは${RODS[side].end}った所にあり、その先へは動けません。` : `${time}に${RODS[side].end}り、そこで止まりました。`),
+      moving: (side: Side) => `いまも${RODS[side].on}います。`,
+      starting: (side: Side) => `いまは、${RODS[side].stem}始めるところです。`,
+      limit: (side: Side, time: string | null) => `${time === null ? '' : `${time}に`}${RODS[side].end}った所で止まりました。`,
+      cut: '動かしている途中で、自動の調整を切りました。入れ直した後は、まだ動かしていません。',
+      below: (stop: string) => `温度と目標の差と、食い違いの分の合計が、大きさで ${stop} を下回った所で止まりました。`,
+      now: (total: string, start: string, isNear: boolean) => `いまの合計は ${total} で、${isNear ? `大きさが、動かし始める ${start} の、すぐ手前です` : `大きさが、動かし始める ${start} に届いていません`}。`,
+    },
+    reactivity: {
+      alone: (words: RodReactivityWords) => `反応度も、制御棒の分${words.isMixed ? '（手で動かした分も含みます）' : ''}だけ、${words.total} pcm 動きました。`,
+      cancelled: (words: RodReactivityWords) => `反応度は、${mixed(words)} pcm が打ち消し合い、合わせて ${words.total} pcm でした。`,
+      net: (words: RodReactivityWords) => `反応度は、${mixed(words)} pcm で、差し引き ${words.total} pcm 動きました。`,
+      against: (part: string) => `${part}と制御棒の分は、打ち消し合う向きです。`,
+    },
+    stuck: {
+      main: (side: Side) => `制御棒は${RODS[side].end}っていて、これ以上は、反応度を${side === 'out' ? '足せ' : '引け'}ません。`,
+      water: ({ water, gap, isHotter }: WaterWords) => (gap === null ? `水は、目標とほぼ同じ ${water} です。` : `水は、目標より ${gap} ${isHotter ? '高' : '低'}い ${water} です。`),
+      /** 始めと比べた反応度 */
+      parts: (list: readonly { readonly part: 'moderator' | 'xenon' | 'boron'; readonly isRaising: boolean; readonly change: string }[]) =>
+        `始めと比べて、反応度を、${list.map(({ part, isRaising, change }) => `${part === 'moderator' ? `水が${isRaising ? '冷えた' : '温まった'}分（減速材）が` : part === 'xenon' ? 'キセノンが' : 'ホウ素が'} ${change} pcm ${raised(isRaising)}`).join('、')}ています。`,
+    },
+    lack: {
+      main: ({ most, time, now, isNow }: LackWords) =>
+        `蒸気の圧力が下がり、タービンの弁を全開にしても、使える熱が、負荷に届き${now === null ? 'ませんでした' : 'ません'}。${now !== null && isNow ? `足りないのは、いまが最大で、定格の ${most} です。` : `足りないのは、最大で定格の ${most}（${time}）${now === null ? 'でした。いまは、足りています。' : `、いまは ${now} です。`}`}`,
+    },
+    still: {
+      short: (words: StillWords, start: string) => `${sumOf(words)} です。大きさが、動かし始める ${start} に届いていないので、自動の調整は、制御棒を動かしません。`,
+      near: (words: StillWords, start: string) => `${sumOf(words)} です。大きさが、動かし始める ${start} の、すぐ手前なので、自動の調整は、制御棒をまだ動かしません。`,
+      reached: (words: StillWords, side: Side, start: string) => `${sumOf(words)} です。大きさが、動かし始める ${start} に届いたので、自動の調整は、これから制御棒を${RODS[side].stem}ます。`,
+      going: (words: StillWords, side: Side, stop: string) => `${sumOf(words)} です。自動の調整は、大きさが ${stop} を下回るまで、制御棒を${RODS[side].stem}続けます。`,
+    },
+    held: (rod: string) => `自動の調整を切ったので、制御棒は、いまの ${rod} で止まります。この後は、手で動かせます。`,
+    /** 段落の終わりに添える文 */
+    additions: {
+      load: (goal: string, now: string, isUp: boolean, time: string) => `負荷は ${goal} へ${isUp ? '上' : '下'}がる途中で、いま ${now} です（着くまで ${time}）。`,
+      lack: (most: string, isNow: boolean) => `タービンが使える熱は、負荷に足りま${isNow ? 'せん' : 'せんでした'}（最大で、定格の ${most}）。`,
+    },
   },
   events: {
     scheduled: (change: string) => `予定の操作: ${change}`,

@@ -1,8 +1,9 @@
 import { expect } from 'vitest';
 import type { GlanceOf, ReactorType } from '../src/engine';
-import { type Glance, type HistoryRecord, inspect, type Plant, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
+import { type Glance, type HistoryRecord, inspect, type Plant, readRodControl, SECTION_LENGTHS, type SectionLength, startSection, type State } from '../src/engine/pwr-only';
 import type { Extreme, Leg, PartOf, PowerTopic, Story as AnyStory, Topic } from '../src/explain';
 import { tellStory, TEXTS } from '../src/text';
+import { type AutoCounts, judgeAuto } from './judge-auto';
 import { judgeStartup, smallDigit, type StartupCounts } from './judge-startup';
 import { isLedByFission, judgeSlow, type SlowCounts, slowCounts } from './judge-slow';
 import type { Story } from './pwr';
@@ -69,12 +70,12 @@ function urgentIn(plant: Plant, records: readonly HistoryRecord[]): readonly Top
   const all = { end: inspect(plant, (records.at(-1) as HistoryRecord).state).end !== null, scram: has('scram'), relief: has('relief-open', 'relief-close'), changed: isChanged };
   return (Object.keys(all) as (keyof typeof all)[]).filter((kind) => all[kind]).slice(0, 3);
 }
-/** 最後の操作の後の、直近 10 秒のどの時点でも、反応度と熱の出入りが、ほとんど無いか（1B-04・1RB-03） */
+/** 最後の操作の後の、直近 10 秒のどの時点でも、反応度と熱の出入りが、ほとんど無いか（1B-04・1RB-03）。自動の調整が、棒を動かしていないか（9.9） */
 function isQuietFor(plant: Plant, records: readonly HistoryRecord[], leadIn: () => Lead, states: readonly State[]): boolean {
   const last = lastIndex(records, isOperation);
   // 同じ時刻の状態が 2 つあれば、後のほうが、操作を入れた後
   const operated = last < 0 ? null : records[last]!.cause.kind === 'control' ? records[last]!.state.tick : (records[last]!.events.find(({ kind }) => kind === 'scheduled')?.tick ?? null);
-  const isQuiet = (state: State): boolean => Math.abs(inspect(plant, state).reactivity.total) < 0.1e-5 && Object.values(storesIn(plant, state)).every((rate) => Math.abs(rate) < 0.5e6);
+  const isQuiet = (state: State): boolean => (readRodControl(plant, state)?.way ?? 0) === 0 && Math.abs(inspect(plant, state).reactivity.total) < 0.1e-5 && Object.values(storesIn(plant, state)).every((rate) => Math.abs(rate) < 0.5e6);
   const own = latest(plant, operated === null ? states : states.slice(lastIndex(states, ({ tick }) => tick === operated)));
   if (!own.states.every(isQuiet)) return false;
   if (own.isLong || operated !== null) return own.isLong;
@@ -90,8 +91,10 @@ export interface Counts {
   readonly slow: SlowCounts;
   /** 起動の原子炉だけの話題（UI-27） */
   readonly startup: StartupCounts;
+  /** 自動の調整の原子炉だけの話題（UI-31） */
+  readonly auto: AutoCounts;
 }
-export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 }, slow: slowCounts(), startup: {} });
+export const counts = (): Counts => ({ sections: 0, calm: 0, reasons: { sign: 0, still: 0, through: 0, same: 0, facts: 0 }, slow: slowCounts(), startup: {}, auto: {} });
 
 /** 区間の解説を調べる。合わなければ例外。落ち着いていると書いたかと、0.1 秒ごとの状態を返す。`history` は、`records` の終わりより前の状態で、新しい順。起動の原子炉だけで使う */
 export function judge(plant: Plant, before: HistoryRecord, records: readonly HistoryRecord[], story: Story, sum: Counts, leadIn: () => Lead, { glances, states }: Traced = trace(plant, before, records), history: () => Iterable<State> = () => []): { readonly isCalm: boolean; readonly states: readonly State[] } {
@@ -143,6 +146,13 @@ export function judge(plant: Plant, before: HistoryRecord, records: readonly His
   const isSettled = state.scram === null && isLevel && isQuietFor(plant, records, leadIn, states);
   if (plant.startup !== null) {
     judgeStartup({ plant, records, glances, history, isSettled, powers: outside.peak > 0 || outside.trough > 0 ? 2 : 1 }, story, urgent, sum.startup);
+    if (isCalm) sum.calm += 1;
+    return { isCalm, states };
+  }
+  if (plant.rodControl !== null) {
+    const found = { urgent, powers: outside.peak > 0 || outside.trough > 0 ? 2 : 1 } as const;
+    const rows = plant.slow === null ? { isCalm: isSettled, xenon: [], isOffset: false, stopped: ['heat', 'cooling'] as const } : judgeSlow(plant, records, story, glances, { ...found, isSettled }, claim, sum.slow);
+    judgeAuto(plant, records, story, glances, { ...found, ...rows }, claim, sum.auto);
     if (isCalm) sum.calm += 1;
     return { isCalm, states };
   }
